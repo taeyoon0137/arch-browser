@@ -104,9 +104,9 @@ import Foundation
     /// The unapplied mirror records that this launch's first fetch applies as if fetched (`SyncMirror.unapplied`).
     private var reapplying = Set<String>()
 
-    public convenience init(sidebar: any SyncedSidebar, plugins: (any SyncedPlugins)? = nil, directory: URL, defaults: UserDefaults = .standard) {
+    public convenience init(sidebar: any SyncedSidebar, plugins: (any SyncedPlugins)? = nil, directory: URL) {
         let availability = SyncAvailability()
-        self.init(sidebar: sidebar, plugins: plugins, directory: directory, defaults: defaults, check: availability.check,
+        self.init(sidebar: sidebar, plugins: plugins, directory: directory, defaults: UserDefaults.standard, check: availability.check,
                   factory: { CloudKitSyncEngine(database: $0, stateSerialization: $1, delegate: $2) })
         if let entitlement = availability.entitledDatabase() {
             accountContainer = { CKContainer(identifier: entitlement.containerIdentifier) }

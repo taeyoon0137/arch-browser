@@ -29,7 +29,7 @@ public struct AgentHookProposal: Sendable {
     public var record: AgentRunRecord
 
     public init(name: String, event: BrowserEventKind, loads: String? = nil, filter: BrowserEventFilter, delay: Duration? = nil, timeout: Duration? = nil, script: Data,
-                renamesTabs: Bool, readsTabs: Bool = false, agent: AgentRunOptions? = nil, record: AgentRunRecord = .activity) {
+                renamesTabs: Bool, readsTabs: Bool = false, record: AgentRunRecord = .activity) {
         self.name = name
         self.event = event
         self.loads = loads
@@ -39,7 +39,7 @@ public struct AgentHookProposal: Sendable {
         self.script = script
         self.renamesTabs = renamesTabs
         self.readsTabs = readsTabs
-        self.agent = agent
+        self.agent = nil
         self.record = record
     }
 
@@ -90,14 +90,6 @@ public struct AgentHookProposal: Sendable {
         if let reason = agentGrant(for: options).refusal(for: options) { throw AgentHookRefusal(reason) }
         proposal.agent = options
         return proposal
-    }
-}
-
-extension AgentClientIdentity.Key {
-    /// The identity `AgentService` gives an in-app session's `propose_hook`, whose hook follows the session's mode alone.
-    public var isArchSession: Bool {
-        if case .unsigned(let path, _) = self { return path.hasPrefix("arch-session:") }
-        return false
     }
 }
 

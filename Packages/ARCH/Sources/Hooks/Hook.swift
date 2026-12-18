@@ -23,14 +23,14 @@ public struct Hook: Identifiable, Codable, Sendable {
     public var origin: HookOrigin
     public var created: Date
 
-    public init(id: UUID = UUID(), name: String, trigger: HookTrigger, filter: BrowserEventFilter = .everything, script: HookScript = .javaScript(digest: "", generated: false),
+    public init(id: UUID = UUID(), name: String, trigger: HookTrigger, filter: BrowserEventFilter = .everything,
                 grant: HookGrant = HookGrant(), agent: AgentRunOptions? = nil, record: AgentRunRecord = .activity, timing: HookTiming? = nil, state: HookState = .active,
                 origin: HookOrigin = .user, created: Date = Date()) {
         self.id = id
         self.name = name
         self.trigger = trigger
         self.filter = filter
-        self.script = script
+        self.script = .javaScript(digest: "", generated: false)
         self.grant = grant
         self.agent = agent
         self.record = record

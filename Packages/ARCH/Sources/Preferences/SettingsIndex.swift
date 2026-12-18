@@ -33,12 +33,12 @@ enum SettingsIndex {
     }
 
     /// The entries whose text holds every word of `query`, best first: an exact label, then a label's start, then another word of the label, a keyword, or the explanation; ties keep sidebar and row order. An empty query finds nothing.
-    static func results(for query: String, in items: [SettingsSearchItem] = all) -> [SettingsSearchItem] {
+    static func results(for query: String) -> [SettingsSearchItem] {
         let tokens = normalized(query).split(separator: " ").map(String.init)
         guard !tokens.isEmpty else { return [] }
         let whole = tokens.joined(separator: " ")
         var ranked: [(rank: Int, order: Int, item: SettingsSearchItem)] = []
-        for (order, item) in items.enumerated() {
+        for (order, item) in all.enumerated() {
             let title = normalized(item.title)
             let rest = ([title] + item.path.map(normalized) + item.keywords.map(normalized) + [item.detail.map(normalized) ?? ""]).joined(separator: " ")
             guard tokens.allSatisfy({ rest.contains($0) }) else { continue }

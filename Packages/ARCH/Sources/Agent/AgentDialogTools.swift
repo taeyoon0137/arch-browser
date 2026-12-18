@@ -49,7 +49,7 @@ extension AgentToolHost {
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
             decision = approvalDecision(card)
         default:
-            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: AgentPolicy.readOnlySentence))
+            return Outcome(result: AgentPolicy.readOnlyRefusal)
         }
         guard host.answerDialog(in: tabID, answer) else { return Self.error("noDialog", "The question in \(handle) ended before Arch could answer it.") }
         // The phrase names the step as a card does ("answer the prompt dialog with …"); the result reports it done.

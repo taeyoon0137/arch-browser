@@ -33,6 +33,16 @@ final class EngineRuntime {
 /// Owns engine runtimes, browser state, windows, downloads, and the session's feature hosts.
 @MainActor public final class BrowserSession: ObservableObject {
     private let registry: EngineRegistry
+    /// Makes the AI service on first use, so that the service starts where the session first needs it, as the shared one always did in the app.
+    private let makeAI: @MainActor () -> AIService
+    /// The AI service the session's features register with and its hooks run through: the shared one in the app.
+    private(set) lazy var ai: AIService = makeAI()
+    /// The defaults the session reads its settings from: the standard defaults in the app.
+    let userDefaults: UserDefaults
+    /// Makes the developer tools' dock settings on first use, when the first window's dock needs them.
+    private let makeDevToolsDockSettings: @MainActor () -> DevToolsDockSettings
+    /// The developer tools' dock settings that every window's dock shares: the shared ones in the app.
+    private(set) lazy var devToolsDockSettings: DevToolsDockSettings = makeDevToolsDockSettings()
     /// Whether this Mac has opted into iCloud sync, including while offline.
     @Published public var isSyncing = false
     /// Whether sidebar edits and Persona deletions participate in that sync.
@@ -196,14 +206,19 @@ final class EngineRuntime {
                             chromiumNativeMessagingHosts: URL? = nil, agentOnlyPersonaID: Persona.ID? = nil) throws {
         try self.init(registry: registry, userDataDirectory: userDataDirectory, builtInPlugins: builtInPlugins, cefVersion: cefVersion,
                       nativeMessagingHostFolders: nativeMessagingHostFolders, chromiumNativeMessagingHosts: chromiumNativeMessagingHosts, agentOnlyPersonaID: agentOnlyPersonaID,
-                      sessionSeal: .keychain, pluginSecrets: .loginKeychain, removeLiveFolderKeychainItems: { RemovedLiveFolders.removeKeychainItems() })
+                      sessionSeal: .keychain, pluginSecrets: .loginKeychain, removeLiveFolderKeychainItems: { RemovedLiveFolders.removeKeychainItems() },
+                      ai: { .shared }, userDefaults: .standard, devToolsDockSettings: { .shared })
     }
 
-    /// Restores browser state, starts an available engine, and attaches the session's feature hosts. `pluginSecrets` is where the Personas' plugin secrets live. `removeLiveFolderKeychainItems` deletes the removed live folders' Keychain items (`RemovedLiveFolders`). Tests pass a seal, a place for plugin secrets, and a removal that touch no Keychain.
+    /// Restores browser state, starts an available engine, and attaches the session's feature hosts. `pluginSecrets` is where the Personas' plugin secrets live. `removeLiveFolderKeychainItems` deletes the removed live folders' Keychain items (`RemovedLiveFolders`). `ai` makes the AI service that the session's features register with and its hooks and plugins run through, `userDefaults` is the defaults it reads its settings from, and `devToolsDockSettings` makes the developer tools' dock settings that its windows share. The session calls each maker once, at the first use, so the app, which passes the shared service, the standard defaults, and the shared settings, creates the shared objects exactly where it did before they were parameters. None has a default, so a test names each. Tests pass a seal, a place for plugin secrets, and a removal that touch no Keychain, makers of an AI service and dock settings over a temporary folder and a temporary defaults suite, and that suite.
     init(registry: EngineRegistry, userDataDirectory: URL, builtInPlugins: [any BuiltInPlugin.Type], cefVersion: String?, nativeMessagingHostFolders: [URL] = [],
          chromiumNativeMessagingHosts: URL? = nil, agentOnlyPersonaID: Persona.ID? = nil, sessionSeal: SessionStateSeal, pluginSecrets: PluginSecretsLocation,
-         removeLiveFolderKeychainItems: @escaping @Sendable () -> Void) throws {
+         removeLiveFolderKeychainItems: @escaping @Sendable () -> Void, ai: @escaping @MainActor () -> AIService, userDefaults: UserDefaults,
+         devToolsDockSettings: @escaping @MainActor () -> DevToolsDockSettings) throws {
         self.registry = registry
+        makeAI = ai
+        self.userDefaults = userDefaults
+        makeDevToolsDockSettings = devToolsDockSettings
         self.pluginSecrets = pluginSecrets
         self.userDataDirectory = userDataDirectory
         self.builtInPlugins = builtInPlugins
@@ -214,7 +229,7 @@ final class EngineRuntime {
         let history = HistoryStore(directory: userDataDirectory, legacyPersona: Persona.defaultID)
         self.history = history
         sitePermissions = SitePermissionStore(directory: userDataDirectory)
-        googleAccounts = GoogleAccounts(directory: userDataDirectory)
+        googleAccounts = GoogleAccounts(directory: userDataDirectory, defaults: userDefaults)
         siteSearch = SiteSearchStore(directory: userDataDirectory)
         siteRules = SiteRuleStore(directory: userDataDirectory)
         siteIcons = SiteIconStore(directory: userDataDirectory)
@@ -225,8 +240,8 @@ final class EngineRuntime {
         needsFullSidebarSync = loaded?.needsFullSidebarSync == true || loaded == nil
         var snapshot = loaded ?? SessionSnapshot.empty.normalized()
         // Each older Persona adopts the shared rows once. Saving even an empty layout prevents later launches from adopting them again.
-        let legacyRows = FavoriteTileLayout.rowSizes(from: UserDefaults.standard.data(forKey: FavoriteTileLayout.rowSizesKey) ?? Data())
-        let columns = UserDefaults.standard.object(forKey: FavoriteTileLayout.columnsKey) as? Int ?? FavoriteTileLayout.defaultColumns
+        let legacyRows = FavoriteTileLayout.rowSizes(from: userDefaults.data(forKey: FavoriteTileLayout.rowSizesKey) ?? Data())
+        let columns = userDefaults.object(forKey: FavoriteTileLayout.columnsKey) as? Int ?? FavoriteTileLayout.defaultColumns
         let repairedPersonas = snapshot.personas?.map { persona in
             var persona = persona
             persona.favoriteRows = FavoriteTileLayout.normalizedRows(for: snapshot.favorites.filter { $0.resolvedPersonaID == persona.id }.count,
@@ -314,8 +329,8 @@ final class EngineRuntime {
         }
         hooks.attach(to: self)
         pluginBrowserHost.attach(to: self)
-        eventSource.documentDidChange = { tab, address, documentID in
-            AIService.shared.hooks.scheduler.cancel(subject: tab, otherThan: address, documentID: documentID)
+        eventSource.documentDidChange = { [ai = self.ai] tab, address, documentID in
+            ai.hooks.scheduler.cancel(subject: tab, otherThan: address, documentID: documentID)
         }
         eventSource.attach(to: self)
         privateEventSource.documentDidChange = eventSource.documentDidChange
@@ -333,14 +348,14 @@ final class EngineRuntime {
 
     /// Opens independent in-memory storage, with no Persona, space, or saved window record; allowed plugins use an isolated copy.
     @discardableResult
-    public func openPrivateWindow(ownerID: UUID? = nil) -> BrowserWindowModel {
-        let window = makePrivateWindow(ownerID: ownerID, createsNativeWindow: true)
+    public func openPrivateWindow() -> BrowserWindowModel {
+        let window = makePrivateWindow(createsNativeWindow: true)
         window.nsWindow?.makeKeyAndOrderFront(nil)
         window.showCommandPalette(.newTab)
         return window
     }
 
-    /// Opens a private window as `openPrivateWindow(ownerID:)` does for the user, from the Persona `origin`, as for a private window that an extension of another private window asks for.
+    /// Opens a private window as `openPrivateWindow()` does for the user, from the Persona `origin`, as for a private window that an extension of another private window asks for.
     @discardableResult
     func openPrivateWindow(from origin: Persona.ID) -> BrowserWindowModel {
         let window = makePrivateWindow(createsNativeWindow: true, origin: origin)
@@ -499,8 +514,8 @@ final class EngineRuntime {
         context.downloads.delegate = self
         context.delegate = self
         // One copy of global download preferences, without a subscription retaining this private context after close.
-        context.preferences.downloadFilePath = Self.savedDownloadsFolder
-        context.preferences.promptForDownloadPath = UserDefaults.standard.bool(forKey: Self.asksWhereToSaveDownloadsKey)
+        context.preferences.downloadFilePath = Self.savedDownloadsFolder(in: userDefaults)
+        context.preferences.promptForDownloadPath = userDefaults.bool(forKey: Self.asksWhereToSaveDownloadsKey)
         if let extensions = context.extensions { privateWebExtensions[sessionID]?.profileDidStart(with: extensions, of: kind) }
         // Chromium's private profile of the Persona's inherits the Persona's pop-up blocks, while a private tab keeps no answer and asks.
         if origin != nil, let personaID = privateOrigin(of: sessionID) {
@@ -923,7 +938,7 @@ final class EngineRuntime {
             return window(showing: tab) ?? regularWindow(in: destination.space.id)
         }
         let hasDestination = destinationSpaceID != nil || siteRule(for: url).flatMap(siteRuleDestination) != nil
-        if RegularWindowSites().opensInSmallWindow(url, prefersSmallWindow: prefersSmallWindow, hasSiteRuleDestination: hasDestination) {
+        if RegularWindowSites(in: userDefaults).opensInSmallWindow(url, prefersSmallWindow: prefersSmallWindow, hasSiteRuleDestination: hasDestination) {
             return openSmallWindow(url: url, engine: defaultEngine, spaceID: space.id, personaID: space.resolvedPersonaID)
         }
         let target = regularWindow(in: space.id)
@@ -945,7 +960,7 @@ final class EngineRuntime {
     func alwaysOpenSmallWindowSiteInRegularWindow(_ window: BrowserWindowModel) {
         guard window.kind == .small, !window.isPrivate, !window.isSelectedPageCovered,
               let host = RegularWindowSites.host(from: window.selectedTab?.url) else { return }
-        var sites = RegularWindowSites()
+        var sites = RegularWindowSites(in: userDefaults)
         _ = sites.add(host.contains(":") ? "[\(host)]" : host)
         sites.save()
         moveToMainWindow(window, destination: regularWindow(in: window.currentSpaceID))
@@ -1317,7 +1332,7 @@ final class EngineRuntime {
         Self.displayedPlace(ofPersona: id, space: space, among: personas)
     }
 
-    /// `displayedPlace(ofPersona:space:)` among `personas`, also nil for a Persona that is no longer listed, for callers that hold the Personas, such as the sheets' texts, Settings ▸ Extensions' reviews, and tests.
+    /// `displayedPlace(ofPersona:space:)` among `personas`, also nil for a Persona that is no longer listed, for callers that hold the Personas, such as the sheets' texts and Settings ▸ Extensions' reviews.
     nonisolated public static func displayedPlace(ofPersona id: Persona.ID, space: Space?, among personas: [Persona]) -> String? {
         guard personas.count > 1, let persona = personas.first(where: { $0.id == id }) else { return nil }
         return space.map { "\(persona.name) / \($0.name)" } ?? persona.name
@@ -1489,9 +1504,8 @@ final class EngineRuntime {
     }
 
     private func favoriteSlots(in personaID: Persona.ID) -> FavoriteGridSlots {
-        let defaults = UserDefaults.standard
-        return FavoriteGridSlots(rowSizes: favoriteRows(in: personaID),
-                                 defaultColumns: defaults.object(forKey: FavoriteTileLayout.columnsKey) as? Int ?? FavoriteTileLayout.defaultColumns)
+        FavoriteGridSlots(rowSizes: favoriteRows(in: personaID),
+                          defaultColumns: userDefaults.object(forKey: FavoriteTileLayout.columnsKey) as? Int ?? FavoriteTileLayout.defaultColumns)
     }
 
     /// A drop saves its displayed rows; commands fill only the last row. Both discard stale saved entries.
@@ -1660,11 +1674,11 @@ final class EngineRuntime {
 
     /// Opens a tab in `engine`, or in the default engine when no engine is given, in the space `spaceID` or the sidebar target's current space. `select` selects it in the sidebar target. Views and menus that act on a window open tabs through `BrowserWindowModel` instead.
     @discardableResult
-    public func openTab(url: URL? = nil, in spaceID: UUID? = nil, pinned: Bool = false, select: Bool = true, engine: EngineKind? = nil, state: Data? = nil) -> Tab {
+    public func openTab(url: URL? = nil, in spaceID: UUID? = nil, select: Bool = true, engine: EngineKind? = nil) -> Tab {
         let spaceID = spaceID ?? sidebarTarget().currentSpaceID
         let personaID = personaID(ofSpace: spaceID)
         let preferred = engine ?? defaultEngine
-        return adopt(makeWebContents(url: url, engine: preferred, state: state, in: personaID), spaceID: spaceID, personaID: personaID, pinned: pinned, select: select, preferredEngine: preferred)
+        return adopt(makeWebContents(url: url, engine: preferred, state: nil, in: personaID), spaceID: spaceID, personaID: personaID, pinned: false, select: select, preferredEngine: preferred)
     }
 
     /// A web contents of the Persona in `engine`, or in the default engine, that opens `url` or the new tab page and restores `state` when given. Its first document runs the app's page scripts, with the agents' target check for an agent tab, and those of the Persona's enabled plugins (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`), which Chromium receives only with the browser it creates. Arch's engine defaults go in as a user style sheet on an engine that applies them, and as a page script otherwise (`EngineDefaultStyles`).
@@ -1680,7 +1694,7 @@ final class EngineRuntime {
         }
         // Without a profile the tab keeps its address in a stand-in, which opens the page once a profile can.
         guard let runtime = runtime(for: requested, in: personaID) else { return UnloadedWebContents(url: url, title: "", engine: requested, state: state) }
-        let defaults = EngineDefaultStyles.parts(for: runtime.browser)
+        let defaults = EngineDefaultStyles.parts(for: runtime.browser, in: userDefaults)
         let pluginScripts = plugins(in: personaID).contributions.pageScripts
         let pageScripts = TabUnloading.pageScripts(withPluginScripts: pluginScripts, inAgentTab: agentTab, engineDefaults: defaults.pageScript)
         let sheets = defaults.userStyleSheets
@@ -1714,6 +1728,7 @@ final class EngineRuntime {
     /// Wraps `webContents` in a tab whose popups, dialogs, permission requests, and closing go through the session. The caller adds it to a space's list or gives it to a favorite.
     func makeTab(_ webContents: any EngineWebContents, id: UUID, spaceID: UUID?, personaID: UUID, pinned: Bool) -> Tab {
         let tab = Tab(id: id, webContents: webContents, spaceID: spaceID, isPinned: pinned, personaID: personaID)
+        tab.userDefaults = userDefaults
         if privateRuntimes[personaID] != nil { tab.privateSessionID = personaID }
         if !tab.isPrivate, personaID != agentOnlyPersonaID { tab.googleAccounts = googleAccounts }
         // A private window's pages leave no record, so their icons are not stored.
@@ -2491,7 +2506,7 @@ final class EngineRuntime {
     /// Closes unpinned listed tabs inactive for the hours saved under `archiveAfterHoursKey` (`archiveAfterHoursByDefault` while none are; 0 disables), so a small window's tab stays, and so does an agent's tab, which closes with its agent or at quit. The tabs windows show, each window's selected tab and the other panes of its split view, count as active now. Background drafts, playback and capture also count as active.
     public func archiveInactiveTabs() {
         let now = Date()
-        guard let cutoff = Self.archiveCutoff(now: now) else { return }
+        guard let cutoff = Self.archiveCutoff(now: now, in: userDefaults) else { return }
         windows.flatMap(\.paneTabs).forEach { $0.lastActivatedAt = now }
         for tab in tabs where tab.isListedInSidebar && !tab.isPinned && tab.agentOwnerID == nil {
             if tab.hasActivityToPreserve {
@@ -2504,8 +2519,7 @@ final class EngineRuntime {
     }
 
     /// `nil` when archiving is disabled.
-    private static func archiveCutoff(now: Date) -> Date? {
-        let defaults = UserDefaults.standard
+    private static func archiveCutoff(now: Date, in defaults: UserDefaults) -> Date? {
         let hours = defaults.object(forKey: archiveAfterHoursKey) == nil ? archiveAfterHoursByDefault : defaults.integer(forKey: archiveAfterHoursKey)
         guard hours > 0 else { return nil }
         return now.addingTimeInterval(-TimeInterval(hours) * 3600)
@@ -2592,7 +2606,7 @@ final class EngineRuntime {
         // The host knows the session before the manager asks the runtime which engines run extensions.
         webExtensionHost.follow(webExtensions, of: personaID, in: self)
         let plugins = PluginManager(persona: personaID, directory: userDataDirectory, builtIns: builtInPlugins, runtimes: [webExtensions], events: events, browserHost: pluginBrowserHost,
-                                    ai: AIService.shared, secrets: pluginSecrets)
+                                    ai: ai, secrets: pluginSecrets)
         plugins.nativeAppGate = nativeMessagingHosts
         plugins.onSyncChange = { [weak self] in
             guard let self else { return }
@@ -2783,7 +2797,7 @@ final class EngineRuntime {
             return
         }
         let site = SiteEquivalents.canonicalSite(for: host)
-        let defaults = UserDefaults.standard
+        let defaults = userDefaults
         let factors = defaults.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
         defaults.set(Self.zoomFactors(factors, setting: factor, forHost: host), forKey: Self.zoomFactorsKey)
         for tab in allTabs where tab.webContents.url?.host.map(SiteEquivalents.canonicalSite(for:)) == site { applyZoom(to: tab) }
@@ -2792,7 +2806,7 @@ final class EngineRuntime {
     /// Gives a tab its site's remembered zoom factor, then its host's from before sites were named, or 1 for neither.
     private func applyZoom(to tab: Tab) {
         guard !tab.isPrivate else { return }
-        let factors = UserDefaults.standard.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
+        let factors = userDefaults.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
         let factor = tab.webContents.url?.host.flatMap { Self.zoomFactor(forHost: $0, in: factors) } ?? 1
         if abs(tab.webContents.zoomFactor - factor) > 0.001 { tab.webContents.zoomFactor = factor }
     }
@@ -2943,11 +2957,11 @@ final class EngineRuntime {
     public let pageAssistant = PageAssistant()
     /// The browser event bus (`docs/hooks.md`, Browser events), which `eventSource` posts to and the app shell passes to the consumers it creates.
     public let events = BrowserEventBus()
-    private lazy var eventSource = BrowserEventSource(bus: events)
+    private lazy var eventSource = BrowserEventSource(bus: events, userDefaults: userDefaults)
     /// The events of the tabs, windows, and downloads of the private windows that the user opened, apart from `events`, so that no outside client's `watch_events`, Persona's plugin, or built-in hook reads them. The app shell passes it to the hook registry, whose hooks get them while the user allows hooks in private windows, and each private window's copy of its plugins reads its own session's (`docs/agents.md`, Private windows).
     public let privateEvents = BrowserEventBus()
     public var privateSessionDidClose: ((UUID) -> Void)?
-    private lazy var privateEventSource = BrowserEventSource(bus: privateEvents, followsPrivateWindows: true)
+    private lazy var privateEventSource = BrowserEventSource(bus: privateEvents, userDefaults: userDefaults, followsPrivateWindows: true)
     /// Turns the bus's events into the AI interface's hook events and applies their actions, once the session exists.
     private let hooks = BrowserHooks()
     /// Reaches the tabs for the plugins' and hook scripts' tab calls, once the session exists.
@@ -3441,7 +3455,7 @@ final class EngineRuntime {
 
     /// Remembers imported zoom factors for the hosts that have none, as zooming a page there would, and applies them to open tabs. Returns how many it added.
     public func importZoomFactors(_ imported: [String: Double]) -> Int {
-        let defaults = UserDefaults.standard
+        let defaults = userDefaults
         var factors = defaults.dictionary(forKey: Self.zoomFactorsKey) as? [String: Double] ?? [:]
         var added = 0
         for (host, factor) in imported where factors[host] == nil && abs(factor - 1) >= 0.001 && factor > 0 {
@@ -3505,7 +3519,7 @@ final class EngineRuntime {
     /// Reopens the saved tabs and their split views. A tab gets its page as a window first shows it (`loadPage(of:)`), so launching starts no page for a tab that no window shows; until then its stand-in keeps the record's address, title, engine, and page state, which saving writes back unchanged.
     private func restoreTabs(_ snapshot: SessionSnapshot) {
         // Archive stale unpinned records before they have web contents.
-        let cutoff = Self.archiveCutoff(now: Date())
+        let cutoff = Self.archiveCutoff(now: Date(), in: userDefaults)
         // The reopened tabs by their records' indexes, which the split views refer to.
         var restored: [Int: Tab] = [:]
         for (index, record) in snapshot.tabs.enumerated() where spaces.contains(where: { $0.id == record.spaceID }) {
@@ -4101,7 +4115,7 @@ extension BrowserSession {
     /// Unloads the loaded tabs that no window shows and that `TabUnloading.tabsToUnload` picks (bookmark rule 5): for the archive timer without `pressure`, after the hours that Settings ▸ Tabs & Appearance saves under `TabUnloading.unloadAfterHoursKey`, or at the memory pressure source's level.
     func unloadInactiveTabs(pressure: UnloadPressure?) {
         let candidates = allTabs.compactMap(unloadCandidate)
-        for id in TabUnloading.tabsToUnload(candidates, now: Date(), after: TabUnloading.unloadAfterHours(), pressure: pressure) {
+        for id in TabUnloading.tabsToUnload(candidates, after: TabUnloading.unloadAfterHours(in: userDefaults), pressure: pressure) {
             if let tab = allTabs.first(where: { $0.id == id }) { unloadAutomatically(tab) }
         }
     }
@@ -4239,18 +4253,18 @@ extension BrowserSession {
     public static let asksWhereToSaveDownloadsKey = "ARCHAskWhereToSaveDownloads"
 
     /// The downloads folder saved in Settings, or nil when none is saved or the saved folder no longer exists.
-    private static var savedDownloadsFolder: URL? {
+    private static func savedDownloadsFolder(in defaults: UserDefaults) -> URL? {
         var isDirectory: ObjCBool = false
-        return UserDefaults.standard.string(forKey: downloadsFolderKey).flatMap { path in
+        return defaults.string(forKey: downloadsFolderKey).flatMap { path in
             FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue ? URL(fileURLWithPath: path, isDirectory: true) : nil
         }
     }
 
     /// Copies the saved download settings into a profile's preferences, which choose each download's destination, now and after every change to the defaults. A saved folder that no longer exists leaves the user's Downloads folder in use.
     private func followDownloadSettings(of context: any EngineBrowserContext) {
-        let apply = {
-            context.preferences.downloadFilePath = Self.savedDownloadsFolder
-            context.preferences.promptForDownloadPath = UserDefaults.standard.bool(forKey: Self.asksWhereToSaveDownloadsKey)
+        let apply = { [userDefaults] in
+            context.preferences.downloadFilePath = Self.savedDownloadsFolder(in: userDefaults)
+            context.preferences.promptForDownloadPath = userDefaults.bool(forKey: Self.asksWhereToSaveDownloadsKey)
         }
         apply()
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)

@@ -236,9 +236,6 @@ public struct WindowCardAnswer: Equatable {
         windowIndependent.contains(action) || !isShowing(on: window)
     }
 
-    /// Whether a card shows without a window.
-    public static var isShowingPanel: Bool { panelQueue?.current != nil }
-
     /// Ends every card without the user, as when Arch quits.
     public static func dismissAll() {
         for queue in queues.values.compactMap(\.queue) { queue.dismissAll() }
@@ -410,11 +407,6 @@ public struct WindowCardAnswer: Equatable {
     /// Ends every card without the user, oldest first.
     func dismissAll() {
         for entry in entries { finish(entry.state.id, with: nil) }
-    }
-
-    /// Return on the shown card: its default button, unless that is destructive or waits for a field's text (`PromptKeys`).
-    func pressReturn() {
-        press(current.flatMap { PromptKeys.returnButton(in: $0.content) })
     }
 
     /// Escape or ⌘. on the shown card: its cancel button.

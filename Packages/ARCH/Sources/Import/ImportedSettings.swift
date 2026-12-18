@@ -27,25 +27,19 @@ struct CookieJar: Sendable {
     }
 
     /// Reads each jar's cookies on the calling thread, one jar after another, with one `Passwords` for all of them, so that each Keychain item is read once for the whole import and its password is kept only until this returns.
-    static func readAll(_ jars: [CookieJar], passwords: Passwords = Passwords()) -> [Result<[EngineCookie], Error>] {
-        var passwords = passwords
+    static func readAll(_ jars: [CookieJar]) -> [Result<[EngineCookie], Error>] {
+        var passwords = Passwords()
         return jars.map { jar in Result { try passwords.cookies(of: jar) } }
     }
 
     /// The passwords one import has read, so that each Keychain item is read once, and a refusal is not asked again.
     struct Passwords {
-        /// Reads an item's password: `CookieJar.password(for:)`, or a stand-in in tests.
-        let read: @Sendable (BrowserSource.KeychainItem) throws -> Data
         private var results: [BrowserSource.KeychainItem: Result<Data, Error>] = [:]
-
-        init(read: @escaping @Sendable (BrowserSource.KeychainItem) throws -> Data = CookieJar.password(for:)) {
-            self.read = read
-        }
 
         /// Reads `jar`'s cookies with the password of its item, read at the first jar that needs it.
         mutating func cookies(of jar: CookieJar) throws -> [EngineCookie] {
             guard let item = jar.keychainItem else { return try jar.read(nil) }
-            let password = results[item] ?? Result { try read(item) }
+            let password = results[item] ?? Result { try CookieJar.password(for: item) }
             results[item] = password
             return try jar.read(password.get())
         }

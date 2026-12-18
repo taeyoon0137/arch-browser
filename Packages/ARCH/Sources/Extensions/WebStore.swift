@@ -7,7 +7,7 @@ import Foundation
 public enum WebStore {
     /// The update endpoint, which Chromium's extension updater asks about extensions by identifier (`docs/web-store.md`, Facts).
     static let updateEndpoint = URL(string: "https://clients2.google.com/service/update2/crx")!
-    /// The hosts of store pages, the current one first, from which the tests also build their addresses. Both host names name another browser product, which `AGENTS.md` allows only here, in the tests, and in `docs/web-store.md`.
+    /// The hosts of store pages, the current one first. Both host names name another browser product, which `AGENTS.md` allows only here and in `docs/web-store.md`.
     static let pageHosts = ["chromewebstore.google.com", "chrome.google.com"]
     /// The path to an extension's page on each of `pageHosts`, in the same order, before the optional slug and the identifier: `/detail/` on the current host, and `/webstore/detail/` on the older one, which redirects there.
     static let pagePaths: [[String]] = [["detail"], ["webstore", "detail"]]
@@ -21,18 +21,8 @@ public enum WebStore {
         return url.host?.lowercased() == updateEndpoint.host && path == updateEndpoint.path
     }
 
-    /// The identifier of the extension whose store page `url` is, or nil for any other address.
+    /// The identifier of the extension whose store page `url` is, or nil for any other address. A page is `https://<host>/<page path>/<slug>/<identifier>`, where the slug is optional and a query or fragment may follow; the store's other pages, such as categories and search, hold no identifier.
     public static func extensionID(in url: URL) -> String? {
-        extensionID(in: url, pageHosts: pageHosts)
-    }
-
-    /// The identifier that typed or pasted text names: a store page's address, with or without `https://`, or a bare identifier, without case and spaces at either end.
-    public static func extensionID(from text: String) -> String? {
-        extensionID(from: text, pageHosts: pageHosts)
-    }
-
-    /// `extensionID(in:)` with the store's page hosts in `pageHosts`, which the tests choose until the store's own are written. A page is `https://<host>/<page path>/<slug>/<identifier>`, where the slug is optional and a query or fragment may follow; the store's other pages, such as categories and search, hold no identifier.
-    static func extensionID(in url: URL, pageHosts: [String]) -> String? {
         guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(),
               let index = pageHosts.firstIndex(where: { $0.lowercased() == host }), index < pagePaths.count else { return nil }
         let path = pagePaths[index]
@@ -42,12 +32,12 @@ public enum WebStore {
         return identifier(last)
     }
 
-    /// `extensionID(from:)` with the store's page hosts in `pageHosts`.
-    static func extensionID(from text: String, pageHosts: [String]) -> String? {
+    /// The identifier that typed or pasted text names: a store page's address, with or without `https://`, or a bare identifier, without case and spaces at either end.
+    public static func extensionID(from text: String) -> String? {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let id = identifier(text) { return id }
         guard let url = URL(string: text.contains("://") ? text : "https://" + text) else { return nil }
-        return extensionID(in: url, pageHosts: pageHosts)
+        return extensionID(in: url)
     }
 
     // MARK: Store pages

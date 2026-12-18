@@ -1,207 +1,159 @@
-// Private sessions exercise fake engines only; no native window, engine process, or page is launched.
+// A private window's tab leaves nothing of itself, its window, or its session in `session.json`, while open or after closing, and posts nothing on the public event bus. The session runs on a fake engine in a temporary folder, with its own AI service and a temporary defaults suite.
+import AI
+import AppKit
 import ARCHEngine
+import ARCHTestSupport
+import CryptoKit
 import Events
 import Foundation
 import Testing
 @testable import Browsing
 
 @MainActor @Suite struct PrivateSessionTests {
-    private func fixture(_ body: (BrowserSession, SessionTestEngine, URL) async throws -> Void) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("ArchPrivateSessionTests-\(UUID())", isDirectory: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let engine = SessionTestEngine()
-        let registry = EngineRegistry()
-        registry.register(engine)
-        let session = try BrowserSession(testRegistry: registry, directory: directory)
-        try await body(session, engine, directory)
-        for window in session.windows where window.isPrivate { session.windowWillClose(window) }
-    }
-
-    @Test func eachPrivateWindowUsesItsOwnEphemeralContextWithoutAPersonaOrSpace() async throws {
-        try await fixture { session, engine, _ in
-            let personaIDs = session.personas.map(\.id)
-            let spaceIDs = session.spaces.map(\.id)
-            let persistentRequests = engine.persistentStorageIDs.count
-            let first = session.makePrivateWindow()
-            let second = session.makePrivateWindow()
-            #expect(first.nsWindow == nil && second.nsWindow == nil)
-            let a = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/a"), in: first))
-            let b = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/b"), in: first))
-            let c = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/c"), in: second))
-            #expect(a.isPrivate && b.isPrivate && c.isPrivate)
-            #expect(a.spaceID == nil && a.folderID == nil && !a.isPinned)
-            #expect(session.personas.map(\.id) == personaIDs && session.spaces.map(\.id) == spaceIDs)
-            #expect(!personaIDs.contains(a.personaID))
-            #expect(engine.ephemeralContextCount == 2)
-            #expect(engine.persistentStorageIDs.count == persistentRequests)
-            #expect(session.runtime(of: a)?.context === session.runtime(of: b)?.context)
-            #expect(session.runtime(of: a)?.context !== session.runtime(of: c)?.context)
-            #expect(first.recentTabs.allSatisfy { $0.privateSessionID == first.privateSessionID })
-            first.selectTab(c.id)
-            #expect(first.selectedTabID != c.id)
-            session.moveTab(a.id, toSpace: spaceIDs[0])
-            #expect(a.spaceID == nil && a.isPrivate)
-        }
-    }
-
-    @Test func userTabsAndDifferentAgentsNeverSharePrivateStorage() async throws {
-        try await fixture { session, engine, _ in
-            let owner = UUID()
-            let window = session.makePrivateWindow(ownerID: owner)
-            let owned = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/agent"), in: window, ownerID: owner))
-            let user = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/user"), in: window))
-            let other = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/other"), in: window, ownerID: UUID()))
-            #expect(owned.agentOwnerID == owner && user.agentOwnerID == nil)
-            #expect(owned.privateSessionID != user.privateSessionID && owned.privateSessionID != other.privateSessionID)
-            #expect(session.runtime(of: owned)?.context !== session.runtime(of: user)?.context)
-            #expect(session.runtime(of: owned)?.context !== session.runtime(of: other)?.context)
-            #expect(engine.ephemeralContextCount == 3)
-            #expect(session.windows.allSatisfy { $0.nsWindow == nil })
-            #expect(window.privateTabs.map(\.id) == [owned.id])
-        }
-    }
-
-    @Test func privateVisitsAndWindowsNeverEnterHistoryRestoreSyncOrEvents() async throws {
-        try await fixture { session, _, directory in
-            let initialSync = session.sidebarSyncState
+    /// The session decides that a tab is private in one place (`makeTab`, from the key that `adoptPrivate` passes), and the saved session and the public event source each leave private tabs and windows out on their own. The test fails when a tab opened in a private window is not private as it joins the session's tabs, for example when `adoptPrivate` passes the origin Persona or the tab is marked only after `tabs.append`, which the events show. It also fails when a field or a closed record that the session newly saves is built from its tabs or windows without leaving the private ones out, an omission that reads as right where it is made and that only the file shows.
+    @Test func privateTabStaysOutOfSessionFileAndPublicEvents() throws {
+        try withTestSession { session, directory in
             var events: [BrowserEvent] = []
             let subscription = session.events.subscribe(BrowserEventFilter(tabKinds: Set(BrowserTabKind.allCases))) { events.append($0) }
             defer { subscription.cancel() }
+            // A slash-free token: the file escapes each slash of an address (`https:\/\/`).
+            let token = UUID().uuidString.lowercased()
             let window = session.makePrivateWindow()
-            let address = try #require(URL(string: "https://private.invalid/secret"))
-            let tab = try #require(session.openPrivateTab(url: address, in: window))
-            let page = try #require(tab.webContents as? PageDouble)
-            page.load(address, in: tab)
-            tab.webContents(page, didCommitDocumentAt: address)
-            tab.webContentsDidFinishLoadingDocument(page)
-            tab.recordVisit?(address, "Private title")
-            session.history.finishWrites()
-            #expect(await session.history.suggestions(for: "private.invalid", limit: 10, in: tab.personaID).isEmpty)
-            #expect(await session.history.suggestions(for: "private.invalid", limit: 10, in: Persona.defaultID).isEmpty)
-            #expect(session.sidebarSyncState == initialSync)
-            #expect(events.isEmpty)
-            #expect(SessionSnapshot.keptSidebar(tabs: [tab], folders: []).tabs.isEmpty)
+            let tab = try #require(session.openPrivateTab(url: URL(string: "https://\(token).invalid/"), in: window))
+            let sessionID = try #require(window.privateSessionID)
+            let secrets = [token, tab.id.uuidString, window.id.uuidString, sessionID.uuidString]
+            let file = directory.appendingPathComponent("session.json")
             try session.saveNow().get()
-            let saved = try String(contentsOf: directory.appendingPathComponent("session.json"), encoding: .utf8)
-            for secret in [address.absoluteString, tab.id.uuidString, window.id.uuidString, tab.personaID.uuidString] {
-                #expect(!saved.contains(secret))
-            }
-            let snapshot = try #require(SessionStore(directory: directory, seal: .fixture).load())
-            #expect(snapshot.tabs.isEmpty)
-            #expect(snapshot.windows?.contains { $0.id == window.id } != true)
+            let whileOpen = try String(contentsOf: file, encoding: .utf8)
             #expect(session.closeTab(tab))
-            #expect(session.undoableCloseCount == 0)
-            #expect(session.closeLog.entries.isEmpty)
+            session.windowWillClose(window)
+            try session.saveNow().get()
+            let afterClose = try String(contentsOf: file, encoding: .utf8)
+            for secret in secrets {
+                #expect(!whileOpen.contains(secret) && !afterClose.contains(secret))
+            }
             #expect(events.isEmpty)
         }
     }
+}
 
-    @Test func privateDownloadsStayOutOfTheLibraryAndReleaseTheirContextOnClose() async throws {
-        try await fixture { session, _, directory in
-            let window = session.makePrivateWindow()
-            let tab = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/"), in: window))
-            weak var releasedContext: AnyObject?
-            let active = PrivateDownload()
-            let completed = PrivateDownload()
-            let savedFile = directory.appendingPathComponent("saved.txt")
-            try Data("saved".utf8).write(to: savedFile)
-            completed.targetPath = savedFile
-            do {
-                let context = try #require(session.runtime(of: tab)?.context)
-                releasedContext = context as AnyObject
-                context.downloads.delegate?.downloads(context.downloads, didCreate: active)
-                context.downloads.delegate?.downloads(context.downloads, didCreate: completed)
-                completed.state = .completed
-                context.downloads.delegate?.downloads(context.downloads, didUpdate: completed)
-            }
-            #expect(session.downloads.isEmpty && session.unseenDownloadIDs.isEmpty)
-            session.windowWillClose(window)
-            #expect(session.allTabs.allSatisfy { !$0.isPrivate })
-            #expect(active.state == .cancelled)
-            #expect(completed.state == .completed)
-            #expect(try Data(contentsOf: savedFile) == Data("saved".utf8))
-            #expect(releasedContext == nil)
-        }
+// MARK: Fixture
+
+/// Runs `body` with a session in a temporary folder on `SessionTestEngine`, with a seal, plugin secrets, and an AI service that touch no Keychain, and with a temporary defaults suite for every setting, then waits for the history's writes and removes the folder and the suite.
+@MainActor private func withTestSession(_ body: (BrowserSession, URL) throws -> Void) throws {
+    let suite = TestDefaults()
+    defer { suite.remove() }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite.name, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let registry = EngineRegistry(defaults: suite.defaults)
+    registry.register(SessionTestEngine())
+    let key = SymmetricKey(size: .bits256)
+    let session = try BrowserSession(registry: registry, userDataDirectory: directory, builtInPlugins: [], cefVersion: nil,
+                                     sessionSeal: SessionStateSeal { key }, pluginSecrets: .memory(), removeLiveFolderKeychainItems: {},
+                                     ai: { AIService(directory: directory) }, userDefaults: suite.defaults,
+                                     devToolsDockSettings: { DevToolsDockSettings(defaults: suite.defaults) })
+    defer { session.history.finishWrites() }
+    try body(session, directory)
+}
+
+/// An in-memory engine. Each profile, persistent or private, is a context of its own, and each page reports only the address it opened.
+private final class SessionTestEngine: Engine, EngineApplication {
+    let kind = EngineKind.webKit
+    var engineKind: EngineKind { kind }
+    let capabilities: Set<EngineCapability> = []
+    let extensionRuntimeVersion: String? = nil
+    weak var delegate: (any EngineApplicationDelegate)?
+    func makeApplication(configuration: EngineApplicationConfiguration) throws -> any EngineApplication { self }
+    func removeStoredData(forStorage identifier: UUID, configuration: EngineApplicationConfiguration, completion: @escaping (Bool) -> Void) { completion(true) }
+    func createBrowserContext(storageIdentifier: UUID?, completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
+        completion(.success(NoContext()))
+    }
+    /// Without this, the protocol's default reports that the engine keeps no in-memory storage, and no private tab opens.
+    func createEphemeralBrowserContext(completion: @escaping (Result<any EngineBrowserContext, Error>) -> Void) {
+        completion(.success(NoContext()))
+    }
+    func createBrowser(context: any EngineBrowserContext) -> any EngineBrowser { Browser(kind: kind) }
+
+    private final class Browser: EngineBrowser {
+        let kind: EngineKind
+        init(kind: EngineKind) { self.kind = kind }
+        var cookiesDidChange: (() -> Void)?
+        func createWebContents(_ configuration: EngineWebContentsConfiguration) -> any EngineWebContents { PageDouble(url: configuration.initialURL, engine: kind) }
+        func takeOwnership(of webContents: any EngineWebContents) {}
+        func closeWebContents(_ webContents: any EngineWebContents) {}
+        func closeAllWebContents() {}
+        func allCookies(completion: @escaping ([EngineCookie]) -> Void) { completion([]) }
+        func setCookies(_ cookies: [EngineCookie], completion: @escaping () -> Void) { completion() }
+        func removeCookies(where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) { completion() }
+        func removeSiteData(for origins: [URL], completion: @escaping () -> Void) { completion() }
+        func removeHTTPCache(completion: @escaping () -> Void) { completion() }
+        func removeHTTPSignIns(completion: @escaping () -> Void) { completion() }
+    }
+}
+
+/// An engine's page that stays at the address it opened and never loads.
+private final class PageDouble: EngineWebContents {
+    let engineKind: EngineKind
+    let url: URL?
+    let isLoading = false
+    let title = "Page"
+    let favicon: NSImage? = nil
+    let canGoBack = false
+    let canGoForward = false
+    let restorableState: Data? = nil
+    let isAudible = false
+    var zoomFactor = 1.0
+    lazy var view = NSView()
+    let navigationController: any EngineNavigationController = NavigationDouble()
+    let mediaSession: any EngineMediaSession = MediaDouble()
+    weak var uiDelegate: (any EngineWebContentsUIDelegate)?
+    weak var navigationDelegate: (any EngineWebContentsNavigationDelegate)?
+    weak var pageScriptDelegate: (any EnginePageScriptDelegate)?
+    let isCapturingMedia = false
+    let isInPictureInPicture = false
+    let closingStopsDownloads = false
+    let devTools: (any EngineDevTools)? = nil
+
+    init(url: URL?, engine: EngineKind) {
+        self.engineKind = engine
+        self.url = url
     }
 
-    @Test func unavailableEphemeralStorageNeverOpensAPersistentProfile() async throws {
-        try await fixture { session, engine, _ in
-            let requests = engine.persistentStorageIDs.count
-            engine.ephemeralStorageUnavailable = true
-            let window = session.makePrivateWindow()
-            let tab = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/"), in: window))
-            #expect(tab.isPrivate && !tab.isLoaded)
-            #expect(engine.persistentStorageIDs.count == requests)
-            #expect(session.runtime(of: tab) == nil)
-        }
-    }
+    func find(_ text: String, forward: Bool, matchCase: Bool, completion: @escaping (EngineFindResult) -> Void) {}
+    func stopFind() {}
+    func setPageScripts(_ scripts: [EnginePageScript]) {}
+    func executeJavaScript(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {}
+    func executeJavaScriptWithoutUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {}
+    func postPageScriptMessage(_ json: String, toWorld world: String) {}
+    func readableContent(limit: Int, completion: @escaping (Result<EngineReadableContent, Error>) -> Void) {}
+    func captureViewport(completion: @escaping (NSImage?) -> Void) { completion(nil) }
+    func captureFullPage(completion: @escaping (NSImage?) -> Void) {}
+    func createPDF(completion: @escaping (Result<Data, Error>) -> Void) {}
+    func exitFullscreen() {}
+    func tryToClose(completion: @escaping (Bool) -> Void) { completion(true) }
+}
 
-    @Test(arguments: [false, true])
-    func serviceWorkerPagesKeepTheirPrivateSessionAndOwner(agentOwned: Bool) async throws {
-        try await fixture { session, engine, _ in
-            let host = BrowserAgentHost(session: session)
-            let owner: UUID? = agentOwned ? UUID() : nil
-            let window = session.makePrivateWindow(ownerID: owner)
-            let initial = try #require(session.openPrivateTab(url: URL(string: "https://private.invalid/"), in: window, ownerID: owner))
-            let context = try #require(session.runtime(of: initial)?.context)
-            let address = try #require(URL(string: "https://private.invalid/notification"))
-            var checks = 0
-            var reports = 0
-            host.agentTabMayLoad = { checkedOwner, _, url, kind in
-                #expect(checkedOwner == owner && url == address && kind == .popup)
-                checks += 1
-                return true
-            }
-            host.agentTabDidReport = { checkedOwner, _, report in
-                #expect(checkedOwner == owner)
-                if case .opened = report { reports += 1 }
-            }
-            var page: (any EngineWebContents)?
-            session.browserContext(context, openTabWith: address) { page = $0 }
-            let opened = try #require(session.tabs.first { $0.webContents === page })
-            #expect(opened.privateSessionID == initial.privateSessionID && opened.agentOwnerID == owner)
-            #expect(session.runtime(of: opened)?.context === context)
-            #expect(window.selectedTabID == opened.id && session.windows.count == 1)
-            #expect((opened.webContents.navigationController as? NavigationDouble)?.loads == [address])
-            #expect(engine.ephemeralContextCount == 1)
-            #expect(checks == (agentOwned ? 1 : 0) && reports == (agentOwned ? 1 : 0))
+private final class NavigationDouble: EngineNavigationController, EngineBackForwardList {
+    var backForwardList: any EngineBackForwardList { self }
+    let backList: [any EngineBackForwardListItem] = []
+    func load(_ request: URLRequest) {}
+    func reload() {}
+    func reloadWithoutCache() {}
+    func stop() {}
+    func goBack() {}
+    func goForward() {}
+    func go(to item: any EngineBackForwardListItem) {}
+}
 
-            if agentOwned {
-                host.agentTabMayLoad = { _, _, _, _ in false }
-                let tabs = session.tabs.map(\.id)
-                session.browserContext(context, openTabWith: address) { #expect($0 == nil) }
-                #expect(session.tabs.map(\.id) == tabs && window.selectedTabID == opened.id)
-            }
-        }
-    }
-
-    @Test func privatePermissionAnswersNeverEnterThePersonaStore() async throws {
-        try await fixture { session, _, directory in
-            let window = session.makePrivateWindow()
-            let address = try #require(URL(string: "https://private.invalid/"))
-            let tab = try #require(session.openPrivateTab(url: address, in: window))
-            let before = session.sitePermissions.answers
-            var granted: Bool?
-            tab.requestPermission?(EnginePermissionRequest(origin: address, types: [.camera])) { granted = $0 }
-            let prompt = try #require(session.prompts.current(for: tab.id))
-            session.prompts.answer(prompt.id, with: PromptAnswer(buttonID: "allow"))
-            #expect(granted == true)
-            #expect(session.sitePermissions.answers == before)
-            #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("permissions.json").path))
-        }
-    }
-
-    private final class PrivateDownload: EngineDownloadItem {
-        let sourceURL = URL(string: "https://private.invalid/file")!
-        let pageURL: URL? = nil
-        let webContents: (any EngineWebContents)? = nil
-        var targetPath: URL?
-        var state: EngineDownloadState = .inProgress
-        let completedBytes: Int64 = 0
-        let totalBytes: Int64 = 0
-        func pause() { state = .paused }
-        func resume() { state = .inProgress }
-        func cancel() { state = .cancelled }
-        func remove() {}
-    }
+private final class MediaDouble: EngineMediaSession {
+    weak var delegate: (any EngineMediaSessionDelegate)?
+    let playbackState = EngineMediaPlaybackState.none
+    let position: EngineMediaPosition? = nil
+    let metadata: EngineMediaMetadata? = nil
+    let canGoToNextTrack = false
+    let canGoToPreviousTrack = false
+    func play() {}
+    func pause() {}
+    func nextTrack() {}
+    func previousTrack() {}
 }

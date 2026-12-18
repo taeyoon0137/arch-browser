@@ -53,8 +53,6 @@ public final class AgentRunner: ObservableObject {
                   reserve: { ai.usage.reserveAgentRun(for: $0, dailyLimit: $1) })
     }
 
-    public func deleteKeptRun(_ id: UUID) { keptRuns.removeAll { $0.id == id } }
-
     /// Deletes the kept runs of a removed hook, or of an editor test's feature once the test ends. A run of the feature that is still ending keeps nothing.
     public func deleteKeptRuns(of feature: AIFeatureID) {
         endings[feature, default: 0] += 1
@@ -519,7 +517,7 @@ public final class AgentRunner: ObservableObject {
         guard let name = args["name"]?.stringValue else { return response("invalidArguments", error: true) }
         let tools = toolHost?() ?? AgentToolHost(host: host)
         let access = tools.access(to: tab, client, state: context.state)
-        let decision = AgentPolicy.renameDecision(client: client.kind, tab: access,
+        let decision = AgentPolicy.renameDecision(tab: access,
                                                   allowedOnce: context.state.handles.renamingSharedTabIDs.contains(id), mode: client.level)
         switch decision {
         case .refuse(let rule, let sentence):
@@ -529,8 +527,7 @@ public final class AgentRunner: ObservableObject {
                                      rules: ask.rules, isSensitive: ask.isSensitive, offers: [.allowOnTab, .deny, .denyAndStop],
                                      action: "Rename the run's tab \(handle)", tabID: id, tabHandle: handle,
                                      createdAt: tools.now(), deadline: tools.now().addingTimeInterval(tools.approvalWindow))
-            let kind = client.kind
-            card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(client: kind, tab: access, allowedOnce: false, mode: $0)) }
+            card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(tab: access, allowedOnce: false, mode: $0)) }
             let answer = await tools.request(card, for: client)
             if let ended = tools.answerOutcome(answer, card: card, handle: handle, client: client) { return ended.result }
             guard run.isLive, let current = host.tabs(withIDs: [id]).first, context.scope.contains(current, host: host), current.documentID == tab.documentID else { return response("stale", error: true) }

@@ -20,8 +20,8 @@ public struct BundleIdentifierMigration {
     var library: URL
     /// The defaults whose persistent domain is `identifier`.
     var defaults: UserDefaults
-    /// The generic password items the keychain step moves: the login keychain in the app, memory in the tests.
-    var keychain: any BundleKeychainItems = LoginBundleKeychainItems()
+    /// The generic password items the keychain step moves, in the login keychain.
+    let keychain = LoginBundleKeychainItems()
 
     /// The app calls it before any engine starts and before anything reads a preference. A build without a bundle has no identifier and never had the previous one's data.
     public static func runAtLaunch() {
@@ -110,19 +110,9 @@ public struct BundleIdentifierMigration {
     }
 }
 
-/// The generic password items `BundleIdentifierMigration` reads and writes, as Security's dictionaries of attributes: the login keychain in the app, memory in the tests, so that the tests never touch the user's items.
-protocol BundleKeychainItems {
+/// The generic password items `BundleIdentifierMigration` reads and writes, as Security's dictionaries of attributes, in the login keychain.
+struct LoginBundleKeychainItems {
     /// The accounts of the service's items. Reading attributes alone never asks for the keychain password.
-    func accounts(ofService service: String) -> [String]
-    /// The attributes of the item `query` finds, and its key under `kSecValueData` when asked for.
-    func item(matching query: [String: Any], withKey: Bool) -> [String: Any]?
-    /// Whether the item was added.
-    func add(_ item: [String: Any]) -> Bool
-    func delete(matching query: [String: Any])
-}
-
-/// The login keychain.
-struct LoginBundleKeychainItems: BundleKeychainItems {
     func accounts(ofService service: String) -> [String] {
         LoginKeychainGuard.check("BundleIdentifierMigration")
         var query = BundleIdentifierMigration.query(service: service)
@@ -133,6 +123,7 @@ struct LoginBundleKeychainItems: BundleKeychainItems {
         return (result as? [[String: Any]] ?? []).compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
+    /// The attributes of the item `query` finds, and its key under `kSecValueData` when asked for.
     func item(matching query: [String: Any], withKey: Bool) -> [String: Any]? {
         LoginKeychainGuard.check("BundleIdentifierMigration")
         var query = query
@@ -144,6 +135,7 @@ struct LoginBundleKeychainItems: BundleKeychainItems {
         return result as? [String: Any]
     }
 
+    /// Whether the item was added.
     func add(_ item: [String: Any]) -> Bool {
         LoginKeychainGuard.check("BundleIdentifierMigration")
         return SecItemAdd(item as CFDictionary, nil) == errSecSuccess

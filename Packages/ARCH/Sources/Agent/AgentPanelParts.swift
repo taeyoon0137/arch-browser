@@ -32,8 +32,7 @@ public enum AgentPanelMetrics {
     /// The inset inside a section box, and its corner radius.
     static let boxPadding: CGFloat = 10
     static let boxRadius: CGFloat = 12
-    /// The user's message bubble: its inner padding, and the leading room that sets it apart from the agent's replies.
-    static let bubblePadding = EdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+    /// The leading room that sets the user's message bubble apart from the agent's replies.
     static let bubbleLeadingRoom: CGFloat = 36
     /// The tallest a card's page capture is drawn, so its answer buttons stay in view.
     static let captureMaxHeight: CGFloat = 160
@@ -90,27 +89,6 @@ struct AgentHeightCap: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
-    }
-}
-
-/// Shows a session title and status beside an optional action.
-struct AgentStateHeader<Action: View>: View {
-    let title: String
-    let status: String
-    @ViewBuilder let action: Action
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(title).font(.system(size: AgentPanelMetrics.titleSize, weight: .semibold)).lineLimit(1).truncationMode(.tail)
-                    .help(title)
-                Spacer()
-                action
-            }
-            Text(status).font(.system(size: AgentPanelMetrics.detailSize)).foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, AgentPanelMetrics.inset)
-        .padding(.vertical, 8)
     }
 }
 

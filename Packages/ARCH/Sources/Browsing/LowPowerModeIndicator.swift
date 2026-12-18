@@ -12,10 +12,11 @@ final class LowPowerMode: ObservableObject {
 
     private var observer: (any NSObjectProtocol)?
 
-    init(center: NotificationCenter = .default, read: @escaping @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }) {
+    init() {
+        let read: @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
         isEnabled = read()
         // macOS posts the change on a global queue; the main queue hands it to the main actor.
-        observer = center.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
+        observer = NotificationCenter.default.addObserver(forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.isEnabled = read() }
         }
     }

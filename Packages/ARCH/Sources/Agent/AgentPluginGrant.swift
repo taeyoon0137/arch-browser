@@ -71,9 +71,9 @@ public struct AgentPluginGrant: Codable, Identifiable, Equatable, Sendable {
     public var grantedAt: Date
     public var expiry: AgentGrantExpiry
 
-    public init(id: UUID = UUID(), pluginID: String, name: String, personaID: UUID, spaceID: UUID,
+    public init(pluginID: String, name: String, personaID: UUID, spaceID: UUID,
                 choice: AgentPluginGrantChoice = AgentPluginGrantChoice(), grantedAt: Date) {
-        self.id = id
+        self.id = UUID()
         self.pluginID = pluginID
         self.name = name
         self.personaID = personaID

@@ -205,13 +205,13 @@ public enum AgentToolCatalog {
             AgentToolParameter("private", .boolean, "Open in a private window with independent in-memory storage. Only this client or session can access this tab; false by default."),
             AgentToolParameter("hidden", .boolean, "Open an internal tab without a row in the user's sidebar, for checking a page while you work, such as whether one of the user's tabs is still needed. It signs in as the user's tabs do, stays your agent tab, and closes with the others; false by default."),
         ]),
-        AgentTool("navigate", .navigates, [], "Loads an address or a link from the tab's snapshot in an agent tab, or, in a session started in Arch, in one of the user's tabs in its tab range or shared with it as the session's mode allows, or goes back, forward, or reloads, and returns the address and title once the document loads, or after 30 seconds.", [
+        AgentTool("navigate", .navigates, [], "Loads an address or a link from the tab's snapshot in an agent tab, or in one of the user's tabs that an in-app session's tab range or an outside client's grant reaches or that the user shared with it, as the mode or the grant's level allows, or goes back, forward, or reloads, and returns the address and title once the document loads, or after 30 seconds.", [
             tab(),
             AgentToolParameter("url", .string, "A full address with a scheme, such as https:, file:, or an engine's internal page; http and https need a host. An Arch page, such as flags://, shows in the front window, not in the tab. Give one of url, ref, or action."),
             ref(required: false, "A link's ref from the tab's latest snapshot, whose address Arch keeps."),
             AgentToolParameter("action", .choice(["back", "forward", "reload"]), "Go back, go forward, or reload instead of loading an address."),
         ]),
-        AgentTool("close_tab", .navigates, [.destructive], "Closes a tab: an agent tab this session or client opened, or, in an in-app session, one of the user's tabs in its tab range, which closes as the user closes it and can be reopened; the session's mode decides whether that asks.", [
+        AgentTool("close_tab", .navigates, [.destructive], "Closes a tab: an agent tab this session or client opened, or one of the user's tabs that an in-app session's tab range or an outside client's grant reaches or that the user shared with it, which closes as the user closes it and can be reopened; the mode or the grant's level decides whether that asks.", [
             tab(),
         ]),
         AgentTool("snapshot", .reads, [], "Returns the page as an outline of roles and names, with a ref for each element an action can target, frames of other sites included, whose refs act on those frames as on the page. Interactive mode keeps those elements and the landmarks and headings around them; full mode adds the visible text.", [

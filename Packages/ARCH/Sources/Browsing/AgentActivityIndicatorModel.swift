@@ -1,7 +1,7 @@
 // The state of a window's agents indicator over the page area's top trailing corner (`AgentActivityIndicator`, `docs/agents.md`): a circle at rest, a short burst with the provider's mark when a session's turn starts, and the card of acting agents under the pointer or after a click.
 import Foundation
 
-/// What a window's agents indicator shows and when it changes. The window's indicator owns one; the sessions' turns drive it, and the view reports the pointer and clicks. The timing goes through `schedule`, so tests can run it by hand.
+/// What a window's agents indicator shows and when it changes. The window's indicator owns one; the sessions' turns drive it, and the view reports the pointer and clicks. Its timers run on the main queue (`MainQueueTimer`).
 @MainActor final class AgentActivityIndicatorModel: ObservableObject {
     enum Shape: Equatable {
         /// The resting circle with the agents mark.
@@ -17,8 +17,6 @@ import Foundation
     /// How long the card stays after the pointer leaves it, so that a pointer passing back over it does not make it flicker: the Google account bar's.
     static let hoverExitDelay = GoogleAccountTabModel.hoverExitDelay
 
-    typealias Schedule = GoogleAccountTabModel.Schedule
-
     @Published private(set) var shape: Shape = .circle
     /// Whether a click opened the card, which then stays until a click outside, Escape, or another click on the circle.
     @Published private(set) var isListOpen = false
@@ -29,11 +27,6 @@ import Foundation
     private var running: Set<UUID>?
     private var cancelBurst: (@MainActor () -> Void)?
     private var cancelHoverExit: (@MainActor () -> Void)?
-    private let schedule: Schedule
-
-    init(schedule: @escaping Schedule = GoogleAccountTabModel.mainQueue) {
-        self.schedule = schedule
-    }
 
     // MARK: Rules
 
@@ -79,7 +72,7 @@ import Foundation
     private func burst(_ id: UUID) {
         cancelBurst?()
         burstSessionID = id
-        cancelBurst = schedule(Self.burstDuration) { [weak self] in
+        cancelBurst = MainQueueTimer.start(after: Self.burstDuration) { [weak self] in
             guard let self else { return }
             cancelBurst = nil
             burstSessionID = nil
@@ -102,7 +95,7 @@ import Foundation
 
     func pointerDidExit() {
         guard isHovering, cancelHoverExit == nil else { return }
-        cancelHoverExit = schedule(Self.hoverExitDelay) { [weak self] in
+        cancelHoverExit = MainQueueTimer.start(after: Self.hoverExitDelay) { [weak self] in
             guard let self else { return }
             cancelHoverExit = nil
             isHovering = false

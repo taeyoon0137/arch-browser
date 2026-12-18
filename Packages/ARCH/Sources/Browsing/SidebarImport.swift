@@ -1,4 +1,4 @@
-// The browser import's way into the session: what one profile of another browser brings to the sidebar, the Persona it goes to, and the record of what earlier imports made, which `imports.json` keeps so that importing a profile again adds only what is not there yet. A `Plan` resolves a row against the session's sidebar without changing it, so tests check it without engines; `BrowserSession.addImport(_:to:record:)` applies it.
+// The browser import's way into the session: what one profile of another browser brings to the sidebar, the Persona it goes to, and the record of what earlier imports made, which `imports.json` keeps so that importing a profile again adds only what is not there yet. A `Plan` resolves a row against the session's sidebar without changing it; `BrowserSession.addImport(_:to:record:)` applies it.
 import Foundation
 
 /// What one profile of another browser brings to the sidebar: favorites, and spaces with pinned tabs and folders, open tabs, and tab groups. Import reads it from the browser's files, with web addresses only.

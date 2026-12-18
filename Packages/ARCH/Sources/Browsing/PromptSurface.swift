@@ -6,8 +6,6 @@ import SwiftUI
 /// Draws a prompt card's surface in `shape`.
 struct PromptSurface<S: InsettableShape>: ViewModifier {
     let shape: S
-    /// How high the surface sits over the page: 1 for a card, less for a small control such as a hanging tab, whose card shadow would spread far past its edges.
-    var lift: CGFloat = 1
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -19,7 +17,7 @@ struct PromptSurface<S: InsettableShape>: ViewModifier {
             .background {
                 shape.fill(ArchColor.surface)
                     .archShadow(.contact)
-                    .shadow(color: ArchColor.shadow((isDark ? 0.5 : 0.18) * (0.4 + 0.6 * lift)), radius: 16 * lift, y: 6 * lift)
+                    .shadow(color: ArchColor.shadow(isDark ? 0.5 : 0.18), radius: 16, y: 6)
             }
             .overlay {
                 ZStack {

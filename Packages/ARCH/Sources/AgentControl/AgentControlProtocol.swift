@@ -57,8 +57,8 @@ public struct AgentHello: Codable, Equatable, Sendable {
     /// An in-app session's ticket (`ARCH_AGENT_TICKET`), which only `arch-mcp --session` sends, or a shell hook run's (`ARCH_HOOK_TICKET`), which only `arch-cli` sends.
     public var ticket: String?
 
-    public init(protocol: Int = AgentControlProtocol.version, client: AgentClientKind, version: String, ticket: String? = nil) {
-        self.protocol = `protocol`
+    public init(client: AgentClientKind, version: String, ticket: String? = nil) {
+        self.protocol = AgentControlProtocol.version
         self.client = client
         self.version = version
         self.ticket = ticket
@@ -72,8 +72,8 @@ public struct AgentHelloAnswer: Equatable, Sendable {
     public var version: String
     public var status: AgentConnectionStatus
 
-    public init(protocol: Int = AgentControlProtocol.version, version: String, status: AgentConnectionStatus) {
-        self.protocol = `protocol`
+    public init(version: String, status: AgentConnectionStatus) {
+        self.protocol = AgentControlProtocol.version
         self.version = version
         self.status = status
     }
@@ -262,8 +262,8 @@ public struct AgentEventFilter: Codable, Equatable, Sendable {
     /// `open`, `pinned`, `favorite`, `small-window`, or `agent`, the client's own agent tabs.
     public var tabKinds: [String]
 
-    public init(kinds: [String] = [], spaces: [String] = [], sites: [String] = [], exceptSites: [String] = [], engines: [String] = [], tabKinds: [String] = []) {
-        self.kinds = kinds
+    public init(spaces: [String] = [], sites: [String] = [], exceptSites: [String] = [], engines: [String] = [], tabKinds: [String] = []) {
+        self.kinds = []
         self.spaces = spaces
         self.sites = sites
         self.exceptSites = exceptSites
@@ -294,9 +294,9 @@ public struct AgentEventSubscribe: Codable, Equatable, Sendable {
     /// Replays the grant's buffered events after this sequence before new ones; nil starts with new events.
     public var after: UInt64?
 
-    public init(filter: AgentEventFilter = AgentEventFilter(), after: UInt64? = nil) {
+    public init(filter: AgentEventFilter = AgentEventFilter()) {
         self.filter = filter
-        self.after = after
+        self.after = nil
     }
 
     /// Reads an omitted filter as a match-all filter.
@@ -321,12 +321,12 @@ public struct AgentEventSubscription: Codable, Equatable, Sendable {
 /// One event as `arch-cli events` prints it without `--json`, from its outside view: `09:30:12 pageLoaded w4 example.org (chromium, open)`. A download's name is an untrusted block, since a page or a server chose it.
 public enum AgentEventLine {
     /// Formats an outside event's time, tab or download, and place for terminal output.
-    public static func text(for event: AgentJSON, timeZone: TimeZone = .current) -> String {
+    public static func text(for event: AgentJSON) -> String {
         var words: [String] = []
         if let date = event["date"]?.stringValue.flatMap({ ISO8601DateFormatter().date(from: $0) }) {
             let formatter = DateFormatter()
             formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.timeZone = timeZone
+            formatter.timeZone = TimeZone.current
             formatter.dateFormat = "HH:mm:ss"
             words.append(formatter.string(from: date))
         }

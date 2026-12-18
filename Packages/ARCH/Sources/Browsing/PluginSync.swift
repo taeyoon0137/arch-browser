@@ -66,8 +66,6 @@ extension BrowserSession: SyncedPlugins {
     }
     private var tasks: [Key: Install] = [:]
     private var failedItems: [Key: PluginSyncItem] = [:]
-    /// Tests supply staged packages without reaching a server or starting an engine.
-    var stagePackage: ((PluginSyncItem, PluginManager) async throws -> PluginPackage)?
 
     func setActive(_ active: Bool, in session: BrowserSession) {
         if active && !isActive {
@@ -133,13 +131,10 @@ extension BrowserSession: SyncedPlugins {
             }
             do {
                 let package: PluginPackage
-                if let stagePackage { package = try await stagePackage(item, manager) }
-                else {
-                    switch item.source {
-                    case let .webStore(id): package = try await session.webStore.stage(id, in: manager, includingInstalledVersion: true)
-                    case let .url(url): package = try await PluginSyncDownload.stage(url, in: manager)
-                    case nil: return
-                    }
+                switch item.source {
+                case let .webStore(id): package = try await session.webStore.stage(id, in: manager, includingInstalledVersion: true)
+                case let .url(url): package = try await PluginSyncDownload.stage(url, in: manager)
+                case nil: return
                 }
                 defer { manager.discard(package) }
                 try Task.checkCancellation()

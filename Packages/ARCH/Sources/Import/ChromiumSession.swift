@@ -89,8 +89,6 @@ struct ChromiumSession: Equatable {
         static let navigationPathPruned: UInt8 = 24
         static let setTabGroup: UInt8 = 25
         static let setTabGroupMetadata: UInt8 = 27
-        /// Marks where the file's initial state ends. It has no contents.
-        static let initialStateMarker: UInt8 = 255
     }
 }
 

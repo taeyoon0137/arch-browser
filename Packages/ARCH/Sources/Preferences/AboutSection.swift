@@ -30,10 +30,12 @@ struct AboutFacts: Equatable {
         return "\(chromium) (\(details))"
     }
 
-    static func current(bundle: Bundle = .main, registry: EngineRegistry = .shared, fileManager: FileManager = .default) -> AboutFacts {
+    static func current() -> AboutFacts {
+        let bundle: Bundle = Bundle.main
+        let registry: EngineRegistry = EngineRegistry.shared
         let info = bundle.infoDictionary ?? [:]
         func text(_ key: String) -> String? { (info[key] as? String).flatMap { $0.isEmpty ? nil : $0 } }
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Arch", isDirectory: true)
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?.appendingPathComponent("Arch", isDirectory: true)
         let isApp = bundle.bundleURL.pathExtension == "app"
         let added = isApp ? try? bundle.bundleURL.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey]) : nil
         return AboutFacts(

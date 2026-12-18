@@ -72,7 +72,7 @@ import Foundation
     }
 }
 
-/// The order of a quit, apart from AppKit so it can be tested: ⌘Q asks first and ends nothing until the user agrees (`requestQuit`), and AppKit's own question (`shouldTerminate`) then goes ahead, or asks for a quit that did not come through ⌘Q, as a logout, and answers later.
+/// The order of a quit, apart from AppKit: ⌘Q asks first and ends nothing until the user agrees (`requestQuit`), and AppKit's own question (`shouldTerminate`) then goes ahead, or asks for a quit that did not come through ⌘Q, as a logout, and answers later.
 @MainActor public final class QuitFlow {
     /// How `applicationShouldTerminate` answers.
     public enum Reply: Equatable {

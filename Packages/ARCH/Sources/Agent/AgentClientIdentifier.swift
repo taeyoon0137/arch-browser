@@ -19,16 +19,8 @@ struct AgentProcessCode: Equatable, Sendable {
     var verifiedTeam: String?
 }
 
-/// The sources the walk reads, which tests replace.
-protocol AgentProcessInspector: Sendable {
-    func record(of processID: pid_t) -> AgentProcessRecord?
-    func code(of processID: pid_t) -> AgentProcessCode?
-    /// The path the process was started with, as `execve` received it, which keeps a link's name where Security reports the file the link points to.
-    func launchPath(of processID: pid_t) -> String?
-}
-
-/// The process table through `sysctl` and running code through Security. `libproc` is not used: its header calls its interfaces private.
-struct AgentSystemProcessInspector: AgentProcessInspector {
+/// The sources the walk reads: the process table through `sysctl` and running code through Security. `libproc` is not used: its header calls its interfaces private.
+struct AgentSystemProcessInspector: Sendable {
     func record(of processID: pid_t) -> AgentProcessRecord? {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
@@ -38,7 +30,7 @@ struct AgentSystemProcessInspector: AgentProcessInspector {
         return AgentProcessRecord(processID: processID, parentID: info.kp_eproc.e_ppid, start: AgentProcessStart(seconds: start.tv_sec, microseconds: start.tv_usec))
     }
 
-    /// `KERN_PROCARGS2` begins with the argument count and then the path `execve` received.
+    /// The path the process was started with, as `execve` received it, which keeps a link's name where Security reports the file the link points to. `KERN_PROCARGS2` begins with the argument count and then that path.
     func launchPath(of processID: pid_t) -> String? {
         var name: [Int32] = [CTL_KERN, KERN_PROCARGS2, processID]
         var size = 0
@@ -83,7 +75,7 @@ enum AgentClientIdentificationError: Error, Equatable {
 
 /// Finds the outside client behind a connecting `arch-cli` by walking its parent chain, for the service's grants.
 struct AgentClientIdentifier: Sendable {
-    let inspector: any AgentProcessInspector
+    let inspector = AgentSystemProcessInspector()
     /// Arch's own process, which the walk never takes.
     let archProcessID: pid_t
     /// The bundled `arch-cli`'s code directory hash: a process with it is one of Arch's tools.

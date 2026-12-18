@@ -21,8 +21,9 @@ import Sparkle
 
     /// Only an app bundle whose Info.plist names the feed and the public key that the archives' signatures are checked with has an updater. A build run outside a bundle, or a bundle made without the key, has none, so Sparkle shows no error that it cannot start.
     /// `onUpdateReady` is called with the version of an update that is downloaded and ready, and the block that installs it and relaunches Arch; the app shows it in the sidebar. It is set before the updater starts, so that an update prepared by the launch check reaches it rather than Sparkle's alert. `remoteNotifications` is the app's registration, which the release notice shares with sync.
-    init?(bundle: Bundle = .main, remoteNotifications: RemoteNotificationRegistration,
+    init?(remoteNotifications: RemoteNotificationRegistration,
           onUpdateReady: @escaping (String, @escaping () -> Void) -> Void) {
+        let bundle: Bundle = .main
         guard bundle.bundleURL.pathExtension == "app",
               (bundle.object(forInfoDictionaryKey: "SUFeedURL") as? String)?.isEmpty == false,
               (bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String)?.isEmpty == false else { return nil }

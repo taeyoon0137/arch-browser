@@ -9,8 +9,17 @@ public struct RegularWindowSites {
     /// Set once the saved list uses `*.` for the entries that cover subdomains.
     static let exactHostsKey = "ARCHRegularWindowSitesExactHosts"
     public private(set) var hosts: [String]
+    /// Where the list is read from and saved to.
+    private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
+    /// The list saved in the standard defaults, for Settings, which belongs to no session.
+    public init() {
+        self.init(in: .standard)
+    }
+
+    /// The list saved in `defaults`, which a session passes its own defaults as.
+    init(in defaults: UserDefaults) {
+        self.defaults = defaults
         hosts = []
         let saved = defaults.stringArray(forKey: Self.defaultsKey) ?? []
         let isFromEarlierBuild = !defaults.bool(forKey: Self.exactHostsKey)
@@ -19,7 +28,7 @@ public struct RegularWindowSites {
             _ = add(Self.isExactHost(host) ? host : "*." + host)
         }
         if isFromEarlierBuild {
-            if !saved.isEmpty { save(in: defaults) }
+            if !saved.isEmpty { save() }
             defaults.set(true, forKey: Self.exactHostsKey)
         }
     }
@@ -33,7 +42,7 @@ public struct RegularWindowSites {
 
     public mutating func remove(_ host: String) { hosts.removeAll { $0 == host } }
 
-    public func save(in defaults: UserDefaults = .standard) { defaults.set(hosts, forKey: Self.defaultsKey) }
+    public func save() { defaults.set(hosts, forKey: Self.defaultsKey) }
 
     func contains(_ url: URL) -> Bool {
         guard let host = Self.host(from: url) else { return false }

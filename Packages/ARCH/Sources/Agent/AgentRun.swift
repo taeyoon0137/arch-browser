@@ -107,15 +107,15 @@ public struct AgentRunOptions: Codable, Hashable, Sendable {
     public var dryRun: Bool
 
     public init(prompt: String, tabAccess: AgentRunTabAccess = .title, model: AIRouteChoice, record: AgentRunRecord = .none, tools: [String],
-                limits: AgentRunLimits = AgentRunLimits(), closedTab: UUID? = nil, dryRun: Bool = false) {
+                limits: AgentRunLimits = AgentRunLimits()) {
         self.prompt = prompt
         self.tabAccess = tabAccess
         self.model = model
         self.record = record
         self.tools = tools
         self.limits = limits
-        self.closedTab = closedTab
-        self.dryRun = dryRun
+        self.closedTab = nil
+        self.dryRun = false
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -299,7 +299,7 @@ public struct AgentRunResult: Codable, Sendable {
     }
 
     public var status: Status
-    /// The AI error, or the refusal's rule, such as `wouldAsk`, `notGranted`, or `unknownProvider`.
+    /// The AI error, or the refusal's rule, such as `notGranted` or `unknownProvider`.
     public var code: String?
     public var message: String?
     /// Applied, or proposed in a dry run.
@@ -311,16 +311,15 @@ public struct AgentRunResult: Codable, Sendable {
     /// Set with Keep the Session: the kept run in memory.
     public var keptRun: UUID?
 
-    public init(status: Status, code: String? = nil, message: String? = nil, actions: [AgentRunAction] = [], reply: String? = nil, model: AIModelRef? = nil,
-                usage: AIUsage = AIUsage(inputTokens: 0, outputTokens: 0), keptRun: UUID? = nil) {
+    public init(status: Status, code: String? = nil, message: String? = nil) {
         self.status = status
         self.code = code
         self.message = message
-        self.actions = actions
-        self.reply = reply
-        self.model = model
-        self.usage = usage
-        self.keptRun = keptRun
+        self.actions = []
+        self.reply = nil
+        self.model = nil
+        self.usage = AIUsage(inputTokens: 0, outputTokens: 0)
+        self.keptRun = nil
     }
 }
 
@@ -360,19 +359,6 @@ extension Duration {
     var agentRunSeconds: Double {
         Double(components.seconds) + Double(components.attoseconds) / 1e18
     }
-}
-
-extension AgentPolicy {
-    /// What a run says when a step would ask the user, who is not there (hook decision 5).
-    public static let wouldAskSentence = "This run cannot ask the user, so Arch refused the step."
-    public static let wouldAskCode = "wouldAsk"
-
-    /// A run's decision from an outside client's: P17 and the other refusals stand, and every card becomes a refusal with `wouldAsk`.
-    static func runDecision(_ decision: AgentDecision) -> AgentDecision {
-        if case .ask = decision { return .refuse(nil, wouldAskSentence) }
-        return decision
-    }
-
 }
 
 /// Suggested names for agent tabs, which `BrowserAgentHost` gives under the AI hooks' rules (hook decision 13) for `rename_tab` from outside clients and their runs. A protocol beside `AgentBrowserHost`, so that a host without it gives no names and the tool refuses.

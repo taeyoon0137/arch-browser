@@ -364,8 +364,10 @@ import Foundation
         return endingHandOff(of: tabID)
     }
 
-    /// Whether a window is on screen, where the user can follow its agent panel; tests, whose windows have none, set it.
-    var isOnScreen: (BrowserWindowModel) -> Bool = { $0.nsWindow?.isVisible == true && $0.nsWindow?.isMiniaturized == false }
+    /// Whether a window is on screen, where the user can follow its agent panel.
+    private func isOnScreen(_ window: BrowserWindowModel) -> Bool {
+        window.nsWindow?.isVisible == true && window.nsWindow?.isMiniaturized == false
+    }
 
     /// The hand-offs that wait on each agent tab, with how the first puts the tab back.
     private var handOffs: [UUID: (count: Int, putBack: @MainActor () -> Void)] = [:]
@@ -485,7 +487,7 @@ import Foundation
                         self.followed[tabID] = nil
                         if let tab = self.agentVisibleTabs.first(where: { $0.id == tabID }) {
                             let plugins = self.session.plugins(in: tab.personaID).contributions.pageScripts
-                            tab.webContents.setPageScripts(TabUnloading.pageScripts(withPluginScripts: plugins, inAgentTab: tab.agentOwnerID != nil, engineDefaults: EngineDefaultStyles.pageScript(for: tab)) + self.session.agentNetwork.pageScripts(for: tab))
+                            tab.webContents.setPageScripts(TabUnloading.pageScripts(withPluginScripts: plugins, inAgentTab: tab.agentOwnerID != nil, engineDefaults: EngineDefaultStyles.pageScript(for: tab, in: self.session.userDefaults)) + self.session.agentNetwork.pageScripts(for: tab))
                         }
                         self.agentTabDidReport?(owner, tabID, .takenOver)
                     }

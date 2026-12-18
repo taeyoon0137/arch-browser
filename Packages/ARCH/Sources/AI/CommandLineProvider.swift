@@ -6,8 +6,8 @@ import Foundation
 struct CommandLineProvider: AIProvider {
     let configuration: AIProviderConfiguration
     let tool: AICommandLineConfiguration
-    var firstOutputTimeout: Duration = .seconds(120)
-    var outputTimeout: Duration = .seconds(60)
+    let firstOutputTimeout: Duration = .seconds(120)
+    let outputTimeout: Duration = .seconds(60)
 
     /// Presets ask the CLI for its catalog; other tools keep the user's named models.
     func listModels() async throws -> [String] {

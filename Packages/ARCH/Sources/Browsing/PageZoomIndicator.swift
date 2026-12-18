@@ -24,8 +24,8 @@ final class PageZoomIndicator: ObservableObject {
     private var selection: AnyCancellable?
 
     /// `selectedTabID` follows the window's selected tab; selecting another tab hides the indicator.
-    init(selectedTabID: some Publisher<UUID?, Never>, idleDelay: Duration = .seconds(1.8)) {
-        self.idleDelay = idleDelay
+    init(selectedTabID: some Publisher<UUID?, Never>) {
+        self.idleDelay = .seconds(1.8)
         selection = selectedTabID.sink { [weak self] id in
             MainActor.assumeIsolated {
                 if let self, let shown = self.shown, shown.tabID != id { self.dismiss() }
@@ -72,8 +72,8 @@ final class PageZoomIndicator: ObservableObject {
     }
 
     /// A zoom factor as a whole percentage in the locale's format, such as 110% or 67%.
-    static func label(for factor: Double, locale: Locale = .current) -> String {
-        factor.formatted(.percent.precision(.fractionLength(0)).locale(locale))
+    static func label(for factor: Double) -> String {
+        factor.formatted(.percent.precision(.fractionLength(0)).locale(Locale.current))
     }
 }
 

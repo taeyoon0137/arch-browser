@@ -24,12 +24,12 @@ public struct ArchInstallation: Equatable, Sendable {
     /// Arch's own bundle and signature, read once per run.
     public static let current = ArchInstallation(bundleURL: Bundle.main.bundleURL, signingInformation: CodeSignature.ownSigningInformation())
 
-    /// The bundle at `bundleURL`, with what `SecCodeCopySigningInformation` gives for its code, nil when that does not read; `applicationsFolder` stands for `/Applications` in tests.
-    init(bundleURL: URL, signingInformation: [String: Any]?, applicationsFolder: URL = URL(fileURLWithPath: "/Applications", isDirectory: true)) {
+    /// The bundle at `bundleURL`, with what `SecCodeCopySigningInformation` gives for its code, nil when that does not read.
+    init(bundleURL: URL, signingInformation: [String: Any]?) {
         let bundle = bundleURL.standardizedFileURL
         let isLink = (try? FileManager.default.destinationOfSymbolicLink(atPath: bundle.path)) != nil
         folder = bundle.resolvingSymlinksInPath().deletingLastPathComponent()
-        isInApplications = !isLink && bundle.deletingLastPathComponent().resolvingSymlinksInPath().path == applicationsFolder.resolvingSymlinksInPath().path
+        isInApplications = !isLink && bundle.deletingLastPathComponent().resolvingSymlinksInPath().path == URL(fileURLWithPath: "/Applications", isDirectory: true).resolvingSymlinksInPath().path
         signing = Self.signing(of: signingInformation)
     }
 

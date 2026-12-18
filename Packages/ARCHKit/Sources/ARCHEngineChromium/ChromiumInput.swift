@@ -1,4 +1,4 @@
-// Trusted input on Chromium: the bridge's calls over `CefBrowserHost`'s input methods, which CEF hands to Chromium's input pipeline as AppKit's events go, so the page receives them as the user's own, and which Chromium routes to the frame under the point, whatever its site and process. They need the browser's view in a window, which may be one that is never ordered in, as the app's window for agent tabs that no window shows (`scripts/check_engine_input.py`).
+// Trusted input on Chromium: the bridge's calls over `CefBrowserHost`'s input methods, which CEF hands to Chromium's input pipeline as AppKit's events go, so the page receives them as the user's own, and which Chromium routes to the frame under the point, whatever its site and process. They need the browser's view in a window, which may be one that is never ordered in, as the app's window for agent tabs that no window shows.
 import AppKit
 import ARCHEngine
 import CEFBridge

@@ -39,11 +39,11 @@ public struct HistoryClearQuestion {
     }
 
     /// Clears the range at `rangeIndex` in the scope at `scopeIndex`. With one Persona, it includes visits from Personas deleted since launch, as the global command always has.
-    public func clear(store: HistoryStore, rangeIndex: Int, scopeIndex: Int?, now: Date = Date(), calendar: Calendar = .current) {
+    public func clear(store: HistoryStore, rangeIndex: Int, scopeIndex: Int?) {
         let ranges = HistoryClearRange.allCases
         guard ranges.indices.contains(rangeIndex) else { return }
         let scope = scopeTitles != nil && scopeIndex == 0 ? persona : nil
-        if let start = ranges[rangeIndex].start(now: now, calendar: calendar) {
+        if let start = ranges[rangeIndex].start(now: Date(), calendar: Calendar.current) {
             store.removeEntries(since: start, in: scope)
         } else {
             store.clear(persona: scope)

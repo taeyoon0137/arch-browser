@@ -13,20 +13,21 @@ import SwiftUI
 
 /// The command palette: the text field and the rows that match it, in `mode`.
 struct CommandPaletteView: View {
-    @ObservedObject private var aiSettings = AIService.shared.settings
+    /// The settings of the session's AI service, observed so that the rows follow them.
+    @ObservedObject private var aiSettings: AISettingsStore
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
     /// Observed for the selected tab's state, which this view reads through the window model.
     @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     let mode: CommandPaletteMode
     /// Set for the copy the window builds once at launch so the first palette the user opens is cheap to build. The copy stays hidden and takes no focus.
-    var isWarmUp = false
+    var isWarmUp: Bool
     /// Set while the palette closes, before the window removes it.
-    var isLeaving = false
+    var isLeaving: Bool
     /// Where the palette starts its arrival and ends its departure, relative to its resting position.
-    var arrivalOffset = CGSize(width: 0, height: 16)
+    var arrivalOffset: CGSize
     /// Runs inside the arrival animation so the window can move other views with the palette.
-    var onArrival: () -> Void = {}
+    var onArrival: () -> Void
     @State private var text = ""
     @FocusState private var isFocused: Bool
     /// Set as the palette appears to animate its arrival as a state change.
@@ -37,6 +38,17 @@ struct CommandPaletteView: View {
     @State private var selectedRow: PaletteItem?
     @State private var argumentCommand: Attributed<PluginCommand>?
     @State private var resultsHeight: CGFloat?
+
+    init(session: BrowserSession, mode: CommandPaletteMode, isWarmUp: Bool = false, isLeaving: Bool = false, arrivalOffset: CGSize = CGSize(width: 0, height: 16),
+         onArrival: @escaping () -> Void = {}) {
+        _aiSettings = ObservedObject(wrappedValue: session.ai.settings)
+        _session = ObservedObject(wrappedValue: session)
+        self.mode = mode
+        self.isWarmUp = isWarmUp
+        self.isLeaving = isLeaving
+        self.arrivalOffset = arrivalOffset
+        self.onArrival = onArrival
+    }
 
     /// Matching commands of the enabled plugins of the window's Persona.
     private var pluginCommands: [Attributed<PluginCommand>] {
@@ -567,16 +579,16 @@ struct PaletteWebStoreRows: Equatable {
     /// Install from the Web Store, below the primary row: another extension that the text names, as a store page's address or a bare identifier.
     var typedExtension: String?
 
-    init(pageExtension: String? = nil, typedExtension: String? = nil) {
-        self.pageExtension = pageExtension
-        self.typedExtension = typedExtension
+    init() {
+        self.pageExtension = nil
+        self.typedExtension = nil
     }
 
     /// The rows for the typed text and the address of the selected tab's page, nil while no tab shows a page.
-    init(text: String, pageURL: URL?, reader: WebStoreReader = .store) {
-        let typed = reader.text(text)
+    init(text: String, pageURL: URL?) {
+        let typed = WebStore.extensionID(from: text)
         let words = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if let page = pageURL.flatMap(reader.page), typed == page || (!words.isEmpty && (Self.pageTitle.lowercased().hasPrefix(words) || "install extension from this page".hasPrefix(words))) {
+        if let page = pageURL.flatMap(WebStore.extensionID(in:)), typed == page || (!words.isEmpty && (Self.pageTitle.lowercased().hasPrefix(words) || "install extension from this page".hasPrefix(words))) {
             pageExtension = page
         }
         typedExtension = typed == pageExtension ? nil : typed

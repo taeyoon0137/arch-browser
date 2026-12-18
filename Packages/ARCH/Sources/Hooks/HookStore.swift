@@ -83,8 +83,6 @@ public final class HookStore {
     private var readWasNone = false
 
     private let file: SealedSettingsFile<AgentJSON>
-    private let version: Int
-    private let migrations: [Int: Migration]
     /// The settings' members as read, to keep those this build does not know.
     private var members: [String: AgentJSON] = [:]
     /// Each hook's members as read, by its identifier: written back unchanged for a hook this build cannot read, and merged for one it can.
@@ -94,17 +92,10 @@ public final class HookStore {
     private var writtenVersion: Int
 
     /// The store for the app: `hooks.json` in `directory`, its key under the Keychain service `xyz.taeyoon.arch.hooks`.
-    public convenience init(directory: URL) {
-        self.init(directory: directory, keys: AgentKeychainSealKey(service: "xyz.taeyoon.arch.hooks", account: "hooks.json seal", label: "Arch hooks seal"))
-    }
-
-    /// `version` and `migrations` default to this build's; tests give their own.
-    init(directory: URL, keys: any AgentSealKeyStore, version: Int = HookStore.currentVersion, migrations: [Int: Migration] = HookStore.migrations) {
+    public init(directory: URL) {
         self.directory = directory
-        self.version = version
-        self.migrations = migrations
-        writtenVersion = version
-        file = SealedSettingsFile(fileURL: directory.appendingPathComponent(Self.fileName), keys: keys)
+        writtenVersion = HookStore.currentVersion
+        file = SealedSettingsFile(fileURL: directory.appendingPathComponent(Self.fileName), keys: AgentKeychainSealKey(service: "xyz.taeyoon.arch.hooks", account: "hooks.json seal", label: "Arch hooks seal"))
     }
 
     public var fileURL: URL { file.fileURL }
@@ -147,27 +138,27 @@ public final class HookStore {
         members = [:]
         storedHooks = [:]
         unreadableHooks = []
-        writtenVersion = version
+        writtenVersion = Self.currentVersion
         return HookSettings()
     }
 
     /// The settings of a verified file, migrated to this build's version or read as far as this build knows a later one.
     private func read(_ contents: AgentJSON) throws -> HookSettings {
         guard var members = contents.objectValue else { throw HookStoreReadError() }
-        let fileVersion = try members["version"].map { try $0.decode(as: Int.self) } ?? version
+        let fileVersion = try members["version"].map { try $0.decode(as: Int.self) } ?? Self.currentVersion
         notice = nil
-        if fileVersion < version {
+        if fileVersion < Self.currentVersion {
             var migrated = AgentJSON.object(members)
-            for step in fileVersion..<version {
-                guard let migration = migrations[step] else { throw HookStoreReadError() }
+            for step in fileVersion..<Self.currentVersion {
+                guard let migration = Self.migrations[step] else { throw HookStoreReadError() }
                 migrated = try migration(migrated)
             }
             guard let object = migrated.objectValue else { throw HookStoreReadError() }
             members = object
-        } else if fileVersion > version {
+        } else if fileVersion > Self.currentVersion {
             notice = .newerVersion(fileVersion)
         }
-        writtenVersion = max(fileVersion, version)
+        writtenVersion = max(fileVersion, Self.currentVersion)
         members["version"] = .number(Double(writtenVersion))
 
         var settings = HookSettings()
@@ -181,7 +172,7 @@ public final class HookStore {
         for stored in members["hooks"]?.arrayValue ?? [] {
             var readable = try? stored.decode(as: Hook.self)
             // A later version's member inside a value, such as one that narrows a filter or a grant, would be lost at this build's next write.
-            if let decoded = readable, fileVersion > version, !Self.writesBack(stored, as: decoded) { readable = nil }
+            if let decoded = readable, fileVersion > Self.currentVersion, !Self.writesBack(stored, as: decoded) { readable = nil }
             let hook = readable ?? Self.placeholder(for: stored)
             guard storedHooks[hook.id] == nil else { continue }
             if readable == nil { unreadableHooks.insert(hook.id) }

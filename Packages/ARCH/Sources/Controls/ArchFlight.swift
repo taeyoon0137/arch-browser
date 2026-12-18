@@ -100,7 +100,7 @@ public struct ArchFlight: Identifiable {
     @Published public private(set) var isHighlighting = false
     /// Set from a launch until its flight starts, so that a target that shows only while it has something to show, as a small window's download control, appears to receive it.
     @Published public private(set) var isLaunching = false
-    public let motion: ArchFlightMotion
+    public let motion = ArchFlightMotion.standard
     /// Where a flight ends when no target is on screen, given the layer's bounds.
     private let fallbackEnd: (CGRect) -> CGPoint
     /// The layer's view, which converts window points to the layer's coordinates.
@@ -108,8 +108,7 @@ public struct ArchFlight: Identifiable {
     /// The target views that are on screen, newest last.
     private var targetViews: [WeakView] = []
 
-    public init(motion: ArchFlightMotion = .standard, fallbackEnd: @escaping (CGRect) -> CGPoint) {
-        self.motion = motion
+    public init(fallbackEnd: @escaping (CGRect) -> CGPoint) {
         self.fallbackEnd = fallbackEnd
     }
 

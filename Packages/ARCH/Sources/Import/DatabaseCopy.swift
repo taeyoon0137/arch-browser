@@ -25,10 +25,11 @@ enum DatabaseCopy {
         return try body(database)
     }
 
-    /// Copies the database at `source` to `copy` with the journal or write-ahead log beside it, since the owning browser may hold the database open and locked with its last committed changes still in those files. The files are copied one after another, so a write in between could pair the database with a log of another moment: while any of the files changed during a copy, they are copied again. Returns false when they still changed after `copyAttempts` copies. `copyFile` copies one file.
+    /// Copies the database at `source` to `copy` with the journal or write-ahead log beside it, since the owning browser may hold the database open and locked with its last committed changes still in those files. The files are copied one after another, so a write in between could pair the database with a log of another moment: while any of the files changed during a copy, they are copied again. Returns false when they still changed after `copyAttempts` copies.
     ///
     /// Throws the copy's error for a log that stays as it was but does not copy, as when macOS lets Arch read only the database the user chose: the copy would lack the changes the log holds.
-    static func copyDatabase(at source: URL, to copy: URL, copyFile: (URL, URL) throws -> Void = FileManager.default.copyItem(at:to:)) throws -> Bool {
+    static func copyDatabase(at source: URL, to copy: URL) throws -> Bool {
+        let copyFile: (URL, URL) throws -> Void = FileManager.default.copyItem(at:to:)
         let logs = ["-journal", "-wal"].map { (source: URL(fileURLWithPath: source.path + $0).resolvingSymlinksInPath(), copy: URL(fileURLWithPath: copy.path + $0)) }
         let sources = [source] + logs.map(\.source)
         for _ in 0..<copyAttempts {

@@ -1,4 +1,4 @@
-// Arch's pop-up button: a choice among options, drawn as a field (`archFieldChrome`) at a field's size with the chosen option and an up-and-down chevron, so a card's or sheet's choice matches its text fields in height, fill, corners, and focus ring. The menu it opens is the system's, with a checkmark beside the chosen option.
+// Arch's pop-up button: a choice among options, drawn as a field (`archFieldChrome`) at the regular field size with the chosen option and an up-and-down chevron, so a card's or sheet's choice matches its text fields in height, fill, corners, and focus ring. The menu it opens is the system's, with a checkmark beside the chosen option.
 import SwiftUI
 
 /// A pop-up button over `options`, writing the chosen one into `selection`.
@@ -8,18 +8,17 @@ public struct ArchPopUp<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [(value: Value, label: String)]
-    let size: ArchFieldSize
     let isFocused: Bool
 
-    public init(_ title: String, selection: Binding<Value>, options: [(value: Value, label: String)], size: ArchFieldSize = .regular, isFocused: Bool = false) {
+    public init(_ title: String, selection: Binding<Value>, options: [(value: Value, label: String)], isFocused: Bool = false) {
         self.title = title
         self._selection = selection
         self.options = options
-        self.size = size
         self.isFocused = isFocused
     }
 
     public var body: some View {
+        let size = ArchFieldSize.regular
         Menu {
             Picker(title, selection: $selection) {
                 ForEach(Array(options.enumerated()), id: \.offset) { _, option in

@@ -8,4 +8,4 @@
 
 ## Verification
 
-<!-- List checks, observed results, and remaining limits. -->
+<!-- List checks, observed results, and remaining limits. For an added or removed test or check, name the failure it guards and the edit it catches, or say that the failure is now unguarded. -->

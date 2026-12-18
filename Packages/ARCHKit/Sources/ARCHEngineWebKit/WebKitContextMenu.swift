@@ -120,9 +120,9 @@ extension WebKitWebContents {
         WebKitContextMenuScript.install(in: webView.configuration.userContentController)
     }
 
-    /// Keeps WebKit's editing and spelling items and its Copy Image, which WebKit runs itself, adds macOS's text items aimed at `pageView` (the web view unless a test names another), opening at `location` in the tab's view, with `panels` (the system's unless a test names them), and lets the UI delegate build the rest, with the selection only when the click is on it. The text items take the place of WebKit's own Look Up, Translate, submenus, and Share…, and the tab adds Search with in the place of WebKit's, so that both engines show the same items. The menu is changed in place, because WebKit tracks the one it passed in. AppKit adds its own items, such as AutoFill and Services, because WebKit shows the menu as a context menu for the web view; they appear on Chromium's menu the same way.
-    func prepareContextMenu(_ menu: NSMenu, for element: EngineContextMenuElement, at location: NSPoint = .zero, pageView: NSView? = nil,
-                            panels: EngineTextMenuItems.Panels? = nil, mediaFrame: WKFrameInfo? = nil, imageRect: CGRect? = nil) {
+    /// Keeps WebKit's editing and spelling items and its Copy Image, which WebKit runs itself, adds macOS's text items aimed at the web view, opening at `location` in the tab's view, with the system's panels, and lets the UI delegate build the rest, with the selection only when the click is on it. The text items take the place of WebKit's own Look Up, Translate, submenus, and Share…, and the tab adds Search with in the place of WebKit's, so that both engines show the same items. The menu is changed in place, because WebKit tracks the one it passed in. AppKit adds its own items, such as AutoFill and Services, because WebKit shows the menu as a context menu for the web view; they appear on Chromium's menu the same way.
+    func prepareContextMenu(_ menu: NSMenu, for element: EngineContextMenuElement, at location: NSPoint = .zero,
+                            mediaFrame: WKFrameInfo? = nil, imageRect: CGRect? = nil) {
         guard let uiDelegate, let kept = Self.keptContextMenuItems(of: menu, for: element) else { return }
         // AppKit's Continuity Camera items, which it adds where an object in the web view's responder chain takes an image, stay, after the tab's items.
         let imports = Self.deviceImportItems(of: menu)
@@ -154,7 +154,7 @@ extension WebKitWebContents {
             }.forEach(menu.addItem)
         }
         element.selectedText = Self.selectionUnderClick(element, keptItems: kept)
-        EngineTextMenuItems.items(for: element, pageView: pageView ?? webView, anchor: view, at: location, panels: panels).forEach(menu.addItem)
+        EngineTextMenuItems.items(for: element, pageView: webView, anchor: view, at: location).forEach(menu.addItem)
         uiDelegate.webContents(self, willShowContextMenuFor: element, menu: menu)
         if !imports.isEmpty, menu.items.last?.isSeparatorItem == false { menu.addItem(.separator()) }
         imports.forEach(menu.addItem)

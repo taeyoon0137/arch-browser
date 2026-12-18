@@ -87,7 +87,7 @@ extension AgentToolHost {
         if arguments["reveal"] == .bool(false) { return .value(false) }
         if reveals(client) { return .value(true) }
         guard arguments["reveal"] == .bool(true) else { return .value(false) }
-        guard client.level != .readOnly else {
+        guard AgentModeVerdict.standard(client.level) != .refuses else {
             return .outcome(Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not reveal field values.")))
         }
         let sentence = "Read field values, including passwords and payment details, in \(handle)"
@@ -100,7 +100,7 @@ extension AgentToolHost {
         let answer = await request(card, for: client)
         if let outcome = answerOutcome(answer, card: card, handle: handle, client: client) { return .outcome(outcome) }
         guard !Task.isCancelled, client.isCurrent else { return .outcome(Self.ended) }
-        guard client.level != .readOnly else {
+        guard AgentModeVerdict.standard(client.level) != .refuses else {
             return .outcome(Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not reveal field values.")))
         }
         if let changed = stillReadable(tab, handle: handle, reportedURL: tab.url?.absoluteString ?? "", client, state: state) { return .outcome(changed) }

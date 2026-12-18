@@ -7,18 +7,10 @@ import SwiftUI
 /// Confirms a destination only after it stays unchanged for 50 milliseconds.
 /// Updating its geometry keeps the same deadline; leaving or ending the gesture cancels it.
 final class SidebarHoverDelay<Value: Equatable> {
-    typealias Scheduler = (TimeInterval, @escaping () -> Void) -> Void
     static var delay: TimeInterval { 0.05 }
-    private let schedule: Scheduler
     private var candidate: Value?
     private var generation = 0
     private var action: (() -> Void)?
-
-    init(schedule: @escaping Scheduler = { delay, action in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
-    }) {
-        self.schedule = schedule
-    }
 
     func offer(_ value: Value, commit: @escaping () -> Void) {
         action = commit
@@ -26,7 +18,7 @@ final class SidebarHoverDelay<Value: Equatable> {
         candidate = value
         generation += 1
         let expected = generation
-        schedule(Self.delay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.delay) { [weak self] in
             guard let self, self.generation == expected else { return }
             let action = self.action
             self.cancel()
@@ -333,15 +325,8 @@ final class SidebarDragState: ObservableObject {
         let spaceID: UUID
         let slot: SidebarTabSlot
     }
-    private let favoriteTabDelay: SidebarHoverDelay<FavoriteTabCandidate>
-    private let favoriteGapDelay: SidebarHoverDelay<FavoriteGapIdentity>
-
-    init(scheduleHover: @escaping SidebarHoverDelay<Int>.Scheduler = { delay, action in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: action)
-    }) {
-        favoriteTabDelay = SidebarHoverDelay(schedule: scheduleHover)
-        favoriteGapDelay = SidebarHoverDelay(schedule: scheduleHover)
-    }
+    private let favoriteTabDelay = SidebarHoverDelay<FavoriteTabCandidate>()
+    private let favoriteGapDelay = SidebarHoverDelay<FavoriteGapIdentity>()
 
     @MainActor
     func updateFavoriteTabDrop(in spaceID: UUID, at point: CGPoint, session: BrowserSession) {

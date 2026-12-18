@@ -74,22 +74,22 @@ public extension ButtonStyle where Self == ArchButtonStyle {
     }
 }
 
-/// The fill, text color, and shape for a button in a state, apart from drawing, so the rules can be tested.
-public struct ArchButtonLook: Equatable {
-    public enum Fill: Equatable {
+/// The fill, text color, and shape for a button in a state, apart from drawing.
+struct ArchButtonLook {
+    enum Fill: Equatable {
         case none, field, hover, on, pressed, accent, accentPressed, disabled
     }
 
-    public enum Text: Equatable {
+    enum Text: Equatable {
         case primary, secondary, onAccent, destructive, accent
     }
 
-    public var fill: Fill
-    public var text: Text
-    public var isCapsule: Bool
+    var fill: Fill
+    var text: Text
+    var isCapsule: Bool
 
     /// The look of `role` while the pointer is over it or not, pressed or not, and enabled or not.
-    public static func of(_ role: ArchButtonRole, isHovering: Bool, isPressed: Bool, isEnabled: Bool = true) -> ArchButtonLook {
+    static func of(_ role: ArchButtonRole, isHovering: Bool, isPressed: Bool, isEnabled: Bool) -> ArchButtonLook {
         switch role {
         case .round:
             return ArchButtonLook(fill: !isEnabled ? .disabled : isPressed ? .accentPressed : .accent, text: .onAccent, isCapsule: true)
@@ -140,7 +140,7 @@ private struct ArchButtonBody<Label: View>: View {
                     }
                     // Without full keyboard access a button takes no focus, and `isFocused` then reports a focused container, as a card, so every button in it would ring.
                     if isFocused && NSApp.isFullKeyboardAccessEnabled {
-                        shape.stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).padding(-2)
+                        shape.stroke(ArchControlColors.ring.opacity(0.75), lineWidth: 2.5).padding(-2)
                     }
                 }
                 .allowsHitTesting(false)
@@ -320,7 +320,7 @@ private struct ArchMenuChrome: ViewModifier {
                         shape.stroke(edge, lineWidth: 1).frame(height: size.height)
                     }
                     if isFocused {
-                        shape.stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).frame(height: size.height).padding(-2)
+                        shape.stroke(ArchControlColors.ring.opacity(0.75), lineWidth: 2.5).frame(height: size.height).padding(-2)
                     }
                 }
                 .allowsHitTesting(false)
@@ -435,7 +435,7 @@ public struct ArchPageCornerButton: View {
         .focused($isFocused)
         .overlay {
             if isFocused {
-                Circle().stroke(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).padding(-2).allowsHitTesting(false)
+                Circle().stroke(ArchControlColors.ring.opacity(0.75), lineWidth: 2.5).padding(-2).allowsHitTesting(false)
             }
         }
         .foregroundStyle(isHovering ? .primary : .secondary)

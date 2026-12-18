@@ -1,6 +1,6 @@
 // Unloading implements bookmark rules 4 and 5 (`docs/bookmarks.md`, Unloading).
 // It decides what each close does, when unseen tabs unload, and which stand-in replaces an unloaded page.
-// It tracks typed input through a page script and reacts to memory pressure. `BrowserSession.swift` applies the parts; tests can drive them without a session.
+// It tracks typed input through a page script and reacts to memory pressure. `BrowserSession.swift` applies the parts.
 import Agent
 import AppKit
 import ARCHEngine
@@ -75,7 +75,7 @@ extension Tab {
     }
 }
 
-/// A loaded tab that no window shows, as automatic unloading weighs it: its ID, its kind, when a window last showed it, and what keeps it loaded. The session makes these, so tests can drive `TabUnloading.tabsToUnload` without one.
+/// A loaded tab that no window shows, as automatic unloading weighs it: its ID, its kind, when a window last showed it, and what keeps it loaded. The session makes these.
 struct UnloadCandidate {
     /// The sidebar list that contains a candidate tab.
     enum Kind {
@@ -88,7 +88,7 @@ struct UnloadCandidate {
     var id: UUID
     var kind: Kind
     var lastActivatedAt: Date
-    var exclusions: Set<UnloadExclusion> = []
+    var exclusions: Set<UnloadExclusion>
 }
 
 /// The settings, page script, and selection rules for unloading unseen tabs.
@@ -100,15 +100,16 @@ public enum TabUnloading {
     public static let unloadAfterHoursByDefault = 12
 
     /// The hours saved in `defaults` under `unloadAfterHoursKey`, 0 for a negative number, or `unloadAfterHoursByDefault` while none are.
-    static func unloadAfterHours(in defaults: UserDefaults = .standard) -> Int {
+    static func unloadAfterHours(in defaults: UserDefaults) -> Int {
         defaults.object(forKey: unloadAfterHoursKey) == nil ? unloadAfterHoursByDefault : max(0, defaults.integer(forKey: unloadAfterHoursKey))
     }
 
     /// How long a tab must have gone unshown to unload at a memory pressure warning.
     static let warningInactivity: TimeInterval = 30 * 60
 
-    /// The IDs of the candidates that unload now, in their order: without `pressure`, as the archive timer asks, the pinned tabs and favorites' tabs that no window has shown for `hours`; at a memory pressure warning, every candidate unshown for `warningInactivity`; at critical pressure, every candidate. Nothing unloads while `hours` is 0, and a candidate with an exclusion never does.
-    static func tabsToUnload(_ candidates: [UnloadCandidate], now: Date, after hours: Int, pressure: UnloadPressure?) -> [UUID] {
+    /// The IDs of the candidates that unload at the current time, in their order: without `pressure`, as the archive timer asks, the pinned tabs and favorites' tabs that no window has shown for `hours`; at a memory pressure warning, every candidate unshown for `warningInactivity`; at critical pressure, every candidate. Nothing unloads while `hours` is 0, and a candidate with an exclusion never does.
+    static func tabsToUnload(_ candidates: [UnloadCandidate], after hours: Int, pressure: UnloadPressure?) -> [UUID] {
+        let now = Date()
         guard hours > 0 else { return [] }
         return candidates.filter { candidate in
             guard candidate.exclusions.isEmpty else { return false }
@@ -143,7 +144,7 @@ public enum TabUnloading {
     }
     """, injectionTime: .documentStart, mainFrameOnly: false)
 
-    /// Every tab runs the dormant trusted-input target check from document start, so a later grant can act in a shared user tab too, the store page script, which renames the Web Store's install button on its pages (`WebStore.pageScript`), the internal pages' script, which draws `flags://` and `whats-new://` and does nothing on any other page (`InternalPageBridge.pageScript`), and `engineDefaults`, Arch's engine defaults script for an engine without user style sheets (`EngineDefaultStyles.pageScript(for:)`), when it has one.
+    /// Every tab runs the dormant trusted-input target check from document start, so a later grant can act in a shared user tab too, the store page script, which renames the Web Store's install button on its pages (`WebStore.pageScript`), the internal pages' script, which draws `flags://` and `whats-new://` and does nothing on any other page (`InternalPageBridge.pageScript`), and `engineDefaults`, Arch's engine defaults script for an engine without user style sheets (`EngineDefaultStyles.pageScript(for:in:)`), when it has one.
     static func pageScripts(withPluginScripts scripts: [EnginePageScript], inAgentTab: Bool = false, engineDefaults: EnginePageScript? = nil) -> [EnginePageScript] {
         [inputScript, AgentPageScripts.targetCheck, WebStore.pageScript, InternalPageBridge.pageScript] + (engineDefaults.map { [$0] } ?? []) + scripts
     }

@@ -2,7 +2,7 @@
 import AppKit
 import ARCHEngine
 
-/// Identifiers of the items the tab adds to a page context menu itself, so that the style and tests can find them on both engines.
+/// Identifiers of the items the tab adds to a page context menu itself, so that the style can find them on both engines.
 enum PageContextMenuItem {
     static let openLink = NSUserInterfaceItemIdentifier("Arch.contextMenu.openLink")
     static let openLinkInNewTab = NSUserInterfaceItemIdentifier("Arch.contextMenu.openLinkInNewTab")

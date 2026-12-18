@@ -57,4 +57,4 @@ While the panel is open in a window, that window hides the agents indicator over
 
 ## Verification
 
-Service and native hidden-window tests cover defaults, document identity, mention editing and dismissal, focus, reasoning changes, greeting requests, and history gestures. These tests do not establish installed-app pointer behavior, narrow-column layout, animation, or accessibility. The latest source changes still require the coordinated build, regression run, and actual-app review; earlier test results are not evidence for this revision.
+No automated test covers the panel. Its defaults, document identity, mention editing and dismissal, focus, reasoning changes, greeting requests, history gestures, installed-app pointer behavior, narrow-column layout, animation, and accessibility need the coordinated build, regression run, and actual-app review.

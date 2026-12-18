@@ -19,11 +19,11 @@ public struct AgentSiteInstruction: Codable, Equatable, Identifiable, Sendable {
     public var pattern: String
     public var text: String
 
-    public init(id: UUID = UUID(), kind: Kind = .glob, pattern: String = "", text: String = "") {
-        self.id = id
-        self.kind = kind
-        self.pattern = pattern
-        self.text = text
+    public init() {
+        self.id = UUID()
+        self.kind = .glob
+        self.pattern = ""
+        self.text = ""
     }
 
     /// Why the pattern cannot match, for the settings row; nil when it can.

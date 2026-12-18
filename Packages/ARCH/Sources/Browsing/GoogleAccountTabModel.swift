@@ -1,7 +1,7 @@
 // The state of a pane's Google account tab (`docs/google-accounts.md`, Interface): a handle that rests at the top of the page frame, the tab that shows the account, which it grows into for two seconds when a Google service page opens in another account or after Arch's account rule moved a navigation and while the pointer is over it, and the account list below it after a click. A prompt card over the pane hides it.
 import Foundation
 
-/// What a pane's Google account tab shows and when it changes. Each tab owns one; the tab's page commits and the account rule's rewrites drive it, and the pane's view reports the pointer, clicks, and prompt cards. The timing goes through `schedule`, so tests can run it by hand.
+/// What a pane's Google account tab shows and when it changes. Each tab owns one; the tab's page commits and the account rule's rewrites drive it, and the pane's view reports the pointer, clicks, and prompt cards. Its timers run on the main queue (`MainQueueTimer`).
 @MainActor final class GoogleAccountTabModel: ObservableObject {
     /// The tab's three looks.
     enum Shape: Equatable {
@@ -18,9 +18,6 @@ import Foundation
     /// How long the tab stays grown after the pointer leaves it, so that a pointer passing back over it does not make it flicker.
     static let hoverExitDelay: TimeInterval = 0.4
 
-    /// Runs `work` after `delay` seconds unless the returned cancel runs first.
-    typealias Schedule = @MainActor (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> (@MainActor () -> Void)
-
     @Published private(set) var shape: Shape = .handle
     /// Whether a prompt card over the pane hides the tab.
     @Published private(set) var isHidden = false
@@ -36,17 +33,6 @@ import Foundation
     private var lastPage: (isServicePage: Bool, account: Int)?
     private var cancelAnnouncement: (@MainActor () -> Void)?
     private var cancelHoverExit: (@MainActor () -> Void)?
-    private let schedule: Schedule
-
-    init(schedule: @escaping Schedule = GoogleAccountTabModel.mainQueue) {
-        self.schedule = schedule
-    }
-
-    static func mainQueue(_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> (@MainActor () -> Void) {
-        let item = DispatchWorkItem { MainActor.assumeIsolated { work() } }
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
-        return { item.cancel() }
-    }
 
     // MARK: Page events
 
@@ -78,7 +64,7 @@ import Foundation
         cancelAnnouncement?()
         isAnnouncing = true
         if announcesSwitch != switched { announcesSwitch = switched }
-        cancelAnnouncement = schedule(Self.announcementDuration) { [weak self] in
+        cancelAnnouncement = MainQueueTimer.start(after: Self.announcementDuration) { [weak self] in
             guard let self else { return }
             cancelAnnouncement = nil
             isAnnouncing = false
@@ -99,7 +85,7 @@ import Foundation
 
     func pointerDidExit() {
         guard isHovering, cancelHoverExit == nil else { return }
-        cancelHoverExit = schedule(Self.hoverExitDelay) { [weak self] in
+        cancelHoverExit = MainQueueTimer.start(after: Self.hoverExitDelay) { [weak self] in
             guard let self else { return }
             cancelHoverExit = nil
             isHovering = false
@@ -151,5 +137,15 @@ import Foundation
         if shape != next { shape = next }
         // Back at the handle, the next time the bar grows it says nothing of a switch unless a switch grows it.
         if next == .handle, announcesSwitch { announcesSwitch = false }
+    }
+}
+
+/// The timers of the page area's small state models (`GoogleAccountTabModel`, `HeldPopups`, `AgentActivityIndicatorModel`).
+@MainActor enum MainQueueTimer {
+    /// Runs `work` on the main queue after `delay` seconds unless the returned cancel runs first.
+    static func start(after delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> (@MainActor () -> Void) {
+        let item = DispatchWorkItem { MainActor.assumeIsolated { work() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        return { item.cancel() }
     }
 }

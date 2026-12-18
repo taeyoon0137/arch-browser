@@ -24,11 +24,11 @@ final class BrowserHooks: AIHookHost {
 
     var pages: any AIPageSource { pageSource }
 
-    /// Hooks the session's bus to the shared AI service's center, and follows the session's downloads.
+    /// Hooks the session's bus to the center of the session's AI service, and follows the session's downloads.
     func attach(to session: BrowserSession) {
         self.session = session
         pageSource.session = session
-        attach(events: session.events, service: AIService.shared)
+        attach(events: session.events, service: session.ai)
         session.$downloads
             .sink { [weak self] downloads in MainActor.assumeIsolated { self?.follow(downloads) } }
             .store(in: &cancellables)

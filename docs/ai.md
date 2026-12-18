@@ -60,7 +60,7 @@ public struct AIRequest: Sendable {
     public var recordsContent: Bool
 
     public init(feature: AIFeatureID, instructions: String? = nil, messages: [AIMessage],
-                tools: [AITool] = [], output: AIOutputFormat = .text, maxOutputTokens: Int? = nil, pinnedModel: AIModelRef? = nil,
+                output: AIOutputFormat = .text, maxOutputTokens: Int? = nil, pinnedModel: AIModelRef? = nil,
                 route: AIRouteChoice? = nil, recordsContent: Bool = true)
 }
 
@@ -129,7 +129,6 @@ public struct AIDownloadInfo: Sendable {
     public var sourceURL: URL?
     /// The page that started the download.
     public var pageURL: URL?
-    public var pageTitle: String?
 }
 ```
 
@@ -534,7 +533,7 @@ The service resolves the route when a request starts and keeps it for the whole 
 
 ### Storage
 
-Settings live in `ai.json` in Arch's data folder. `AISettingsStore` writes it with the same debounced atomic write as `SessionStore`. The file is app-wide. Personas (III.12) share providers and routes; AI-written plugins belong to a Persona through V.11.
+Settings live in `ai.json` in Arch's data folder. `AISettingsStore` writes it with the same debounced atomic write as `SessionStore`, with only the fields this build knows and its own `version`. The file is app-wide. Personas (III.12) share providers and routes; AI-written plugins belong to a Persona through V.11.
 
 ```swift
 @MainActor
@@ -587,6 +586,7 @@ public final class AISettingsStore: ObservableObject {
 
 - A feature without an entry in `routes` uses the defaults in the table above. Removing a provider removes its models from every route, the tiers' among them; a route left empty falls back as described, and a tier left empty fails.
 - A field missing from the file takes its default, and so do these fields of a provider or route written by hand: a provider's `models` (none) and `limits` (those of its kind), an HTTP provider's `headers` (none) and `hasKey` (false), a route's `models` (none) and `isEnabled` (its feature's default in the table above, so a hook stays off), and `automaticRequestsPerDay` in `limits` (300). A provider still needs its `id`, `name`, and `kind`.
+- A file whose `version` is newer than this build's first leaves a copy, `ai-v<version>.json` beside it, whether or not the rest decodes, because the next save writes only the fields this build knows, at the latest when Arch quits. The copy replaces an older one of that name. A copy that cannot be written is tried again before each save, and `ai.json` keeps the newer file until the copy exists, as `session.json` does; a file that does not decode is moved aside whole instead.
 - Arch renames a file that does not decode to `ai.json.unreadable`, replaces it with defaults, and reports this in Settings ▸ AI.
 
 ## Page access
@@ -724,12 +724,8 @@ public struct AIDownloadFinish: Sendable {
 public struct AIHookRegistration: Sendable {
     public var feature: AIFeatureID
     public var events: Set<AIHookEventKind>
-    /// Lower runs earlier, and hooks of equal priority run in the order of their feature IDs. Built-in hooks use 100.
-    public var priority: Int
     /// How long after the event the hook runs. A newer event for the same subject during the wait replaces this one.
     public var delay: Duration
-    /// A caller-supplied time limit; nil, the default, leaves the hook's duration unrestricted.
-    public var timeout: Duration?
     /// The kinds of action the center passes on to the host; it drops the others.
     public var allowedActions: Set<AIHookActionKind>
     public var handler: @Sendable (AIHookEvent, AIHookContext) async throws -> AIHookResult
@@ -782,15 +778,11 @@ public final class AIHookCenter: ObservableObject {
 public final class AIHookSubscription {
     public func cancel()
 }
-
-public enum AIHookError: Error, Sendable {
-    case timedOut
-}
 ```
 
 ### Ordering
 
-- Hooks for one event run one at a time in ascending `priority`, with ties broken by feature ID. This lets later hooks see earlier actions and keeps one page load from starting several requests at once. Plugin hooks join the same chain at 200 and the hook registry's hooks at 1,000 and above, in the registry's order.
+- The center's hooks for one event run one at a time at order 100, in the order of their feature IDs. This lets later hooks see earlier actions and keeps one page load from starting several requests at once. Plugin hooks join the same chain at 200 and the hook registry's hooks at 1,000 and above, in the registry's order.
 - Each hook's actions apply as soon as it returns, before the next hook runs. Actions of kinds the registration does not allow never reach the host, and only actions the host applied appear in `appliedActions`.
 - Events for different subjects run independently within the providers' rate limits.
 - The scheduler skips the center's hooks without sending a request, after each hook's delay, when their feature is not a registered automatic feature, is switched off, has no usable model of its own, or is paused, and when it has reached the daily limit for automatic requests or the monthly spending limit, which the center keeps as the feature's last error. It checks the event's site when the center posts the event and again after each delay.
@@ -804,10 +796,9 @@ The center cancels a running hook and its request when:
 - the event's tab commits another document, ignoring the fragment, which would make its actions stale;
 - the user switches the feature off or changes its route;
 - the subscription is canceled, which ends its feature's hooks;
-- a configured timeout passes, which leaves `AIHookError.timedOut` as the feature's last error;
 - the app quits.
 
-A canceled hook's chain waits for the hook to stop, so the next event's hooks start after it. A caller-supplied timeout bounds that wait; built-in naming hooks have no fixed time limit. The center discards canceled hooks' actions, even those returned after cancellation, and the actions of a hook that returns after its timeout. Page reads through `AIPageSource` end at once when their task is canceled, and the engine's late answer is dropped. Hook errors never show a sheet. The feature's row in Settings ▸ AI shows the last error. A reply clears it, a request or hook failure replaces it, and a route change clears it. Repeated authentication or provider failures do not pause the owner or prevent later events from running. A hook that sends no request leaves the previous request error unchanged.
+A canceled hook's chain waits for the hook to stop, so the next event's hooks start after it. The center's hooks have no time limit. The center discards canceled hooks' actions, even those returned after cancellation. Page reads through `AIPageSource` end at once when their task is canceled, and the engine's late answer is dropped. Hook errors never show a sheet. The feature's row in Settings ▸ AI shows the last error. A reply clears it, a request or hook failure replaces it, and a route change clears it. Repeated authentication or provider failures do not pause the owner or prevent later events from running. A hook that sends no request leaves the previous request error unchanged.
 
 ### Actions
 
@@ -983,11 +974,5 @@ Settings ▸ AI is one page of groups, each row of which opens a detail screen w
 
 ## Testing
 
-- VII.2 adds an `AITests` test target in `Packages/ARCH/Tests/AITests` (Swift Testing, run with `swift test`). It depends on `AI`, and on `Plugins` for the composer tests.
-- HTTP provider tests use a `URLProtocol` subclass that replays hand-written server-sent event transcripts for both formats: text deltas, tool calls whose arguments arrive in pieces, usage, error events and the key left out of their messages, 401, 429 with and without `retry-after`, `retry-after` values that are not finite or lie far ahead, 5xx, a cut stream, a server that refuses `max_tokens` (the request sent again with `max_completion_tokens`, which the model's next request sends at once) and a 400 for the resent request or about another field, a `max_completion_tokens` reply that the limit cuts before any text (`replyTooLong` through the service, with its tokens and the error counted) or after its first text (`finished(.lengthLimit)`), and messages without content left out, and they check that the session every HTTP provider uses follows a redirect only within the base URL's scheme, host, and port. No test uses a real key or the network. The tests keep their files in one temporary folder for the run, which the run removes as it exits.
-- Command-line provider tests write a shell script to a temporary folder for each test and run it as a command-line tool. Each script prints canned JSON lines or text, sleeps (to test cancellation and timeouts), or exits nonzero. Cancellation tests check that the process group is gone.
-- Agent session tests (`AgentSessionTests`) run shell scripts that answer as `claude` and `codex`, record each call's arguments, environment, and standard input, and replay the recorded streams in `Fixtures/Agent` (`docs/agents.md`, Tests). They check the exact arguments and environments, the start check, the feature derivation and the configuration probe, the probes run again for a changed executable, the open input mode, Stop, also while a turn waits for a slot, the idle timer, fallbacks before `ready`, also at a usage limit, leading-slash requests delivered as model input, including a skill named before startup, Codex's thread deletion, usage under `agent`, with a resumed Codex turn counted as what it added, the derived capability, and the presets' ordinary requests and Check. `PreferencesTests` check the presets' fields from a search path and the status read from fake status commands.
-- Service tests cover route resolution, the default route for user features only, fallback before and not after the first text, capability and command-line filtering, the part checks, truncation, site pattern matching (subdomains, `file:`, `local-network`), the rate limiter (slots, priority, the per-minute bucket, the cool-down a freed slot's next request waits for, doubling only across cool-downs, and an expired wait after a cool-down has ended), the daily and monthly limits, the site and spending limit checks repeated once a waiting request has its slot, a key the Keychain does not give, a provider whose key stays, usage months after the clock goes back, the defaults of fields a hand-written `ai.json` lacks, and usage normalization.
-- Model tier tests (`ModelTierTests.swift`) cover a tier's models with fallbacks, an empty tier's error and sentence without a fallback to the default route, a tier's `isEnabled` written true and not read, capability drops after a tier, a removed provider leaving the tiers, a `perRequest` feature without a route or with an empty one, a user feature's own route and its switch, a stored automatic feature refusing a route before any request whether on or off, with a sentence that blames no provider, three models at most, a session started on a tier with only its presets kept, a session's model refused for a stored automatic feature and for a feature that is off, the daily and spending limits for a `perRequest` automatic feature and its name in usage, an Activity entry without content, the tier routes written to and read from `ai.json`, a hand-written tier, a hand-written route without `isEnabled`, and `AIRouteChoice`'s JSON, which refuses a value with both keys.
-- Hook tests (`AIHookTests`) cover ordering by priority and feature ID, `stop`, allowed and refused actions, replacement by a newer event for the same subject, `cancel(subject:)`, timeouts, also of a hook that does not stop when canceled, discarded actions after cancellation, stopping a hook when its feature is switched off or its subscription ends, the checks that skip hooks without a request, site exclusions, requests under the hook's own feature, the daily limit, and repeated request failures leaving later hooks active. `BrowsingTests` cover the safe download names, renaming and restoring a file, tab names from replies, and suggested titles in `session.json`.
-- Composer tests (`PluginComposerTests`) use scripted replies and temporary staging folders. They cover staging without installation, request and model provenance, corrected replies, invalid package content, ordinary permissions and multiple package files, a change that keeps the identifier, and an unavailable JSON model. `PluginsTests` cover package paths, installation, reload, removal, and generated provenance.
+- VII.2 adds an `AITests` test target in `Packages/ARCH/Tests/AITests` (Swift Testing, run with `swift test`). It depends on `AI`.
+- `CommandLineRoutingTests`: a request with a page part to a command-line tool without `runsWithoutTools` fails with `blockedByPolicy(.commandLineToolWithPageData)`, and the tool receives no request. `SettingsFileTests`: an `ai.json` in the form of the Storage example decodes, with its model's price, its Fast tier's model, and its command-line tool's arguments, instead of being renamed to `ai.json.unreadable`.

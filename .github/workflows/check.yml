@@ -12,10 +12,10 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   verify:
+    # Its one check: no commit or pull request body names Claude or anyone but github-actions[bot] as a co-author, and no commit is Claude's (AGENTS.md, Branches). The commit and push hooks refuse the same before anything reaches GitHub. This job catches a checkout without the hooks, and develop requires it.
     name: Pull Request Verify
     if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
@@ -24,7 +24,5 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check history and branch policy
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check attribution
         run: python3 scripts/policy.py ci

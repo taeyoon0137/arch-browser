@@ -13,14 +13,15 @@ enum BinaryCookies {
     /// The two flag bits that hold the `SameSite` policy.
     private static let sameSiteMask: UInt32 = 0x18
 
-    /// Returns the cookies of the file at `url` that have not expired by `now`. Throws the read's error, or `unreadableFile` when the file lacks the header.
-    static func cookies(at url: URL, now: Date = Date()) throws -> [EngineCookie] {
-        guard let cookies = cookies(from: try Data(contentsOf: url), now: now) else { throw ImportError.unreadableFile(url) }
+    /// Returns the cookies of the file at `url` that have not expired by now. Throws the read's error, or `unreadableFile` when the file lacks the header.
+    static func cookies(at url: URL) throws -> [EngineCookie] {
+        guard let cookies = cookies(from: try Data(contentsOf: url)) else { throw ImportError.unreadableFile(url) }
         return cookies
     }
 
-    /// Returns the cookies in `data` that have not expired by `now`, or nil when `data` lacks the magic or its page table. A page or record that runs past its bounds is left out, and the rest still come in.
-    static func cookies(from data: Data, now: Date = Date()) -> [EngineCookie]? {
+    /// Returns the cookies in `data` that have not expired by now, or nil when `data` lacks the magic or its page table. A page or record that runs past its bounds is left out, and the rest still come in.
+    static func cookies(from data: Data) -> [EngineCookie]? {
+        let now: Date = Date()
         let bytes = [UInt8](data)
         guard bytes.starts(with: magic), let pageCount = bigEndian(bytes, at: 4) else { return nil }
         let tableEnd = 8 + Int(pageCount) * 4

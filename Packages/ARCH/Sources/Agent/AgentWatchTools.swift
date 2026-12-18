@@ -164,7 +164,7 @@ extension AgentToolHost {
     /// The call cancels the check once the card ends, however it ends, and the check ends when the tab closes or leaves the client; a check while the session's turn has ended or the user holds it, or one that fails for a moment, is tried again a watch interval later, or sooner at the page's next change.
     func checkHandOff(_ cardID: UUID, tab tabID: UUID, handle: String, conditions: [AgentWatchCondition], reached: AgentHandOffReach, client: AgentToolClient, state: AgentGrantState) -> Task<Void, Never>? {
         guard !conditions.isEmpty else { return nil }
-        let pause = watchSecond * AgentLimits.watchDefaultIntervalSeconds
+        let pause = Duration.seconds(AgentLimits.watchDefaultIntervalSeconds)
         // The user acts in the tab meanwhile, so a check reads it as a watch does, without the agent's glow and controls there, which would also let the session decide the page's dialogs (`AgentService.actingSession(onUserTab:)`).
         var quiet = self
         quiet.actingOwnerID = nil

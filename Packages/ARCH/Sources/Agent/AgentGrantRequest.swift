@@ -91,21 +91,18 @@ public struct AgentGrantChoice: Equatable, Sendable {
     }
 
     public var persona: PersonaChoice = .agents
-    /// nil: the Persona's first space.
-    public var spaceID: UUID?
     /// nil preserves destination-based scope for callers that predate explicit space choices.
     public var spaces: SpaceChoice?
     public var level: AgentAccessLevel = .readOnly
     public var scopes = AgentGrantScopes()
     public var duration: Duration = .untilQuit
 
-    public init(persona: PersonaChoice = .agents, spaceID: UUID? = nil, level: AgentAccessLevel = .readOnly, scopes: AgentGrantScopes = AgentGrantScopes(), duration: Duration = .untilQuit, spaces: SpaceChoice? = nil) {
-        self.persona = persona
-        self.spaceID = spaceID
+    public init(spaces: SpaceChoice? = nil) {
+        self.persona = .agents
         self.spaces = spaces
-        self.level = level
-        self.scopes = scopes
-        self.duration = duration
+        self.level = .readOnly
+        self.scopes = AgentGrantScopes()
+        self.duration = .untilQuit
     }
 
     /// With Ask for Touch ID When Allowing Programs on, every grant asks for Touch ID or the login password except Read Only in the Agents Persona with no extra scope until Arch quits; a grant in one of the user's own Personas reads with their sign-ins, so it always asks then.

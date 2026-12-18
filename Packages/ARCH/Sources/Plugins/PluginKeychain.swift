@@ -30,12 +30,12 @@ protocol PluginKeychainItems: AnyObject, Sendable {
 
 /// Plugin secrets, with the item logic shared by the app and the tests over `PluginKeychainItems`.
 final class PluginKeychain: PluginSecretStore, @unchecked Sendable {
-    /// The start of the services of plugin secrets in earlier builds, from which `PluginIdentifierMigration` moves the items. The tests give their own.
+    /// The start of the services of plugin secrets in earlier builds, from which `PluginIdentifierMigration` moves the items.
     let previousServicePrefix: String
     let backing: any PluginKeychainItems
 
-    init(previousServicePrefix: String = PluginKeychain.previousServicePrefix, backing: any PluginKeychainItems = LoginKeychainItems()) {
-        self.previousServicePrefix = previousServicePrefix
+    init(backing: any PluginKeychainItems = LoginKeychainItems()) {
+        self.previousServicePrefix = PluginKeychain.previousServicePrefix
         self.backing = backing
     }
 
@@ -256,12 +256,6 @@ final class ScopedPluginSecrets: PluginSecrets {
         try await withCheckedThrowingContinuation { continuation in
             keychainQueue.async { continuation.resume(with: Result(catching: body)) }
         }
-    }
-
-    /// The keys of every secret of the plugin in the Persona, the ones its settings declare and the ones it keeps itself. It reads only the items' attributes.
-    func keys() throws -> [String] {
-        let prefix = Self.accountPrefix(of: personaID)
-        return try store.secretAccounts(service: service, accountPrefix: prefix).map { String($0.dropFirst(prefix.count)) }.sorted()
     }
 
     func containsSecret(forKey key: String) throws -> Bool {

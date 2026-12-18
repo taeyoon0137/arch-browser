@@ -27,11 +27,11 @@ public struct WebExtensionQuestion: Equatable {
     /// How long the extension keeps what the user allows.
     public var keeps: String?
 
-    public init(kind: Kind, extensionName: String, version: EngineKind? = nil, pluginID: PluginID? = nil, items: [String] = [], message: String? = nil, keeps: String? = nil) {
+    public init(kind: Kind, extensionName: String, version: EngineKind? = nil, items: [String] = [], message: String? = nil, keeps: String? = nil) {
         self.kind = kind
         self.extensionName = extensionName
         self.version = version
-        self.pluginID = pluginID
+        self.pluginID = nil
         self.items = items
         self.message = message
         self.keeps = keeps

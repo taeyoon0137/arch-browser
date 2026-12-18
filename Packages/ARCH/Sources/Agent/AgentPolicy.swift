@@ -10,37 +10,17 @@ public enum AgentRule: String, CaseIterable, Sendable {
     case p10 = "P10", p11 = "P11", p12 = "P12", p13 = "P13", p15 = "P15", p17 = "P17", p18 = "P18", p19 = "P19"
 }
 
-/// What a rule does when its trigger holds.
-public enum AgentRuleEffect: Equatable, Sendable {
-    /// The step does not run, in any mode.
-    case refuses
-    /// The user decides on a card. A sensitive card offers only Allow Once, Deny, Deny and Stop, Reply, and Take Over, has no default button, and follows the outside client's Touch ID setting on Allow.
-    case asks(sensitive: Bool)
-    /// Arch says no without asking and tells the agent.
-    case denies
-    /// The user answers on Arch's own card over the tab; the agent waits.
-    case leavesToUser
-    /// Arch dismisses it and tells the agent.
-    case dismisses
-    /// The session's mode decides, as for any step of its kind: the rule adds no card or refusal of its own in one mode, or denies, asks, or allows by the mode.
-    case followsMode
-}
-
-/// One policy rule's trigger, effect, and message.
+/// One policy rule's message. When each rule applies and what it does are in the design's table (docs/agents.md) and in `AgentPolicy.decide`.
 public struct AgentRuleEntry: Sendable {
     public var rule: AgentRule
-    /// When the rule applies, as the design's table says it.
-    public var trigger: String
-    public var effect: AgentRuleEffect
     /// What a refusal, a card, or an event says.
     public var sentence: String
 }
 
-/// Who calls: an in-app session, which has a site scope, an outside client, which navigates freely in its own agent tabs because it can send data anywhere itself (agent decision 8), or an agent run, which never asks: what would ask is refused with `wouldAsk` (`docs/hooks.md`, Tools).
+/// Who calls: an in-app session, which has a site scope, or an outside client, which navigates freely in its own agent tabs because it can send data anywhere itself (agent decision 8). A plugin and an agent run, a hook's included, call as an outside client (`AgentToolClient`).
 public enum AgentClientKind: String, CaseIterable, Sendable {
     case inApp
     case outside
-    case run
 }
 
 /// How the client may use the tab a step acts in.
@@ -103,45 +83,31 @@ public struct AgentInteraction: Equatable, Sendable {
         self.typedIntoForm = typedIntoForm
         self.pageHost = pageHost
     }
-
-    /// Whether the step types or presses keys into its element.
-    var entersText: Bool { tool == "type" || tool == "press" }
 }
 
-/// What the host knows of an address an agent navigates to, for in-app sessions' rule P13 (docs/agents.md, Site scope and navigation). The tool host reads them from the session's scope (`AgentSiteScope`); outside clients pass none of this.
+/// What the host knows of an address an agent navigates to, for in-app sessions' rule P13 (docs/agents.md, Site scope and navigation). The session's scope (`AgentSiteScope.written(_:)`) has already opened a seen address, the search engine's results address, and the bare origin of a site in scope before the tool host asks the policy, so these facts describe only an address the scope asks about; outside clients pass none of this.
 public struct AgentNavigationFacts: Equatable, Sendable {
     /// The agent wrote the address (`url`), rather than following a link by ref or going back, forward, or reloading.
     public var isWritten: Bool
-    /// The session has seen the address: a tab's committed address, a link ref's address, the user's own words, or an address the user approved.
-    public var isSeen: Bool
-    /// The search engine's results address with nothing but the search terms.
-    public var isSearchResults: Bool
-    /// `https://host/` with no path, query, or fragment, on a site in the scope.
-    public var isBareOriginInScope: Bool
     public var siteInScope: Bool
     /// A redirect hop of a navigation the agent started by a written address.
     public var isRedirectHop: Bool
 
-    public init(isWritten: Bool, isSeen: Bool = false, isSearchResults: Bool = false, isBareOriginInScope: Bool = false, siteInScope: Bool = true, isRedirectHop: Bool = false) {
+    public init(isWritten: Bool, siteInScope: Bool = true, isRedirectHop: Bool = false) {
         self.isWritten = isWritten
-        self.isSeen = isSeen
-        self.isSearchResults = isSearchResults
-        self.isBareOriginInScope = isBareOriginInScope
         self.siteInScope = siteInScope
         self.isRedirectHop = isRedirectHop
     }
 }
 
-/// What the user allowed earlier that covers a step without a new card: Allow on This Page until the document changes, Allow on <site> for This Session, and Allow Downloads from This Site for This Session.
+/// What the user allowed earlier that covers an interaction without a new card: Allow on This Page until the document changes, and Allow on <site> for This Session.
 public struct AgentAllowances: Equatable, Sendable {
     public var page = false
     public var site = false
-    public var downloads = false
 
-    public init(page: Bool = false, site: Bool = false, downloads: Bool = false) {
+    public init(page: Bool = false, site: Bool = false) {
         self.page = page
         self.site = site
-        self.downloads = downloads
     }
 }
 
@@ -153,15 +119,12 @@ public struct AgentAsk: Equatable, Sendable {
     public var offersPage: Bool
     /// Allow on <site> for This Session, for interactions that Ask Before Acting asks about.
     public var offersSite: Bool
-    /// Allow Downloads from This Site for This Session (P6).
-    public var offersDownloads: Bool
 
-    public init(rules: [AgentRule], isSensitive: Bool, offersPage: Bool = false, offersSite: Bool = false, offersDownloads: Bool = false) {
+    public init(rules: [AgentRule], isSensitive: Bool, offersPage: Bool = false, offersSite: Bool = false) {
         self.rules = rules
         self.isSensitive = isSensitive
         self.offersPage = offersPage
         self.offersSite = offersSite
-        self.offersDownloads = offersDownloads
     }
 }
 
@@ -176,49 +139,29 @@ public enum AgentDecision: Equatable, Sendable {
     case dismiss(AgentRule)
 }
 
-/// What a rule says about an address or a tab.
-enum AgentRuleOutcome: Equatable {
-    case allowed
-    case refused(AgentRule, String)
-}
-
 /// Applies the agent permission and approval rules to classified steps.
 public enum AgentPolicy {
     // MARK: The table
 
     /// P1 to P19 but the retired P14, in order.
     public static let table: [AgentRuleEntry] = [
-        AgentRuleEntry(rule: .p1, trigger: "Typing or pressing keys into a password, credential, one-time-code, or payment field, or a field whose label names a secret", effect: .followsMode,
-                       sentence: "Typing into a password, code, or payment field follows the session's mode, as any typing does."),
-        AgentRuleEntry(rule: .p2, trigger: "Typing into a personal-data field, in Ask Before Acting", effect: .asks(sensitive: true),
-                       sentence: "In Ask Before Acting, typing into a field for personal data asks the user, who sees the exact text."),
-        AgentRuleEntry(rule: .p3, trigger: "Submitting a form that contains password, one-time-code, payment, or personal fields, in Ask Before Acting", effect: .asks(sensitive: true),
-                       sentence: "In Ask Before Acting, submitting a form with password, code, payment, or personal fields asks the user."),
-        AgentRuleEntry(rule: .p4, trigger: "Clicking a control, or pressing Enter or Space on it, whose name or value reads as an irreversible step, or submitting by Enter a form whose default button reads so, in Ask Before Acting", effect: .asks(sensitive: true),
-                       sentence: "In Ask Before Acting, a control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user."),
-        AgentRuleEntry(rule: .p5, trigger: "Submitting a form whose action is on a different site from the page, after the session typed into it, in Ask Before Acting", effect: .asks(sensitive: true),
-                       sentence: "In Ask Before Acting, submitting what the agent typed to another site asks the user."),
-        AgentRuleEntry(rule: .p6, trigger: "A download from an agent tab", effect: .asks(sensitive: false),
-                       sentence: "A download from an agent tab follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes allow it."),
-        AgentRuleEntry(rule: .p7, trigger: "A file input or a file chooser in an agent tab, or in a user's tab the agent may act in, whatever started it", effect: .asks(sensitive: false),
-                       sentence: "A page's file chooser follows the session's mode: Read Only refuses it, in Ask Before Acting the agent's choose_files asks the user once about the files, and in Act in Agent Tabs and Always Allow the agent answers it with choose_files."),
-        AgentRuleEntry(rule: .p8, trigger: "A permission request from an agent tab, or from a user's tab while an in-app session that may act there acts in it", effect: .followsMode,
-                       sentence: "A permission request in an agent tab, or in a user's tab while a session acts there, follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
-        AgentRuleEntry(rule: .p9, trigger: "A confirm, prompt, or leave-page dialog, HTTP authentication, a passkey request, or a federated sign-in, in an agent tab, or in a user's tab while an in-app session that may act there acts in it", effect: .followsMode,
-                       sentence: "Read Only refuses the dialog; the agent answers it with answer_dialog, or a sign-in with answer_sign_in: in Ask Before Acting after the user allows the answer once on a card, and in the other modes without asking."),
-        AgentRuleEntry(rule: .p10, trigger: "An alert in an agent tab", effect: .dismisses, sentence: "Arch dismissed the alert."),
-        AgentRuleEntry(rule: .p11, trigger: "A link to another app from an agent tab", effect: .asks(sensitive: true),
-                       sentence: "Opening another app follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes open it."),
-        AgentRuleEntry(rule: .p12, trigger: "Any interaction in a tab the user shared for acting, in Ask Before Acting", effect: .asks(sensitive: true),
-                       sentence: "In Ask Before Acting, every action in a tab the user shared asks the user; Act in Agent Tabs and Always Allow act there without asking."),
-        AgentRuleEntry(rule: .p13, trigger: "In-app navigation by a written address that is not a seen address, the search engine's results address, or the bare origin of a site in scope; a redirect hop of a written address's navigation to a site outside the scope",
-                       effect: .asks(sensitive: true), sentence: "An address no page showed asks the user, since it can carry what the agent read elsewhere."),
-        AgentRuleEntry(rule: .p15, trigger: "request_approval", effect: .asks(sensitive: true), sentence: "The agent asks the user to approve a step."),
-        AgentRuleEntry(rule: .p17, trigger: "Acting on or closing a tab outside the session's reach: another session's agent tab, or a user's tab neither in its tab range nor given to it", effect: .refuses,
-                       sentence: "Agents act in their own agent tabs, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range; they close a user's tab there as the session's mode allows."),
-        AgentRuleEntry(rule: .p18, trigger: "A CAPTCHA or bot check", effect: .followsMode, sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
-        AgentRuleEntry(rule: .p19, trigger: "Renaming a tab: Read Only refuses; Ask Before Acting asks once for a shared tab; Act in Agent Tabs and Always Allow rename tabs in reach without asking", effect: .asks(sensitive: false),
-                       sentence: "Renaming a shared tab asks once in Ask Before Acting and follows the selected mode otherwise."),
+        AgentRuleEntry(rule: .p1, sentence: "Typing into a password, code, or payment field follows the session's mode, as any typing does."),
+        AgentRuleEntry(rule: .p2, sentence: "In Ask Before Acting, typing into a field for personal data asks the user, who sees the exact text."),
+        AgentRuleEntry(rule: .p3, sentence: "In Ask Before Acting, submitting a form with password, code, payment, or personal fields asks the user."),
+        AgentRuleEntry(rule: .p4, sentence: "In Ask Before Acting, a control that reads as a step that cannot be undone, such as buying, sending, or deleting, asks the user."),
+        AgentRuleEntry(rule: .p5, sentence: "In Ask Before Acting, submitting what the agent typed to another site asks the user."),
+        AgentRuleEntry(rule: .p6, sentence: "A download from an agent tab follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes allow it."),
+        AgentRuleEntry(rule: .p7, sentence: "A page's file chooser follows the session's mode: Read Only refuses it, in Ask Before Acting the agent's choose_files asks the user once about the files, and in Act in Agent Tabs and Always Allow the agent answers it with choose_files."),
+        AgentRuleEntry(rule: .p8, sentence: "A permission request in an agent tab, or in a user's tab while a session acts there, follows the session's mode: Read Only denies it, Ask Before Acting asks the user, and the other modes grant it."),
+        AgentRuleEntry(rule: .p9, sentence: "Read Only refuses the dialog; the agent answers it with answer_dialog, or a sign-in with answer_sign_in: in Ask Before Acting after the user allows the answer once on a card, and in the other modes without asking."),
+        AgentRuleEntry(rule: .p10, sentence: "Arch dismissed the alert."),
+        AgentRuleEntry(rule: .p11, sentence: "Opening another app follows the session's mode: Read Only refuses it, Ask Before Acting asks the user, and the other modes open it."),
+        AgentRuleEntry(rule: .p12, sentence: "In Ask Before Acting, every action in a tab the user shared asks the user; Act in Agent Tabs and Always Allow act there without asking."),
+        AgentRuleEntry(rule: .p13, sentence: "An address no page showed asks the user, since it can carry what the agent read elsewhere."),
+        AgentRuleEntry(rule: .p15, sentence: "The agent asks the user to approve a step."),
+        AgentRuleEntry(rule: .p17, sentence: "Agents act in their own agent tabs, in the tabs the user shared with them for acting, and in Always Allow in the user's tabs in the session's tab range; they close a user's tab there as the session's mode allows."),
+        AgentRuleEntry(rule: .p18, sentence: "A step on a CAPTCHA or bot check follows the session's mode, as any step does."),
+        AgentRuleEntry(rule: .p19, sentence: "Renaming a shared tab asks once in Ask Before Acting and follows the selected mode otherwise."),
     ]
 
     /// Returns the numbered policy rule's table entry.
@@ -226,26 +169,32 @@ public enum AgentPolicy {
         table.first { $0.rule == rule }!
     }
 
-    /// The rules whose cards are sensitive (P2 to P5, P11 to P13, and P15).
-    public static var sensitiveRules: [AgentRule] {
-        table.filter { $0.effect == .asks(sensitive: true) }.map(\.rule)
-    }
-
     /// Read Only's refusal of interactions, sensitive steps, and a page's downloads, file choosers, dialogs, and links to other apps, which no rule number names.
     public static let readOnlySentence = "This client has Read Only access, so Arch refuses actions other than scroll and hover, request_approval, and a page's downloads, file choosers, dialogs, and links to other apps."
     public static let readOnlyCode = "readOnly"
+    /// Read Only's answer wherever it refuses a tool as such, on a direct call and in a run alike: one status, one code, and one sentence (docs/agents.md, Results).
+    public static var readOnlyRefusal: AgentToolResult { AgentToolResult(status: .refused, code: readOnlyCode, text: readOnlySentence) }
+
+    /// Whether Read Only refuses a catalog tool by its class and traits (docs/agents.md, Modes): every sensitive step, and every interaction but those marked allowedInReadOnly. Reads and navigation run; a read or navigation that changes something by its target or argument (a user's tab, an Arch page, a tab's name, a hook, a file export_cookies writes, revealed values) is refused by its own gate. For an Arch page, a hook, the file export_cookies writes, and revealed values that gate's mode rule is `AgentModeVerdict.standard(_:)`; a user's tab follows `AgentToolHost.userTabStep` and a tab's name `renameDecision(tab:allowedOnce:mode:)`.
+    public static func readOnlyRefuses(_ tool: AgentTool) -> Bool {
+        switch tool.toolClass {
+        case .reads, .navigates: return false
+        case .interacts: return !tool.traits.contains(.allowedInReadOnly)
+        case .sensitive: return true
+        }
+    }
 
     // MARK: Decisions
 
     /// The decision for a step: refusals first, then Ask Before Acting's sensitive cards and ordinary cards, which earlier allowances may cover. Act in Agent Tabs allows actions directly; Always Allow also answers explicit approval requests (`AgentService.alwaysAllowAnswer(_:)`).
     public static func decide(_ step: AgentPolicyStep, client: AgentClientKind, mode: AgentAccessLevel, allowances: AgentAllowances = AgentAllowances()) -> AgentDecision {
         switch step {
-        case .interaction(let interaction): return decide(interaction, client: client, mode: mode, allowances: allowances)
+        case .interaction(let interaction): return decide(interaction, mode: mode, allowances: allowances)
         case .navigation(let facts):
             guard client == .inApp else { return .allow }
             guard mode == .askBeforeActing else { return .allow }
-            let unseen = facts.isWritten && !(facts.isSeen || facts.isSearchResults || facts.isBareOriginInScope)
-            if (facts.isRedirectHop && facts.isWritten && !facts.siteInScope) || (!facts.isRedirectHop && unseen) { return .ask(AgentAsk(rules: [.p13], isSensitive: true)) }
+            // A written address the scope asks about asks; a hop of its navigation asks only when it leaves the scope.
+            if facts.isWritten, !facts.isRedirectHop || !facts.siteInScope { return .ask(AgentAsk(rules: [.p13], isSensitive: true)) }
             return .allow
         case .approvalRequest:
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
@@ -255,7 +204,7 @@ public enum AgentPolicy {
             // Read Only refuses the steps the other modes ask about or allow; it asks nothing.
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
             if mode == .actInAgentTabs || mode == .alwaysAllow { return .allow }
-            return allowances.downloads ? .allow : .ask(AgentAsk(rules: [.p6], isSensitive: false, offersDownloads: true))
+            return .ask(AgentAsk(rules: [.p6], isSensitive: false))
         case .fileChooser:
             if mode == .readOnly { return .refuse(nil, readOnlySentence) }
             return mode == .actInAgentTabs || mode == .alwaysAllow ? .allow : .ask(AgentAsk(rules: [.p7], isSensitive: false))
@@ -277,7 +226,7 @@ public enum AgentPolicy {
     }
 
     /// Applies tab, element, mode, and allowance rules to one interaction.
-    private static func decide(_ step: AgentInteraction, client: AgentClientKind, mode: AgentAccessLevel, allowances: AgentAllowances) -> AgentDecision {
+    private static func decide(_ step: AgentInteraction, mode: AgentAccessLevel, allowances: AgentAllowances) -> AgentDecision {
         let tool = AgentToolCatalog.tool(named: step.tool)
         let changesNoData = tool?.traits.contains(.allowedInReadOnly) ?? false
         // Refusals, in any mode.
@@ -290,7 +239,7 @@ public enum AgentPolicy {
             // No tool writes a file input's value. A click on one runs as other clicks do: in an agent tab as the mode runs it, and in a tab the user shared for acting on P12's card in Ask Before Acting, as for any action there, and without asking in Act in Agent Tabs and Always Allow. The chooser it opens then follows P7 as in an agent tab.
             if element.isFileInput, step.tool == "type" { return .refuse(.p7, fileInputSentence) }
         }
-        if mode == .readOnly, !changesNoData { return .refuse(nil, readOnlySentence) }
+        if mode == .readOnly, tool.map({ readOnlyRefuses($0) }) ?? true { return .refuse(nil, readOnlySentence) }
         // Sensitive cards, which no allowance covers: Ask Before Acting's only. Act in Agent Tabs and Always Allow ask nothing.
         var rules: [AgentRule] = []
         if mode == .askBeforeActing, let element = step.element {
@@ -323,7 +272,7 @@ public enum AgentPolicy {
     }
 
     /// Renaming follows the selected mode. Ask Before Acting asks once for a shared tab; an agent's own tab needs no shared-tab allowance.
-    public static func renameDecision(client: AgentClientKind, tab: AgentTabAccess, allowedOnce: Bool, mode: AgentAccessLevel = .askBeforeActing) -> AgentDecision {
+    public static func renameDecision(tab: AgentTabAccess, allowedOnce: Bool, mode: AgentAccessLevel = .askBeforeActing) -> AgentDecision {
         if tab == .notTheClients { return .refuse(.p17, entry(.p17).sentence) }
         if mode == .readOnly { return .refuse(nil, readOnlySentence) }
         if mode == .actInAgentTabs || mode == .alwaysAllow { return .allow }
@@ -381,9 +330,7 @@ public enum AgentPolicy {
         "구매", "결제", "주문", "구독", "송금", "보내기", "전송", "게시", "공유", "댓글", "제출", "삭제", "탈퇴", "확인", "동의", "수락", "서명",
     ]
 
-    /// Words that name a CAPTCHA or bot check (P18), and the hosts of known challenge services, whose frames a snapshot marks.
-    static let challengeWords = ["captcha", "recaptcha", "hcaptcha", "turnstile", "bot check", "are you a robot", "i'm not a robot", "i am not a robot", "verify you are human",
-                                 "보안문자", "자동입력 방지", "자동 입력 방지"]
+    /// The hosts of known challenge services (P18), whose frames a snapshot marks.
     static let challengeHosts = ["recaptcha.net", "hcaptcha.com", "challenges.cloudflare.com", "arkoselabs.com", "funcaptcha.com", "geetest.com", "captcha-delivery.com"]
 
     /// Whether `text` names one of `words`: whole words for those in ASCII, after camel case, digits, and punctuation are split, and anywhere for the others, such as Korean ones.
@@ -411,11 +358,6 @@ public enum AgentPolicy {
     /// Matches a control's text against the words that require approval.
     static func readsAsIrreversible(_ text: String) -> Bool {
         names(text, oneOf: irreversibleWords)
-    }
-
-    /// An element named as a CAPTCHA or bot check. Elements inside a challenge service's frame are another site's, which agents neither read nor target.
-    static func isChallenge(_ element: AgentElementFacts) -> Bool {
-        names(element.name, oneOf: challengeWords)
     }
 
     /// Whether a frame's address is a challenge service's, Google's reCAPTCHA paths included.

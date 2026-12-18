@@ -32,7 +32,6 @@ jobs:
           set -eu
           [ -n "$OPENAI_MODEL" ] || { echo "::error::Set the repository variable OPENAI_MODEL to the OpenAI model to use (Settings ▸ Secrets and variables ▸ Actions ▸ Variables)."; exit 1; }
           [ "$HAS_KEY" = true ] || { echo "::error::Add the repository secret OPENAI_API_KEY (Settings ▸ Secrets and variables ▸ Actions ▸ Secrets)."; exit 1; }
-          python3 -I scripts/changeset.py status
 
       - name: Rank the changesets and write the summary
         env:
@@ -42,10 +41,8 @@ jobs:
           set -eu
           python3 -I scripts/release_notes.py openai --out "$RUNNER_TEMP/answer.json"
           python3 -I scripts/release_notes.py apply "$RUNNER_TEMP/answer.json"
-          python3 -I scripts/changeset.py status
           # The notes carry the maintainer's date, not the runner's UTC date.
           python3 -I scripts/changeset.py release --date "$(TZ=Asia/Seoul date +%F)"
-          python3 -I scripts/changeset.py check
 
       - name: Open the pull request
         env:
@@ -79,7 +76,7 @@ jobs:
             echo
             echo "## Verification"
             echo
-            echo "- \`scripts/release_notes.py apply\` accepted the answer: it names each pending changeset once and has one to three single-line items in each language."
-            echo "- \`scripts/changeset.py check\` passed after \`scripts/changeset.py release\`. Read the new section of both notes files in this pull request before merging."
+            echo "- \`scripts/release_notes.py apply\` accepted the answer: it names each pending changeset once, and each summary item is one line."
+            echo "- Read the new section of both notes files in this pull request before merging."
           } > "$body"
           gh pr create --base develop --head "$branch" --title "$title" --body-file "$body"

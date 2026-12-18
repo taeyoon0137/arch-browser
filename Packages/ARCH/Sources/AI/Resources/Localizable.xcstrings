@@ -491,16 +491,6 @@
         }
       }
     },
-    "The hook took too long and was stopped." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "훅이 너무 오래 걸려 중단되었습니다."
-          }
-        }
-      }
-    },
     "The key could not be read from the Keychain. %@" : {
       "localizations" : {
         "ko" : {

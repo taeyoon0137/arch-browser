@@ -102,14 +102,14 @@ import Plugins
         return true
     }
 
-    /// The popup the expected action opened, or opens within `seconds`; nil when none opened for the agent yet. A popup that opens later, within the expectation's time, still goes to the owner, as `popupOpenedLate`.
-    func waitForPopup(_ id: UUID, seconds: Double = callWaitSeconds) async -> Popup? {
+    /// The popup the expected action opened, or opens within `callWaitSeconds`; nil when none opened for the agent yet. A popup that opens later, within the expectation's time, still goes to the owner, as `popupOpenedLate`.
+    func waitForPopup(_ id: UUID) async -> Popup? {
         // A claimed expectation has left the list, and its popup was kept for this call.
         if let claimed = claimedEarly.removeValue(forKey: id) { return popup(claimed.id) }
         guard let expectation = expectations.first(where: { $0.id == id }), !expectation.callEnded else { return nil }
         return await withCheckedContinuation { (continuation: CheckedContinuation<Popup?, Never>) in
             expectation.waiter = continuation
-            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self, weak expectation] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.callWaitSeconds) { [weak self, weak expectation] in
                 MainActor.assumeIsolated {
                     guard let expectation else { return }
                     self?.resume(expectation, with: nil)

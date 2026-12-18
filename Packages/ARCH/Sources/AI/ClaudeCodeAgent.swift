@@ -1,4 +1,4 @@
-// Claude Code's `claude` as Arch runs it: the exact arguments and environment of a session and of an ordinary request, the session's MCP configuration, the `--help` probe, the start check on every `init` event, and the decoder of its stream-json output (`docs/agents.md`, Claude Code). The recorded streams in `AITests/Fixtures/Agent` are the reference for every event read here.
+// Claude Code's `claude` as Arch runs it: the exact arguments and environment of a session and of an ordinary request, the session's MCP configuration, the `--help` probe, the start check on every `init` event, and the decoder of its stream-json output (`docs/agents.md`, Claude Code).
 import Foundation
 
 /// The arguments, configuration, probes, and checks with which Arch runs Claude Code's `claude` for sessions and ordinary requests.

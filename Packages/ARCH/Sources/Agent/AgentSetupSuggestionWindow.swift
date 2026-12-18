@@ -12,8 +12,8 @@ public struct AgentSetupSuggestionWindow {
 
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    public init() {
+        self.defaults = .standard
     }
 
     /// Opens the window at `date` the first time only. The app shell calls it only when a first run's onboarding ends.

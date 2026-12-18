@@ -16,8 +16,8 @@ import Foundation
     @Published public private(set) var showsSound = false
     private var quietTask: Task<Void, Never>?
 
-    init(quietHold: Duration = .seconds(3)) {
-        self.quietHold = quietHold
+    init() {
+        self.quietHold = .seconds(3)
     }
 
     func update(isAudible: Bool, isMuted: Bool, holdsAudio: Bool = false) {

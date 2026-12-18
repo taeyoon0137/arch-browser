@@ -176,8 +176,8 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
     public static let defaultRunsPerDay = 200
     public static let runsPerDayRange = 1...Int.max
 
-    public init(id: UUID = UUID(), client: AgentClientIdentity, personaID: UUID, spaceID: UUID, level: AgentAccessLevel, scopes: AgentGrantScopes, expiry: AgentGrantExpiry, grantedAt: Date, lastUsedAt: Date? = nil,
-                runsPerDay: Int = AgentGrant.defaultRunsPerDay, scope: AgentGrantScope? = nil) {
+    public init(id: UUID = UUID(), client: AgentClientIdentity, personaID: UUID, spaceID: UUID, level: AgentAccessLevel, scopes: AgentGrantScopes, expiry: AgentGrantExpiry, grantedAt: Date,
+                scope: AgentGrantScope? = nil) {
         self.id = id
         self.client = client
         self.personaID = personaID
@@ -187,8 +187,8 @@ public struct AgentGrant: Codable, Identifiable, Equatable, Sendable {
         self.scopes = scopes
         self.expiry = expiry
         self.grantedAt = grantedAt
-        self.lastUsedAt = lastUsedAt
-        self.runsPerDay = runsPerDay
+        self.lastUsedAt = nil
+        self.runsPerDay = AgentGrant.defaultRunsPerDay
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -257,10 +257,10 @@ public struct AgentGrantScopes: Codable, Equatable, Sendable {
     /// `events/subscribe` and `watch_events`: the grant's Persona's browser events through the outside view, with sites and never titles or pages (`docs/hooks.md`, Grants).
     public var watchEvents = false
 
-    public init(searchHistory: Bool = false, startTasks: Bool = false, watchEvents: Bool = false) {
+    public init(searchHistory: Bool = false, startTasks: Bool = false) {
         self.searchHistory = searchHistory
         self.startTasks = startTasks
-        self.watchEvents = watchEvents
+        self.watchEvents = false
     }
 
     public var isEmpty: Bool { !searchHistory && !startTasks && !watchEvents }

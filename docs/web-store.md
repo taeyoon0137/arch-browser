@@ -109,13 +109,10 @@ public enum WebStore {
     public static func extensionID(from text: String) -> String?
     /// The update endpoint.
     static let updateEndpoint: URL
-    /// The hosts of store pages, the current one first, from which the tests build their addresses.
+    /// The hosts of store pages, the current one first.
     static let pageHosts: [String]
     /// The path before the slug and identifier on each page host, in the same order: `detail`, and `webstore/detail` on the older host.
     static let pagePaths: [[String]]
-    /// The readers with page hosts that the tests choose.
-    static func extensionID(in url: URL, pageHosts: [String]) -> String?
-    static func extensionID(from text: String, pageHosts: [String]) -> String?
     /// The text in lowercase when it is 32 letters from `a` to `p` in any case.
     static func identifier(_ text: some StringProtocol) -> String?
 }
@@ -148,10 +145,8 @@ public enum WebStoreError: Error, Equatable, Sendable {
 
 public final class WebStoreClient: Sendable {
     /// `productVersion` is the Chromium version in the CEF version of Arch's engine, such as 156.0.8078.48; requests go through an ephemeral session without cookies, cache, or stored credentials.
-    public convenience init(productVersion: String)
-    /// Tests pass a session from `makeSession(configuration:)` whose `URLProtocol` answers instead of the network, and a smaller limit.
-    init(productVersion: String, session: URLSession, packageSizeLimit: Int = maximumPackageSize)
-    static func makeSession(configuration: URLSessionConfiguration = .ephemeral) -> URLSession
+    public init(productVersion: String)
+    static func makeSession() -> URLSession
     /// The version after `+chromium-` in a CEF version, four dot-separated numbers.
     public static func chromiumVersion(inCEFVersion cefVersion: String) -> String?
     /// The requests for the queries, 25 identifiers to each, with an empty `Accept-Language`.
@@ -208,7 +203,7 @@ public let proof: PluginProof?
 public func proofWarning(updating installed: InstalledPlugin) -> String?
 // PluginManager: stages a downloaded `.crx` file with the origin `file` or `webStore`, refusing a store package without the store's proof, with another identifier, or for a theme; the file stays for the caller to delete.
 public func stage(_ file: URL, origin: PluginOrigin) async throws -> PluginPackage
-// CRXArchive, internal: the publisher key's digest, which `PluginManager`'s internal initializer takes as `publisherKeyDigest` for tests.
+// CRXArchive, internal: the publisher key's digest, which `PluginManager` checks a package's proof against; `CRXArchive`'s initializer takes another as `publisherKeyDigest` for tests.
 static let webStorePublisherKeyDigest: Data
 
 // ARCHEngine, EngineExtensionPrompt.Kind, built in IV.19
@@ -216,8 +211,6 @@ case install
 
 // Extensions, WebExtensionHost, built in IV.19: `tab` gives the review its space.
 func installFromWebStore(_ id: String, persona: PersonaID, tab: any EngineWebContents)
-// WebExtensionRuntime, internal: reads store pages, on hosts that stand in for the store's in the tests.
-var storePageReader: (URL) -> String?
 
 // Browsing, BrowserSession, built in IV.17: the app shell passes `ChromiumEngine.extensionRuntimeVersion`, the CEF version, read without starting CEF, and for the native app links and their gate `BrowserSource.nativeMessagingHostFolders` and `ChromiumEngine.systemNativeMessagingHosts` (`docs/password-managers.md`, Host discovery and Proof gate).
 public let webStore: WebStoreInstaller
@@ -231,17 +224,16 @@ func deletePersona(_ id: Persona.ID)
 /// Public for Settings ▸ Extensions' reviews.
 public static func displayedPlace(ofPersona id: Persona.ID, space: Space?, among personas: [Persona]) -> String?
 
-// Browsing, built in IV.18: what the entry points in tabs and the palette offer, from `WebStore`'s readers or, in tests, readers with hosts that stand in for the store's.
-struct WebStoreReader { var page: (URL) -> String?; var text: (String) -> String?; static let store: WebStoreReader }
+// Browsing, built in IV.18: what the entry points in tabs and the palette offer, from `WebStore`'s readers.
 /// The popover's row on a store page, nil on another page.
 enum WebStorePageRow: Equatable {
     case install(String), installed(String)
-    init?(pageURL: URL?, installedName: (String) -> String?, reader: WebStoreReader = .store)
+    init?(pageURL: URL?, installedName: (String) -> String?)
     var title: String
 }
 /// The palette's rows: `pageExtension` for Install Extension from This Page…, `typedExtension` for Install from the Web Store….
 struct PaletteWebStoreRows: Equatable {
-    init(text: String, pageURL: URL?, reader: WebStoreReader = .store)
+    init(text: String, pageURL: URL?)
 }
 
 // Preferences, built in IV.18: the store sheet, the first step of `PluginInstallSheet`, which starts with `.review(_:)` or `.webStore(_:)` and names the Persona in its review. IV.20 adds `update`, the plugin of Review Update…, for which the sheet has no field and calls `stageUpdate(of:in:)`.
@@ -253,17 +245,11 @@ public func showWebStoreInstall(of id: String, in persona: Persona.ID, space: Sp
 public func showPlugin(_ plugin: PluginID, in persona: Persona.ID, space: Space.ID?, installingVersionFor engine: EngineKind)
 ```
 
-`Preferences` depends on `Extensions` in `Package.swift` for the store sheet, and `BrowsingTests` on `Extensions` for the readers with stand-in hosts.
+`Preferences` depends on `Extensions` in `Package.swift` for the store sheet.
 
 ## Tests
 
-- Proof (`ExtensionsTests`, `CRXProofTests.swift`, built in IV.26): `.crx` files the test signs with a generated RSA key and a P-256 key stage with the proof `developer`; an added proof by a test publisher key, which the verifier and the manager take as a parameter, gives `webStore`. A file whose archive or signed header changed after signing, whose signature uses another key, with a second proof that does not hold or a P-256 key among the RSA proofs, whose `crx_id` matches no proof key, or whose header does not read or holds the signature of a `.zip` archive's end record is refused. Folders and `.zip` archives have no proof. A `.crx` file of a script plugin, with `plugin.json` alone or beside a `manifest.json`, stages nothing, and the same plugin stages from a folder without proof. `stage(_:origin:)` with `webStore` refuses a package without the store's proof, with another identifier, holding a script plugin, with `theme`, or as a folder, and stages the store's package with the origin `webStore`. `plugins.json` writes a proven `.crx` install with `signedSource` and `proof` and a store install with `webStore` and `proof`, never with `source`, and reads them back; an entry with `source` and a `proof` key has no proof and keeps the key; an unknown proof value survives a write. An unsigned update of a signed plugin gets the review's sentence and records no proof. The tests sit beside the web extension runtime, whose manifests `.crx` packages hold, and the test `CRXFile` in `EngineRequestsTests.swift` signs their files and those of the engine request tests.
-- Store (`ExtensionsTests`, `WebStoreTests.swift`, built in IV.17), with `StoreStub`, a `URLProtocol` that answers every request of the tests' sessions, so no test reaches the network; the tests that use it run one at a time. `extensionID(in:)` reads both page forms with and without a slug, query, fragment, or trailing slash, in any case, and no identifier from the store's other pages, the other host's form, other hosts and schemes, extra path components, or identifiers that are not one, with store addresses built from hosts that stand in for the store's and from `WebStore.pageHosts` once it lists them, so that `WebStoreTests.swift` names no host; `extensionID(from:)` reads addresses with and without `https://` and bare identifiers in any case with spaces at either end, and refuses 31 or 33 letters, letters past `p` or with a mark, digits, and inner spaces. `chromiumVersion(inCEFVersion:)` reads the pinned CEF version's form and refuses others. The requests have the parameters above, one `x` per identifier with `v=0.0.0.0` or the installed version, 25 to a request, with an empty `Accept-Language`, and the session has no cookie storage, sets no cookies, accepts none, and has no cache or credential storage. The test checks the configuration because URLSession neither stores nor sends cookies through a `URLProtocol`, even with cookie storage; checking the cookies themselves would need a listener on the loopback address. The response's statuses map to answers, with several `app` elements in one response and answers only for the identifiers asked about; offers without an address or version, digests that are not one, and other documents do not read; a status other than 200 and a client without a Chromium version throw. A download matches, also after a redirect to another HTTPS address, and is refused without HTTPS, past the size limit, as the answer states it or as the body arrives, with a different digest or size, with another status, or after a redirect to HTTP, leaving no file. The installer stages the store's package with the origin and proof `webStore`, leaves no download in `Staging/`, and installs it with `webStore` in `plugins.json`; with that version installed it downloads nothing and gives the installed message, and a newer version stages as an update. It refuses an unknown identifier, `noupdate`, another status, an answer without the identifier, and text that is not an identifier with their messages, and a package without the publisher proof, for another identifier, of a theme, or with a different digest; cancelling its task while the endpoint answers, during the download, or while the engines check the package throws `CancellationError` and leaves nothing in `Staging/`, with each wait bounded so that a cancellation that never arrives fails the test. For a manager that closes while the endpoint answers, or that is closed, it throws `PluginError.closed` without downloading or asking.
-- Entry points (built in IV.18): `BrowsingTests`, `WebStoreEntryTests.swift`, with store pages built from a host that stands in for the store's: the palette offers Install from the Web Store… for a store address with or without `https://` and a bare identifier in any case, and nothing for other text, another host's address, or a letter past `p`; with a store page in the selected tab, its address, its identifier, and words that begin the row's name give Install Extension from This Page… alone, another identifier gives Install from the Web Store…, and other text, another page, or no page gives neither; the popover's row installs a store page's extension or names the installed plugin, and is nil off a store page. `ExtensionsTests`, `WebStoreTests.swift`: `installedPlugin(of:among:)` finds a plugin of the identifier installed from a `.crx` file, in any case, and nothing for another identifier or text that is not one. `PreferencesTests`, `PluginReviewPersonaTests.swift`: the review's Persona sentence with a space, for a start from a tab or the palette, without one, for Settings ▸ Extensions, and none with one Persona or for a Persona no longer listed.
-- Chromium's store button (`ExtensionsTests`, `EngineRequestsTests.swift`, built in IV.19), with store pages on a host that stands in for the store's: before the Persona has an extension, a profile's start makes the runtime the recording engine's delegate; its install prompt on a store page is answered false and reaches the host with the identifier in lowercase, the Persona, and the tab; one on another page, from a tab without an address, without a tab, or with an empty or short identifier is answered false and does not reach the host; none shows a sheet or loads anything.
-- Updates (`ExtensionsTests`, `WebStoreTests.swift`, built in IV.20), with `StoreStub`: Chromium's version order, with numbers compared as numbers, a missing number as 0, and text that is not one to four numbers never newer. A Persona with a file install alone asks nothing and records no check; with a store install, one request asks about it with its installed version and nothing about the file install, and the newer version shows for the store install alone; the automatic check runs once per Persona per run, and Check for Updates every time. The same version, an older one, and `noupdate` show nothing, and a newer one does; a failed check records the store's message and keeps the version found before. Review Update… with no newer version known throws the installed message and asks nothing; with one, it downloads that version without asking the store again, stages it with the origin and proof `webStore` as an update of that plugin, leaves no download in `Staging/`, and once installed the update shows no more. In a pair whose versions share the identifier, where the store version's package is the one WebKit refuses and the update's answers equal the other version's, Review Update… still updates the store version and leaves the other as it was. `forget(_:)` drops the Persona's results and check; a cancelled check leaves the Persona unchecked, with each wait bounded; and a Persona whose manager closes while the store answers, or is closed, records nothing and throws `PluginError.closed`, asking nothing once closed. The session's call of `forget(_:)` as it deletes a Persona needs a store answer that no session test can stub, so regression check 64 covers it.
-- Several Personas: `BrowsingTests`, `PluginCopyTests.swift`, with synthetic packages: the chosen Personas get it with the same grant, on or off choice, and origin, the Agents Persona among them when chosen, the source left out, a Persona that has it skipped, one whose plugin manager is closed failing with its reason, and a setting changed in the source starting at its default in the copy; a source update during the copy leaves every target with the version the copy took, and its temporary folder is gone after it; two copies to one Persona at once install it once; onboarding's `copyStoreExtension(_:from:)` installs a store identifier's extension in the other Personas but the Agents Persona. `ExtensionsTests`, `EngineVersionsTests.swift`: a pair's copy installs with each version's grant, and the lead is removed again when the other cannot join; a package for one engine joins another Persona's copy and skips one that has none or is paired. `CRXProofTests.swift`: a copy keeps a Web Store install's origin and proof, a copy that finds the plugin after staging installs nothing, and `removeSnapshot(_:)` deletes the temporary folder. `PreferencesTests`, `OtherPersonaInstallTests.swift`: a Persona with the plugin, or either version of a pair, cannot be chosen, the chosen ones install in the list's order, and All Personas leaves out the Agents Persona. `PluginsRequestsTests.swift`: the queue's order, no request twice, the answered request marked before the next becomes pending, Skip Remaining, a gone Persona's requests dropped, an abandoned request no longer the user's, and a list busy while Install in Other Personas… shows. `ImportTests`, `ChromiumExtensionsTests.swift`: one install per extension with the Personas it goes to, and the Agents Persona's extensions left out.
-- The store page script (`WebStoreEntryTests.swift`, `TabUnloadingTests`): every tab runs it after Arch's input script and target check, in the main frame at `DOMContentLoaded`, in its own world, reading the store's hosts. In a real session, a WebKit tab on a store page opens the store install for its own extension in its Persona and space at the main frame's `install`; a frame's message, another value, another world, a Chromium tab, and a tab off a store page open nothing.
+- Proof (`ExtensionsTests`, `CRXProofTests.swift`): a `.crx` file that the test signs is refused when its archive changed after signing, and when a second proof, by a test publisher key, does not hold though the developer's does. `CRXFile` in `CRXFile.swift` signs the files.
 
 ## Checks with the app
 

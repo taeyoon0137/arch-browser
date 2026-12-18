@@ -20,14 +20,14 @@ final class PromptState: ObservableObject, Identifiable {
     /// Set once a card has shown the prompt. A card that shows it again, as after the user comes back to its tab, shows at once with its page.
     var hasAppeared = false
 
-    init(tabID: UUID, content: PromptContent, panel: NSSavePanel? = nil, makeContent: (() -> PromptContent)? = nil, now: Date = Date()) {
+    init(tabID: UUID, content: PromptContent, panel: NSSavePanel? = nil, makeContent: (() -> PromptContent)? = nil) {
         self.tabID = tabID
         let content = content.keepingFirstOfEachID()
         self.content = content
         self.makeContent = makeContent
         self.panel = panel
         fieldValues = Dictionary(uniqueKeysWithValues: content.fields.map { ($0.id, $0.initialValue) })
-        arming = PromptArming(shownAt: now)
+        arming = PromptArming(shownAt: Date())
     }
 
     /// Empties the PIN fields once the card has answered, so a PIN stays only in the answer that carries it.

@@ -1,4 +1,4 @@
-// Hooks: features subscribe to browser events through the AI interface and answer them with actions. `Browsing` posts the events and, as the center's host, checks and applies the actions. The hooks for one event run one at a time in priority order on the shared scheduler (`AIHookScheduler`), a newer event for the same subject replaces an older one, and a hook runs only for an automatic feature that is on, has a model of its own, and is within its budgets.
+// Hooks: features subscribe to browser events through the AI interface and answer them with actions. `Browsing` posts the events and, as the center's host, checks and applies the actions. The hooks for one event run one at a time on the shared scheduler (`AIHookScheduler`), the center's in the order of their feature IDs ahead of plugin and registry hooks, a newer event for the same subject replaces an older one, and a hook runs only for an automatic feature that is on, has a model of its own, and is within its budgets.
 import Combine
 import Foundation
 
@@ -109,23 +109,17 @@ public struct AIDownloadFinish: Sendable {
 public struct AIHookRegistration: Sendable {
     public var feature: AIFeatureID
     public var events: Set<AIHookEventKind>
-    /// Lower runs earlier, and hooks of equal priority run in the order of their feature IDs. Built-in hooks use 100.
-    public var priority: Int
     /// How long after the event the hook runs. A newer event for the same subject during the wait replaces this one.
     public var delay: Duration
-    /// A caller-supplied time limit; nil leaves the hook's duration unrestricted.
-    public var timeout: Duration?
     /// The kinds of action the center passes on to the host; it drops the others.
     public var allowedActions: Set<AIHookActionKind>
     public var handler: @Sendable (AIHookEvent, AIHookContext) async throws -> AIHookResult
 
-    public init(feature: AIFeatureID, events: Set<AIHookEventKind>, priority: Int = 100, delay: Duration = .zero, timeout: Duration? = nil,
+    public init(feature: AIFeatureID, events: Set<AIHookEventKind>, delay: Duration = .zero,
                 allowedActions: Set<AIHookActionKind>, handler: @escaping @Sendable (AIHookEvent, AIHookContext) async throws -> AIHookResult) {
         self.feature = feature
         self.events = events
-        self.priority = priority
         self.delay = delay
-        self.timeout = timeout
         self.allowedActions = allowedActions
         self.handler = handler
     }
@@ -176,19 +170,6 @@ public protocol AIHookHost: AnyObject {
     func apply(_ action: AIHookAction, for event: AIHookEvent) -> Bool
 }
 
-/// Why the center stopped a hook on its own.
-public enum AIHookError: Error, Sendable {
-    case timedOut
-}
-
-extension AIHookError: LocalizedError {
-    public var errorDescription: String? {
-        switch self {
-        case .timedOut: return localized("The hook took too long and was stopped.")
-        }
-    }
-}
-
 /// Ends a subscription. A running hook of the subscription's feature stops, and its actions are dropped.
 @MainActor
 public final class AIHookSubscription {
@@ -210,7 +191,7 @@ public final class AIHookSubscription {
 /// Runs the hooks for each event the host posts, as steps of the shared scheduler under each hook's feature. Hook errors never show a sheet: each feature's last one stays here for its row in Settings ▸ AI.
 @MainActor
 public final class AIHookCenter: ObservableObject {
-    /// Each feature's last error: from its hooks' last request that failed, a hook that failed on its own or timed out, or a reached budget. A request that succeeds or a change to the feature's route clears it, and a hook that sends no request leaves it.
+    /// Each feature's last error: from its hooks' last request that failed, a hook that failed on its own, or a reached budget. A request that succeeds or a change to the feature's route clears it, and a hook that sends no request leaves it.
     @Published public private(set) var lastErrors: [AIFeatureID: any Error] = [:]
     /// Features whose hooks paused after consecutive authentication or provider errors, until the user resumes them or changes their route: the scheduler's paused owners.
     @Published public private(set) var pausedFeatures: Set<AIFeatureID> = []
@@ -221,6 +202,8 @@ public final class AIHookCenter: ObservableObject {
 
     /// The consecutive authentication or provider errors that pause a feature's hooks.
     public static let failuresBeforePause = AIHookScheduler.failuresBeforePause
+    /// The scheduler order of every hook the center runs, ahead of plugin hooks (200) and the hook registry's (1,000 and above).
+    static let hookOrder = 100
 
     private unowned let service: AIService
     private var registrations: [UUID: AIHookRegistration] = [:]
@@ -263,7 +246,7 @@ public final class AIHookCenter: ObservableObject {
     public func post(_ event: AIHookEvent, event id: UUID) {
         guard host != nil else { return }
         let listening = registrations.filter { $0.value.events.contains(event.kind) }
-            .sorted { ($0.value.priority, $0.value.feature.rawValue) < ($1.value.priority, $1.value.feature.rawValue) }
+            .sorted { $0.value.feature.rawValue < $1.value.feature.rawValue }
         guard !listening.isEmpty else { return }
         let run = EventRun()
         let steps = listening.map { step(for: $0.value, registrationID: $0.key, event: event, in: run) }
@@ -299,8 +282,8 @@ public final class AIHookCenter: ObservableObject {
     private func step(for registration: AIHookRegistration, registrationID: UUID, event: AIHookEvent, in run: EventRun) -> AIHookStep {
         let feature = registration.feature
         let returned = HookReturn()
-        return AIHookStep(owner: feature.rawValue, order: registration.priority, feature: feature, routes: [feature.rawValue],
-                          delay: registration.delay, timeout: registration.timeout,
+        return AIHookStep(owner: feature.rawValue, order: Self.hookOrder, feature: feature, routes: [feature.rawValue],
+                          delay: registration.delay,
                           mayRun: { [weak self] in self?.registrations[registrationID] != nil && self?.host != nil && !run.isStopped },
                           run: { [weak self] requestDidEnd in
                               guard let context = await self?.context(for: feature, in: run, requestDidEnd: requestDidEnd) else { return }
@@ -323,7 +306,7 @@ public final class AIHookCenter: ObservableObject {
         return AIHookContext(client: client, pages: host.pages, appliedActions: run.applied)
     }
 
-    /// A finished hook's allowed actions apply while the host takes them; a hook's own error, its timeout, or a reached budget becomes the feature's last error.
+    /// A finished hook's allowed actions apply while the host takes them; a hook's own error or a reached budget becomes the feature's last error. The center's hooks have no timeout, so none times out.
     private func hookDidEnd(_ outcome: AIHookStepOutcome, registration: AIHookRegistration, event: AIHookEvent, returned: AIHookResult?, in run: EventRun) {
         switch outcome {
         case .finished:
@@ -334,11 +317,9 @@ public final class AIHookCenter: ObservableObject {
             if stop { run.isStopped = true }
         case .failed(let error):
             lastErrors[registration.feature] = error
-        case .timedOut:
-            lastErrors[registration.feature] = AIHookError.timedOut
         case .skipped(.budgetReached(let budget)):
             lastErrors[registration.feature] = AIError.budgetReached(budget)
-        case .stopped, .skipped:
+        case .timedOut, .stopped, .skipped:
             break
         }
     }

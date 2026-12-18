@@ -300,7 +300,7 @@ struct SiteSettingsView: View {
                             SitePopupsRow(session: session, store: session.sitePermissions, tab: tab)
                             PageAISiteRow(tab: tab)
                         }
-                        if EngineDefaultStyles.isOn(), let url = tab.url, EngineDefaultsCompatibility.host(of: url) != nil {
+                        if EngineDefaultStyles.isOn(in: session.userDefaults), let url = tab.url, EngineDefaultsCompatibility.host(of: url) != nil {
                             CompatibilityModeRow(session: session, url: url)
                         }
                         if windowModel.canShowDeveloperTools {
@@ -367,9 +367,9 @@ struct CompatibilityModeRow: View {
         SiteSettingsSwitchRow(symbol: "paintpalette", title: localized("Compatibility Mode"),
                               help: localized("Shows this site as the engine draws it, without Arch\u{2019}s system font."), isOn: isOn) {
             session.setCompatibilityMode(!isOn, for: url)
-            isOn = EngineDefaultsCompatibility.isOn(for: url)
+            isOn = EngineDefaultsCompatibility.isOn(for: url, in: session.userDefaults)
         }
-        .onAppear { isOn = EngineDefaultsCompatibility.isOn(for: url) }
+        .onAppear { isOn = EngineDefaultsCompatibility.isOn(for: url, in: session.userDefaults) }
     }
 }
 

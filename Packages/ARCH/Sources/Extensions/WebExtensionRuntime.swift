@@ -88,8 +88,6 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
     private var keyedPackages: [PluginID: Date] = [:]
     /// The removals whose storage an engine still keeps because it did not run for the Persona when the user removed the extension, in the order they happened, as `runtimeFile` keeps them.
     private var missedRemovals: [MissedRemoval] = []
-    /// The identifier of the extension whose store page an address is, or nil for another address, which decides where the store's own install button may start a store install. The tests read store pages on hosts that stand in for the store's.
-    var storePageReader: (URL) -> String? = WebStore.extensionID(in:)
     /// The install date of each extension as `run(_:)` last listed them, nil before its first call, which tells an install or an update in this run.
     private var installDates: [PluginID: Date]?
     /// Whether an install or an update in this run of an extension whose grant has `nativeMessaging` waits for Arch to look for native apps again.
@@ -301,14 +299,6 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
             names[extensionID(of: installed)] = (plugins.first { $0.id == installed.id || $0.id == installed.counterpart } ?? installed).manifest.name
         }
         return names
-    }
-
-    /// Waits until the changes to the engines asked for so far, and those they lead to, are done.
-    func waitForEngines() async {
-        while let change = engineChange {
-            await change.value
-            if engineChange == change { return }
-        }
     }
 
     /// Runs `change` after the changes before it, on a Mac where extensions run. The change keeps the runtime until it is done, so that the extensions of a Persona the user deleted still leave the engines.
@@ -625,7 +615,7 @@ extension WebExtensionRuntime: @preconcurrency EngineExtensionsDelegate {
         switch prompt.kind {
         case .install:
             completion(false)
-            guard let tab = prompt.tab, let page = tab.url, storePageReader(page) != nil, let storeID = WebStore.identifier(id) else { return }
+            guard let tab = prompt.tab, let page = tab.url, WebStore.extensionID(in: page) != nil, let storeID = WebStore.identifier(id) else { return }
             host.installFromWebStore(storeID, persona: persona, tab: tab)
         case let .reload(names):
             host.ask(WebExtensionEnginePrompt.reloadQuestion(names: names), for: prompt.tab, completion: completion)

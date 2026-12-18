@@ -126,14 +126,14 @@ public struct AgentReaderExcerpt: Equatable {
 
     public nonisolated static func == (lhs: AgentComposerContext, rhs: AgentComposerContext) -> Bool { lhs === rhs }
 
-    public init(personaID: UUID, spaceID: UUID, place: String, tab: AgentTabInfo?, text: String = "", problem: String? = nil, privateSessionID: UUID? = nil) {
+    public init(personaID: UUID, spaceID: UUID, place: String, tab: AgentTabInfo?, text: String = "", privateSessionID: UUID? = nil) {
         self.personaID = personaID
         self.spaceID = spaceID
         self.privateSessionID = privateSessionID
         self.place = place
         self.tab = tab
         self.text = text
-        self.problem = problem
+        self.problem = nil
     }
 
     /// Defaults are copied once, so changing another draft's defaults never replaces this draft's choices.
@@ -162,15 +162,12 @@ public struct AgentReaderExcerpt: Equatable {
     }
 
     /// The greeting this draft shows: the store's greeting the first time it is shown, kept while the panel stays open, also when the draft moves to another window or its composer is rebuilt.
-    public func greeting(from store: AgentGreeting = .shared) -> String {
+    public func greeting() -> String {
         if let fixedGreeting { return fixedGreeting }
-        let text = store.textForNewDraft()
+        let text = AgentGreeting.shared.textForNewDraft()
         fixedGreeting = text
         return text
     }
-
-    /// Whether the draft holds the greeting it showed.
-    public var keepsGreeting: Bool { fixedGreeting != nil }
 
     /// Lets a draft the panel reopens take the store's current greeting, so that one written hours earlier never returns.
     public func releaseGreeting() {

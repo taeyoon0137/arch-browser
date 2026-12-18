@@ -76,11 +76,6 @@ public final class SiteIconStore {
         queue.async { try? FileManager.default.removeItem(at: folder) }
     }
 
-    /// Waits for the queued writes and removals, as tests and quitting need.
-    func finishWrites() {
-        queue.sync {}
-    }
-
     private func folder(_ persona: UUID) -> URL {
         directory.appendingPathComponent(persona.uuidString, isDirectory: true)
     }

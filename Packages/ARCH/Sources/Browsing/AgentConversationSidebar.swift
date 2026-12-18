@@ -85,7 +85,8 @@ struct AgentConversationSidebar: View {
     }
 
     /// Rows by the calendar day of their dates, newest first.
-    static func days(of rows: [AgentConversationRow], calendar: Calendar = .current) -> [(date: Date, rows: [AgentConversationRow])] {
+    static func days(of rows: [AgentConversationRow]) -> [(date: Date, rows: [AgentConversationRow])] {
+        let calendar: Calendar = .current
         var days: [(date: Date, rows: [AgentConversationRow])] = []
         for row in rows {
             let day = calendar.startOfDay(for: row.date)

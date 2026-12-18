@@ -56,7 +56,7 @@ public struct HookSpace: Hashable, Sendable {
     }
 }
 
-/// Runs one script for one event. The JavaScript and shell runners conform, and the tests use a fake.
+/// Runs one script for one event. The JavaScript and shell runners conform.
 @MainActor
 public protocol HookScriptRunning: AnyObject {
     /// Runs the invocation's script until it ends, its deadline passes, or `cancel(run:)` stops it.
@@ -272,12 +272,9 @@ public final class HookRegistry: ObservableObject {
     private let store: HookStore
     private let ai: AIService
     private let scheduler: AIHookScheduler
-    /// The latest load of `hooks.json`, which `waitUntilIdle()` waits for.
-    private var loading: Task<Void, Never>?
     private let host: any HookBrowserHost
     private let javaScript: any HookScriptRunning
     private let shell: any HookScriptRunning
-    private let now: () -> Date
     private var knownProviders: [HookKnownProvider] = []
     /// Each provider's destination as last seen, from launch on: one that differs when `ai.json` changes is one the user set up in Arch.
     private var seenProviders: [AIProviderID: String]
@@ -305,21 +302,16 @@ public final class HookRegistry: ObservableObject {
     private var appliedPrograms: Set<AgentClientIdentity.Key>?
 
     /// The app's registry: `hooks.json` and the scripts in `directory`, the session's bus and host, and the shared AI service, whose hook scheduler the AI hook center's hooks run on too.
-    public convenience init(directory: URL, bus: BrowserEventBus, host: any HookBrowserHost, javaScript: any HookScriptRunning, shell: any HookScriptRunning) {
-        self.init(store: HookStore(directory: directory), bus: bus, ai: .shared, host: host, javaScript: javaScript, shell: shell)
-    }
-
-    /// A registry on `ai`'s hook scheduler; tests give their own store, service, and clock.
-    public init(store: HookStore, bus: BrowserEventBus, ai: AIService, host: any HookBrowserHost,
-                javaScript: any HookScriptRunning, shell: any HookScriptRunning, now: @escaping () -> Date = Date.init) {
+    public init(directory: URL, bus: BrowserEventBus, host: any HookBrowserHost, javaScript: any HookScriptRunning, shell: any HookScriptRunning) {
+        let store = HookStore(directory: directory)
+        let ai = AIService.shared
         self.store = store
         self.ai = ai
         scheduler = ai.hooks.scheduler
         self.host = host
         self.javaScript = javaScript
         self.shell = shell
-        self.now = now
-        log = HookRunLog(fileURL: store.directory.appendingPathComponent("hooks-activity.json"), now: now)
+        log = HookRunLog(fileURL: store.directory.appendingPathComponent("hooks-activity.json"))
         seenProviders = Self.destinations(of: ai.settings.providers)
         seenRoutes = ai.settings.routes
         subscription = bus.subscribe(BrowserEventFilter(tabKinds: Set(BrowserTabKind.allCases))) { [weak self] event in self?.handle(event) }
@@ -334,7 +326,7 @@ public final class HookRegistry: ObservableObject {
         scheduler.$pausedOwners
             .sink { [weak self] owners in MainActor.assumeIsolated { self?.schedulerPausesDidChange(owners) } }
             .store(in: &cancellables)
-        loading = Task { await load() }
+        Task { await load() }
     }
 
     // MARK: Loading and saving
@@ -342,13 +334,7 @@ public final class HookRegistry: ObservableObject {
     /// Settings' Try Again after the Keychain did not give the key.
     public func retryLoading() {
         guard !isReady else { return }
-        loading = Task { await load() }
-    }
-
-    /// Waits until the latest load of `hooks.json` has ended and the steps posted so far have run, so that a test waits for the work instead of for a time to pass.
-    func waitUntilIdle() async {
-        await loading?.value
-        await scheduler.waitUntilIdle()
+        Task { await load() }
     }
 
     /// Loads saved hooks and run summaries, registers AI features, and reconciles current settings.
@@ -747,7 +733,7 @@ public final class HookRegistry: ObservableObject {
         if recordProviders(providers), store.hasFile { persist() }
     }
 
-    /// Records each provider whose destination differs from the one last seen: `ai.json` is read only at launch, so such a change is one the user made in Settings ▸ AI ▸ Connections.
+    /// Records each provider whose destination differs from the one last seen: `ai.json` is read only at launch, so such a change is one made through Arch while it runs, by the user in Settings ▸ AI ▸ Connections or by an agent's `save_ai_provider` as the session's mode or the grant's level decided.
     private func recordProviders(_ providers: [AIProviderConfiguration]) -> Bool {
         var changed = false
         for provider in providers.map(HookKnownProvider.init) where seenProviders[provider.id] != provider.destination {
@@ -1125,7 +1111,7 @@ public final class HookRegistry: ObservableObject {
     /// Logs a run's outcome and counts a failure in the hook's row. Failures pause no hook: a run that would reach a provider Arch did not see the user set up fails alone, and the hook's row offers the review.
     private func record(_ outcome: HookRunOutcome, of run: HookRun) {
         guard let hook = hook(withID: run.hookID) else { return }
-        var entry = Self.entry(for: hook, event: run.event, outcome: .completed, date: now(), isTest: run.isTest)
+        var entry = Self.entry(for: hook, event: run.event, outcome: .completed, date: Date(), isTest: run.isTest)
         // The run's ID, which its kept agent runs name, so that the row can offer Show Session on this run.
         entry.id = run.id
         entry.duration = run.startedAt.map { (ContinuousClock.now - $0).hookSeconds }
@@ -1162,7 +1148,7 @@ public final class HookRegistry: ObservableObject {
 
     /// A hook past a limit notes one skip of it a minute, or a day for its runs a day, since a page that reloads itself would otherwise note one at each load. Keep Nothing keeps the skip in memory only, as for a run.
     private func recordSkip(of hook: Hook, event: BrowserEvent, _ reason: HookRunEntry.SkipReason, isPrivate: Bool = false) {
-        let date = now()
+        let date = Date()
         switch reason {
         case .rateLimit, .budget:
             if let last = loggedSkips[hook.id]?[reason], date.timeIntervalSince(last) < 60 { return }
@@ -1213,7 +1199,7 @@ public final class HookRegistry: ObservableObject {
 
     /// Returns only today's run and failure counts for a hook.
     private func dayCount(of id: UUID) -> HookDayCount {
-        let today = Calendar.current.startOfDay(for: now())
+        let today = Calendar.current.startOfDay(for: Date())
         guard let count = dayCounts[id], count.day == today else { return HookDayCount(day: today, runs: 0, failures: 0) }
         return count
     }
@@ -1343,8 +1329,8 @@ extension HookRegistry: AgentHookRegistrar {
         } catch {
             return .refused(error.localizedDescription)
         }
-        guard grant.level != .readOnly else { return .refused("Read Only does not add hooks.") }
-        if grant.level == .askBeforeActing {
+        guard AgentModeVerdict.standard(grant.level) != .refuses else { return .refused("Read Only does not add hooks.") }
+        if AgentModeVerdict.standard(grant.level) == .asks {
             guard let proposalPrompt else { return .refused("Arch cannot show the proposal now.") }
             let allowed = await proposalPrompt.ask(review(of: hook, script: proposal.script, client: client))
             // The program's access may have ended, or the program left, while the sheet showed.

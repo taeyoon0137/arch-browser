@@ -1,11 +1,10 @@
-// Plugin grant checks use an in-memory browser and seal key; no app, window, provider, or Keychain is opened.
+// An agents' service for plugin grant tests that keeps its settings in a temporary folder, with an in-memory browser and seal key; no app, window, provider, or Keychain is opened.
 import AgentControl
 import AI
 import AppKit
 import ARCHEngine
 import CryptoKit
 import Foundation
-import Testing
 @testable import Agent
 
 @MainActor final class PluginGrantHost: AgentBrowserHost {
@@ -13,14 +12,8 @@ import Testing
     var spacesByPersona: [UUID: [AgentSpaceInfo]] = [:]
     var tabs: [AgentTabInfo] = []
     var history: [UUID: [AgentHistoryPage]] = [:]
-    var historySearchPersonas: [UUID] = []
     var pageScriptReplies: [String] = []
-    var navigations: [UUID] = []
-    var closed: [UUID] = []
     var beforeReturningContent: (() -> Void)?
-    var holdsReadableContent = false
-    var pendingReadableContent: [(tabID: UUID, completion: (Result<EngineReadableContent, any Error>) -> Void)] = []
-    var onPageScript: (() -> Void)?
     var personasDidChange: (() -> Void)?
     var userDocumentDidEnd: ((UUID, UUID) -> Void)?
     var userTabAddressDidChange: ((UUID) -> Void)?
@@ -50,26 +43,18 @@ import Testing
         return tab
     }
     func navigate(_ tabID: UUID, _ navigation: AgentNavigation) {
-        navigations.append(tabID)
         if case .load(let url) = navigation, let index = tabs.firstIndex(where: { $0.id == tabID }) {
             tabs[index].url = url
             tabs[index].documentID = UUID()
         }
     }
-    func closeAgentTab(_ tabID: UUID) { closed.append(tabID); tabs.removeAll { $0.id == tabID } }
-    func navigatePluginTab(_ tabID: UUID, _ navigation: AgentNavigation) -> Bool { navigate(tabID, navigation); return true }
-    func closePluginTab(_ tabID: UUID) -> Bool { closeAgentTab(tabID); return true }
+    func closeAgentTab(_ tabID: UUID) { tabs.removeAll { $0.id == tabID } }
     func readableContent(of tabID: UUID, limit: Int, completion: @escaping (Result<EngineReadableContent, any Error>) -> Void) {
         guard let tab = tabs.first(where: { $0.id == tabID }), let url = tab.url else { return completion(.failure(EngineReadableContentError.unreadable)) }
         beforeReturningContent?()
-        if holdsReadableContent {
-            pendingReadableContent.append((tabID, completion))
-            return
-        }
         completion(.success(EngineReadableContent(url: url, title: tab.title, text: "Page text", isTruncated: false)))
     }
     func runPageScript(_ source: String, world: String, in tabID: UUID, completion: @escaping (Result<String?, any Error>) -> Void) {
-        onPageScript?()
         completion(.success(pageScriptReplies.isEmpty ? "{}" : pageScriptReplies.removeFirst()))
     }
     func capture(_ tabID: UUID, fullPage: Bool, completion: @escaping (NSImage?) -> Void) { completion(nil) }
@@ -78,7 +63,6 @@ import Testing
     func appName(forOpening url: URL) -> String? { nil }
     func openExternally(_ url: URL) {}
     func searchHistory(_ query: String, limit: Int, in persona: UUID) async -> [AgentHistoryPage] {
-        historySearchPersonas.append(persona)
         return Array((history[persona] ?? []).prefix(limit))
     }
     func makeAgentsPersona() -> UUID { personas[0].id }
@@ -88,20 +72,10 @@ import Testing
 
 final class PluginGrantAuthenticator: AgentAuthenticating, @unchecked Sendable {
     private let lock = NSLock()
-    private var calls = 0
     private var allowed = true
     private var callback: (@MainActor @Sendable () -> Void)?
-    var answer: Bool {
-        get { lock.withLock { allowed } }
-        set { lock.withLock { allowed = newValue } }
-    }
-    var count: Int { lock.withLock { calls } }
-    var duringAuthentication: (@MainActor @Sendable () -> Void)? {
-        get { lock.withLock { callback } }
-        set { lock.withLock { callback = newValue } }
-    }
     func authenticate(reason: String) async -> Bool {
-        let state = lock.withLock { calls += 1; return (allowed, callback) }
+        let state = lock.withLock { return (allowed, callback) }
         await state.1?()
         return state.0
     }

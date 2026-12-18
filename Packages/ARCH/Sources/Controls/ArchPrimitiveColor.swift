@@ -17,7 +17,6 @@ public enum ArchPrimitiveColor {
     public static let black4 = cool(.black, 0.04)
     public static let black5 = cool(.black, 0.05)
     public static let black8 = cool(.black, 0.08)
-    public static let black12 = cool(.black, 0.12)
     public static let black45 = cool(.black, 0.45)
     public static let black50 = cool(.black, 0.5)
 
@@ -103,7 +102,6 @@ public enum ArchPrimitiveColor {
     public static let nsWindowBackground = ArchCoolGray.color(.windowBackgroundColor)
     /// `quaternarySystemFill` for AppKit views.
     public static let nsQuaternarySystemFill = ArchCoolGray.color(.quaternarySystemFill)
-    public static let nsBlack5 = ArchCoolGray.color(.black, opacity: 0.05)
     public static let nsWhite7 = ArchCoolGray.color(.white, opacity: 0.07)
     public static let nsWhite15 = ArchCoolGray.color(.white, opacity: 0.15)
     public static let nsWhite30 = ArchCoolGray.color(.white, opacity: 0.3)

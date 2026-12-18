@@ -14,7 +14,7 @@ extension BrowserAgentHost: AgentKeychainHost {
     ]
 
     public func keychainItems(inPersonas personaIDs: [UUID]) async -> [AgentKeychainItem] {
-        var items: [AgentKeychainItem] = AIService.shared.settings.providers.compactMap { provider in
+        var items: [AgentKeychainItem] = session.ai.settings.providers.compactMap { provider in
             guard case .http(let http) = provider.kind else { return nil }
             return AgentKeychainItem(id: "ai/\(provider.id.rawValue)", kind: "aiProviderKey", name: provider.name,
                                      detail: "The API key of the AI provider \(provider.name).", isSet: http.hasKey, isWritable: true)
@@ -50,7 +50,7 @@ extension BrowserAgentHost: AgentKeychainHost {
         do {
             switch try item(id) {
             case .provider(let provider):
-                return .success(try await AIService.shared.settings.key(for: provider))
+                return .success(try await session.ai.settings.key(for: provider))
             case .pluginSecret(let plugins, let plugin, let key):
                 return .success(try await plugins.secret(forKey: key, for: plugin))
             case .unloadedPluginSecret(let personaID, let pluginID, let key):
@@ -83,7 +83,7 @@ extension BrowserAgentHost: AgentKeychainHost {
         do {
             switch try item(id) {
             case .provider(let provider):
-                if let value { try await AIService.shared.settings.setKey(value, for: provider) } else { try await AIService.shared.settings.removeKey(for: provider) }
+                if let value { try await session.ai.settings.setKey(value, for: provider) } else { try await session.ai.settings.removeKey(for: provider) }
             case .pluginSecret(let plugins, let plugin, let key):
                 try await plugins.setSecret(value, forKey: key, for: plugin)
             case .unloadedPluginSecret(let personaID, let pluginID, let key):
@@ -160,7 +160,7 @@ extension BrowserAgentHost: AgentKeychainHost {
     private func item(_ id: String) throws -> KeychainItemRef {
         if id.hasPrefix("ai/") {
             let raw = String(id.dropFirst("ai/".count))
-            guard let provider = AIService.shared.settings.providers.first(where: { $0.id.rawValue == raw }), case .http = provider.kind else {
+            guard let provider = session.ai.settings.providers.first(where: { $0.id.rawValue == raw }), case .http = provider.kind else {
                 throw AgentSettingRefusal("No AI provider \(raw) keeps a key.")
             }
             return .provider(provider.id)

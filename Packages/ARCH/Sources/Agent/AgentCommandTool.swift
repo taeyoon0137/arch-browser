@@ -23,10 +23,10 @@ extension AgentToolHost {
         guard seconds > 0 else { return Self.error("invalidArguments", "timeout_seconds must be a positive whole number.") }
         let sentence = "Run a command in \(folder.path)"
         var decision: AgentActivityEntry.Decision?
-        switch client.level {
-        case .readOnly:
-            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not run commands."))
-        case .askBeforeActing:
+        switch AgentModeVerdict.standard(client.level) {
+        case .refuses:
+            return Outcome(result: AgentPolicy.readOnlyRefusal)
+        case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, exactText: String(command.prefix(4_000)),
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
@@ -37,7 +37,7 @@ extension AgentToolHost {
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
             decision = approvalDecision(card)
-        case .actInAgentTabs, .alwaysAllow:
+        case .runs, .skips:
             break
         }
         let run = await AgentCommandRun.run(command, in: folder, seconds: seconds)
@@ -74,11 +74,11 @@ enum AgentCommandRun {
     static let stopGrace: TimeInterval = 2
 
     /// Runs the command in a process group of its own. Its timeout or the task's cancellation ends the group, so every process the command started ends too: SIGTERM, then SIGKILL `stopGrace` later.
-    static func run(_ command: String, in folder: URL, seconds: Int, environment: [String: String] = ProcessInfo.processInfo.environment) async -> Result {
+    static func run(_ command: String, in folder: URL, seconds: Int) async -> Result {
         let group = Group()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                group.start(["/bin/zsh", "-lc", command], in: folder, environment: environment, seconds: seconds) {
+                group.start(["/bin/zsh", "-lc", command], in: folder, seconds: seconds) {
                     continuation.resume(returning: $0)
                 }
             }
@@ -100,7 +100,8 @@ enum AgentCommandRun {
         private var cancelledBeforeStart = false
         private var data = Data()
 
-        func start(_ arguments: [String], in folder: URL, environment: [String: String], seconds: Int, finished: @escaping (Result) -> Void) {
+        func start(_ arguments: [String], in folder: URL, seconds: Int, finished: @escaping (Result) -> Void) {
+            let environment = ProcessInfo.processInfo.environment
             var descriptors: [Int32] = [0, 0]
             guard pipe(&descriptors) == 0 else {
                 return finished(Result(exitStatus: nil, output: String(cString: strerror(errno)), timedOut: false))

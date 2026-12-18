@@ -37,6 +37,8 @@ public final class PageAssistant: ObservableObject {
     public var showAISettings: (() -> Void)?
 
     private weak var session: BrowserSession?
+    /// The session's AI service, which the conversations send through, or the shared service once the session is gone.
+    private var ai: AIService { session?.ai ?? .shared }
     private let pages = TabPageSource(allowsPrivateTabs: true)
     /// Each tab's reader conversation, made when the reader first shows the tab. Views make them while they draw, so only dropping one publishes a change.
     private var readerConversations: [UUID: PageConversation] = [:]
@@ -52,8 +54,8 @@ public final class PageAssistant: ObservableObject {
     func attach(to session: BrowserSession) {
         self.session = session
         pages.session = session
-        AIService.shared.register(.pageReader)
-        AIService.shared.register(.pageQuestion)
+        session.ai.register(.pageReader)
+        session.ai.register(.pageQuestion)
         // A favorite's tab is read and asked about like a space's tab.
         session.$tabs.combineLatest(session.$favoriteTabs) { tabs, favoriteTabs in tabs + favoriteTabs.values }
             .sink { [weak self] tabs in self?.follow(tabs) }
@@ -62,10 +64,8 @@ public final class PageAssistant: ObservableObject {
 
     // MARK: Availability
 
-    /// Whether a provider can serve the page reader. Without one, no menu item or panel shows.
+    /// Whether a provider of the shared service can serve the page reader, for the app's menu item, which belongs to no session. Without one, the item hides; the panel asks its session's service.
     public static var isReaderAvailable: Bool { AIService.shared.isAvailable(.pageReader) }
-    /// Whether a provider can answer questions about pages. Without one, neither the palette nor the context menu offers them.
-    static var isQuestionAvailable: Bool { AIService.shared.isAvailable(.pageQuestion) }
 
     /// Whether the features read `url`: web pages and local files, never internal pages or other schemes.
     static func canRead(_ url: URL) -> Bool {
@@ -82,7 +82,7 @@ public final class PageAssistant: ObservableObject {
 
     /// Summarizes the tab's page as a window's reader opens beside it, unless its conversation has begun or AI is off for its site.
     func readerDidShow(_ tab: Tab) {
-        guard let url = tab.url, AIService.shared.settings.allowsAI(on: url), readerConversation(for: tab).exchanges.isEmpty else { return }
+        guard let url = tab.url, ai.settings.allowsAI(on: url), readerConversation(for: tab).exchanges.isEmpty else { return }
         summarize(tab)
     }
 
@@ -99,7 +99,7 @@ public final class PageAssistant: ObservableObject {
     /// Returns the tab's existing reader conversation or creates one for that tab.
     func readerConversation(for tab: Tab) -> PageConversation {
         if let conversation = readerConversations[tab.id] { return conversation }
-        let conversation = PageConversation(feature: .pageReader, tabID: tab.id, instructions: Self.readerInstructions, pages: pages, client: AIService.shared, documentID: { [weak tab] in tab?.documentID }, isPrivate: tab.isPrivate)
+        let conversation = PageConversation(feature: .pageReader, tabID: tab.id, instructions: Self.readerInstructions, pages: pages, client: ai, documentID: { [weak tab] in tab?.documentID }, isPrivate: tab.isPrivate)
         readerConversations[tab.id] = conversation
         return conversation
     }
@@ -118,7 +118,7 @@ public final class PageAssistant: ObservableObject {
 
     /// The conversation of one question about the tab's page, for a window's popover.
     func makeQuestionConversation(for tab: Tab) -> PageConversation {
-        PageConversation(feature: .pageQuestion, tabID: tab.id, instructions: Self.questionInstructions, pages: pages, client: AIService.shared, documentID: { [weak tab] in tab?.documentID }, isPrivate: tab.isPrivate)
+        PageConversation(feature: .pageQuestion, tabID: tab.id, instructions: Self.questionInstructions, pages: pages, client: ai, documentID: { [weak tab] in tab?.documentID }, isPrivate: tab.isPrivate)
     }
 
     // MARK: Links in replies
@@ -147,6 +147,7 @@ public final class PageAssistant: ObservableObject {
             forgetConversations(ofTab: id)
         }
         for tab in tabs where tabObservers[tab.id] == nil {
+            tab.canAskAboutSelection = { [weak self] in self?.ai.isAvailable(.pageQuestion) ?? false }
             // The page's context menu opens in the window that shows the tab, which need not be the active one.
             tab.askAboutSelection = { [weak self, weak tab] text, sourceURL in
                 let sourceDocument = tab?.documentID

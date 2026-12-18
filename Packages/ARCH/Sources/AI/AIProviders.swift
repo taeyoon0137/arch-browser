@@ -160,11 +160,11 @@ public struct AIModelConfiguration: Codable, Sendable, Equatable {
     /// nil uses the capabilities of the provider's format.
     public var capabilities: Set<AIModelCapability>?
 
-    public init(name: String, inputCharacterLimit: Int = AIModelConfiguration.defaultInputCharacterLimit, price: AIPrice? = nil, capabilities: Set<AIModelCapability>? = nil) {
+    public init(name: String) {
         self.name = name
-        self.inputCharacterLimit = inputCharacterLimit
-        self.price = price
-        self.capabilities = capabilities
+        self.inputCharacterLimit = AIModelConfiguration.defaultInputCharacterLimit
+        self.price = nil
+        self.capabilities = nil
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -188,9 +188,9 @@ public struct AIProviderLimits: Codable, Sendable, Equatable {
     /// nil means no limit.
     public var requestsPerMinute: Int?
 
-    public init(concurrentRequests: Int, requestsPerMinute: Int? = nil) {
+    public init(concurrentRequests: Int) {
         self.concurrentRequests = concurrentRequests
-        self.requestsPerMinute = requestsPerMinute
+        self.requestsPerMinute = nil
     }
 
     public static let http = AIProviderLimits(concurrentRequests: 4)
@@ -374,12 +374,12 @@ public struct AIJSONLinePaths: Codable, Sendable, Equatable {
     /// A field that, when present, says the request failed; its text becomes the error's detail.
     public var error: String?
 
-    public init(textDelta: String? = nil, finalText: String? = nil, inputTokens: String? = nil, outputTokens: String? = nil, error: String? = nil) {
-        self.textDelta = textDelta
-        self.finalText = finalText
-        self.inputTokens = inputTokens
-        self.outputTokens = outputTokens
-        self.error = error
+    public init() {
+        self.textDelta = nil
+        self.finalText = nil
+        self.inputTokens = nil
+        self.outputTokens = nil
+        self.error = nil
     }
 }
 

@@ -194,12 +194,12 @@ public final class AIAgentSession {
     private var skillSources: (plugins: [String: URL], tool: AICommandLineConfiguration)?
 
     /// How long the turn waits for output to start, and then to continue, before it checks its process; the latter pauses while a host tool call runs. A turn whose process is still alive keeps waiting (`idleTimedOut`).
-    var firstOutputTimeout: Duration = .seconds(120)
-    var outputTimeout: Duration = .seconds(180)
+    let firstOutputTimeout: Duration = .seconds(120)
+    let outputTimeout: Duration = .seconds(180)
     /// How long Stop waits for Claude Code to end the turn after the interrupt before it ends the process group.
-    var stopGrace: Duration = .seconds(3)
+    let stopGrace: Duration = .seconds(3)
     /// How long a Codex process may take to exit after `turn.completed`.
-    var exitGrace: Duration = .seconds(5)
+    let exitGrace: Duration = .seconds(5)
 
     private let continuation: AsyncThrowingStream<AIAgentEvent, any Error>.Continuation
     private let request: AIAgentSessionRequest
@@ -272,7 +272,9 @@ public final class AIAgentSession {
     nonisolated static let folderPrefix = "Arch-Agent-"
 
     /// Removes the session folders an earlier run left, as after a crash. The app calls it at launch, before any session starts. A folder whose lock a live session holds, as another Arch's, stays, and so does a folder without a lock made in the last minute, which a session may be starting in.
-    public nonisolated static func removeLeftoverFolders(in directory: URL = FileManager.default.temporaryDirectory, now: Date = Date()) {
+    public nonisolated static func removeLeftoverFolders() {
+        let directory: URL = FileManager.default.temporaryDirectory
+        let now: Date = Date()
         let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
         for name in names where name.hasPrefix(folderPrefix) {
             let folder = directory.appendingPathComponent(name, isDirectory: true)

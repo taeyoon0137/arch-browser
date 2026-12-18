@@ -163,12 +163,11 @@ extension HookRegistry: AgentHookManaging {
         return .success(())
     }
 
-    /// Resume; a hook waiting for provider destinations gets them allowed first, as Review ▸ Allow does.
+    /// Resume, as the row's switch or Resume does. It never allows provider destinations: only the user does, with Review ▸ Allow in Settings ▸ Automation. A hook paused for them stays paused until then, and a resumed hook's runs keep waiting for them.
     public func resumeUserHook(_ id: UUID) -> Result<Void, AgentHookRefusal> {
         guard isReady, let hook = hooks.first(where: { $0.id == id }) else { return .failure(AgentHookRefusal(HookRegistryError.unknownHook.localizedDescription)) }
         guard hook.state != .active else { return .failure(AgentHookRefusal("The hook is already on.")) }
-        let providers = providersForReview(of: id)
-        if providers.isEmpty { resume(id) } else { approveProviders(providers, for: id) }
+        resume(id)
         return .success(())
     }
 
@@ -393,7 +392,7 @@ extension HookRegistry: AgentHookManaging {
         case .shellScriptsOff: return "Shell scripts are off."
         case .needsNewerArch: return "This hook needs a newer version of Arch."
         case .grantEnded: return "The program's access ended."
-        case .unknownProvider: return "Its run would reach a provider that was not set up in Arch; resume_hook allows its destinations."
+        case .unknownProvider: return "Its run would reach a provider that was not set up in Arch; only the user can allow its destinations, with Review ▸ Allow in Settings ▸ Automation."
         }
     }
 }

@@ -73,8 +73,9 @@ enum ChromiumCookies {
         return output.prefix(length)
     }
 
-    /// Returns the cookies of the `Cookies` database at `databaseURL` that have not expired by `now`, with values decrypted with the key from `password`. A cookie whose value has another prefix or does not decrypt to text is left out. Throws `unreadableFile` when the copy cannot be read or lacks the `cookies` or `meta` table.
-    static func cookies(at databaseURL: URL, password: Data, now: Date = Date()) throws -> [EngineCookie] {
+    /// Returns the cookies of the `Cookies` database at `databaseURL` that have not expired by now, with values decrypted with the key from `password`. A cookie whose value has another prefix or does not decrypt to text is left out. Throws `unreadableFile` when the copy cannot be read or lacks the `cookies` or `meta` table.
+    static func cookies(at databaseURL: URL, password: Data) throws -> [EngineCookie] {
+        let now: Date = Date()
         let unreadable = ImportError.unreadableFile(databaseURL)
         let key = key(password: password)
         return try DatabaseCopy.read(databaseURL, unreadable: unreadable) { database in

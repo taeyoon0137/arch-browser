@@ -32,7 +32,7 @@ final class WebKitInput: EngineInput {
         events.forEach { Self.deliver($0, to: webView) }
     }
 
-    // No drag goes: WebKit reads the buttons a move holds from the hardware's state (`NSEvent.pressedMouseButtons`), not from the event, so a move it delivers holds none, and outside the key window it delivers almost none (`WebKitInputTests`). `pressButton`, `dragPointer`, and `releaseButton` keep `EngineInput`'s refusal.
+    // No drag goes: WebKit reads the buttons a move holds from the hardware's state (`NSEvent.pressedMouseButtons`), not from the event, so a move it delivers holds none, and outside the key window it delivers almost none. `pressButton`, `dragPointer`, and `releaseButton` keep `EngineInput`'s refusal.
 
     private static func downType(_ button: EngineMouseButton) -> NSEvent.EventType {
         switch button {
@@ -160,7 +160,7 @@ final class WebKitInput: EngineInput {
     }
 }
 
-/// The key downs that `WebKitInput` sent (`WebKitEngine.isTrustedInputKey(_:)`), each with the web view it went to. The table holds each key weakly, so it leaves once WebKit lets it go, after its hand back or once the page handled it, however many keys went since, and no other event at its address is taken for it.
+/// The key downs that `WebKitInput` sent (`WebKitEngine.endTrustedInputKey(_:)`), each with the web view it went to. The table holds each key weakly, so it leaves once WebKit lets it go, after its hand back or once the page handled it, however many keys went since, and no other event at its address is taken for it.
 @MainActor enum WebKitSentKeys {
     private static let keyDowns = NSMapTable<NSEvent, WKWebView>(keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: [.weakMemory])
     /// The key downs whose hand back has run its editing command, which runs once however often the key comes back.
@@ -168,10 +168,6 @@ final class WebKitInput: EngineInput {
 
     static func add(_ event: NSEvent, to webView: WKWebView) {
         keyDowns.setObject(webView, forKey: event)
-    }
-
-    static func contains(_ event: NSEvent) -> Bool {
-        keyDowns.object(forKey: event) != nil
     }
 
     /// The sent key downs that WebKit or a caller still holds.

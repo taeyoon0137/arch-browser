@@ -138,9 +138,9 @@ The folder keeps its last items through every failure. Its row shows a warning s
 
 ## Build order after approval
 
-1. Scheduled trigger, with `HooksTests` for intervals, launch catch-up, sleep, and offline.
+1. Scheduled trigger.
 2. Hook network: `PluginNetworkFetch` made public, the permission, and its refusal for outside programs and shell hooks.
-3. Folder items and the source folder: `session.json` version 17, `source-items.json`, the rows, menus, and read state, with `BrowsingTests` and `HooksTests`.
+3. Folder items and the source folder: `session.json` version 17, `source-items.json`, the rows, menus, and read state.
 4. The New Source sheet and the Feed template.
 5. GitHub search.
 6. Agent pick, after the user confirms open decision 6.

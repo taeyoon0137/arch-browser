@@ -123,7 +123,6 @@ struct AgentGrantSheetView: View {
         .padding(24)
         .frame(width: 560)
         .onChange(of: choice.persona) {
-            choice.spaceID = nil
             if case .selected(let ids) = choice.spaces { choice.spaces = .selected(ids.intersection(spaces.map(\.id))) }
         }
     }
@@ -356,11 +355,6 @@ struct AgentGrantSheetView: View {
 
     /// Allow asks for Touch ID only when the user turned that on in Settings and the choice needs it.
     private var asksForTouchID: Bool { request.asksForTouchID && choice.needsAuthentication }
-
-    /// Kept for callers that describe the existing events scope.
-    static func watchSentence(persona: String) -> String {
-        localized("See when tabs open, load, change, and close in \(persona), with their sites. Never their titles or pages.")
-    }
 }
 
 private struct AgentGrantContentHeightKey: PreferenceKey {

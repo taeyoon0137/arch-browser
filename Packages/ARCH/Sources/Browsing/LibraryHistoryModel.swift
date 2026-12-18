@@ -17,7 +17,8 @@ struct LibraryHistoryDay: Identifiable {
     let date: Date
     var entries: [HistoryEntry]
 
-    static func group(_ entries: [HistoryEntry], calendar: Calendar = .current) -> [Self] {
+    static func group(_ entries: [HistoryEntry]) -> [Self] {
+        let calendar: Calendar = .current
         var days: [Self] = []
         for entry in entries {
             let date = calendar.startOfDay(for: entry.lastVisit)
@@ -30,12 +31,14 @@ struct LibraryHistoryDay: Identifiable {
         return days
     }
 
-    func title(relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
-        Self.title(of: date, relativeTo: now, calendar: calendar)
+    func title() -> String {
+        Self.title(of: date)
     }
 
     /// A day's heading, as the history list and the agent panel's list of conversations show it.
-    static func title(of date: Date, relativeTo now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func title(of date: Date) -> String {
+        let now: Date = Date()
+        let calendar: Calendar = .current
         if calendar.isDate(date, inSameDayAs: now) { return localized("Today") }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return localized("Yesterday")
@@ -88,10 +91,10 @@ enum LibraryHistoryClearRange: CaseIterable {
     private var changes: AnyCancellable?
     private var reloadTask: Task<Void, Never>?
 
-    init(store: HistoryStore, persona: UUID, pageSize: Int = 50) {
+    init(store: HistoryStore, persona: UUID) {
         self.store = store
         self.persona = persona
-        self.pageSize = max(1, pageSize)
+        self.pageSize = 50
         changes = NotificationCenter.default.publisher(for: HistoryStore.didChange)
             .sink { [weak self, weak store] notification in
                 guard let self, let store, notification.object as? HistoryStore === store,
@@ -129,8 +132,9 @@ enum LibraryHistoryClearRange: CaseIterable {
         reload()
     }
 
-    func clear(_ range: LibraryHistoryClearRange, now: Date = Date(), calendar: Calendar = .current) {
-        if let start = range.start(now: now, calendar: calendar) {
+    func clear(_ range: LibraryHistoryClearRange) {
+        let now = Date()
+        if let start = range.start(now: now, calendar: Calendar.current) {
             store.removeEntries(since: start, in: persona)
         } else {
             store.clear(persona: persona)

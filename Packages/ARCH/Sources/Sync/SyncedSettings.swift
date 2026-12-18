@@ -1,4 +1,4 @@
-// The settings that sync copies between Macs (`docs/sync.md`, Settings list; sync decision 12): the listed `UserDefaults` keys, the values each allows, and their text as a `Setting` record's `value`. Every other key stays on each Mac. The keys and values are written out here in one list, and `SyncTests` compare each with its module's constant.
+// The settings that sync copies between Macs (`docs/sync.md`, Settings list; sync decision 12): the listed `UserDefaults` keys, the values each allows, and their text as a `Setting` record's `value`. Every other key stays on each Mac. The keys and values are written out here in one list, so a key or a value renamed in its module must be renamed here too.
 import Foundation
 
 /// One key of the Settings list and the values it allows.

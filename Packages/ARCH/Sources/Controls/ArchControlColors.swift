@@ -11,19 +11,14 @@ public struct ArchControlColors: Equatable {
     public var rowHover: Color?
     public var rowSelected: Color?
     public var box: Color?
-    public var bubble: Color?
-    public var quote: Color?
 
-    public init(field: Color? = nil, hover: Color? = nil, on: Color? = nil, rowHover: Color? = nil, rowSelected: Color? = nil, box: Color? = nil,
-                bubble: Color? = nil, quote: Color? = nil) {
+    public init(field: Color? = nil, hover: Color? = nil, on: Color? = nil, rowHover: Color? = nil, rowSelected: Color? = nil, box: Color? = nil) {
         self.field = field
         self.hover = hover
         self.on = on
         self.rowHover = rowHover
         self.rowSelected = rowSelected
         self.box = box
-        self.bubble = bubble
-        self.quote = quote
     }
 
     /// The fill of a text field and of a chip or small badge at rest, such as a tab's shortcut number or a Persona's name in a prompt: black at 5% in the light appearance and white at 7% in the dark one.
@@ -66,12 +61,12 @@ public struct ArchControlColors: Equatable {
 
     /// The user's own messages in the agent panel: the primary color at 7%.
     public func bubbleFill(in scheme: ColorScheme) -> Color {
-        bubble ?? ArchPrimitiveColor.primary7
+        ArchPrimitiveColor.primary7
     }
 
     /// Exact text the user reviews before a decision: the primary color at 6%.
     public func quoteFill(in scheme: ColorScheme) -> Color {
-        quote ?? ArchPrimitiveColor.primary6
+        ArchPrimitiveColor.primary6
     }
 
     /// The edge of a field or box with Increase Contrast, or nil without it.
@@ -79,17 +74,10 @@ public struct ArchControlColors: Equatable {
         contrast == .increased ? ArchPrimitiveColor.primary50 : nil
     }
 
-    /// The ring around a focused or invalid control.
-    public static func ring(isInvalid: Bool) -> Color {
-        isInvalid ? ArchColor.error : ArchPrimitiveColor.keyboardFocusIndicator
-    }
+    /// The ring around a focused control.
+    public static let ring = ArchPrimitiveColor.keyboardFocusIndicator
 
-    /// The same roles for AppKit views that draw a control themselves, such as a text view or a button: the field fill for `appearance`.
-    public static func nsFieldFill(for appearance: NSAppearance) -> NSColor {
-        isDark(appearance) ? ArchPrimitiveColor.nsWhite7 : ArchPrimitiveColor.nsBlack5
-    }
-
-    /// A button's or choice row's fill under the pointer for AppKit views: the primary color at 8%, as `hoverFill(in:)`.
+    /// The same roles for AppKit views that draw a control themselves, such as a button. A button's or choice row's fill under the pointer: the primary color at 8%, as `hoverFill(in:)`.
     public static func nsHoverFill(for appearance: NSAppearance) -> NSColor {
         ArchPrimitiveColor.nsPrimary(0.08, for: appearance)
     }
@@ -109,20 +97,12 @@ public struct ArchControlColors: Equatable {
         ArchPrimitiveColor.nsPrimary(0.5, for: appearance)
     }
 
-    /// The focus ring color for AppKit views.
+    /// The focus ring color for AppKit views, which the internal pages' script passes to `flags://` and `whats-new://`.
     public static var nsFocusRing: NSColor { ArchPrimitiveColor.nsKeyboardFocusIndicator }
-
-    private static func isDark(_ appearance: NSAppearance) -> Bool {
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-    }
 }
 
 private struct ArchControlColorsKey: EnvironmentKey {
     static let defaultValue = ArchControlColors()
-}
-
-private struct ArchFieldIsInvalidKey: EnvironmentKey {
-    static let defaultValue = false
 }
 
 public extension EnvironmentValues {
@@ -130,18 +110,5 @@ public extension EnvironmentValues {
     var archControlColors: ArchControlColors {
         get { self[ArchControlColorsKey.self] }
         set { self[ArchControlColorsKey.self] = newValue }
-    }
-
-    /// Whether the fields here hold text that cannot be used, which draws their ring red.
-    var archFieldIsInvalid: Bool {
-        get { self[ArchFieldIsInvalidKey.self] }
-        set { self[ArchFieldIsInvalidKey.self] = newValue }
-    }
-}
-
-public extension View {
-    /// Marks the fields inside as holding text that cannot be used.
-    func archFieldInvalid(_ isInvalid: Bool) -> some View {
-        environment(\.archFieldIsInvalid, isInvalid)
     }
 }

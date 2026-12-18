@@ -55,10 +55,10 @@ struct LicenseNotice: Decodable, Identifiable, Hashable {
         let entries: [LicenseNotice]
     }
 
-    func load(from bundle: Bundle = .main) {
+    func load() {
         guard !started else { return }
         started = true
-        let url = bundle.url(forResource: "Licenses", withExtension: "json")
+        let url = Bundle.main.url(forResource: "Licenses", withExtension: "json")
         Task.detached(priority: .userInitiated) {
             let entries = url.flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(File.self, from: $0).entries }
             await MainActor.run { self.state = entries.map(State.loaded) ?? .missing }

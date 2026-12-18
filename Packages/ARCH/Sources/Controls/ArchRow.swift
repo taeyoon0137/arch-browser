@@ -147,7 +147,7 @@ private struct ArchRowBody<Label: View>: View {
                 // Without full keyboard access a row takes no focus, and `isFocused` then reports a focused container, so every row in it would ring. The ring lies inside the row's edge, since rows stand 2 points apart in lists that clip at their edges: one drawn outside would be cut off at the list's edges and cross the next row.
                 if (focus ?? isFocused) && NSApp.isFullKeyboardAccessEnabled {
                     RoundedRectangle(cornerRadius: ArchRowSize.cornerRadius, style: .continuous)
-                        .strokeBorder(ArchControlColors.ring(isInvalid: false).opacity(0.75), lineWidth: 2.5).allowsHitTesting(false)
+                        .strokeBorder(ArchControlColors.ring.opacity(0.75), lineWidth: 2.5).allowsHitTesting(false)
                 }
             }
             .onHover { isHovering = $0 }

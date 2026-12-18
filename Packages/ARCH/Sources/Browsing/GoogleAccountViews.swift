@@ -46,12 +46,11 @@ struct GoogleAccountTabLayer: View {
     /// The bar's height and corners: a page bar's (`PageBar`).
     static let tabHeight = PageBar.height
     static let barRadius = PageBar.cornerRadius
-    /// How far the resting handle peeks below the page frame's top edge, and its width and corners.
+    /// How far the resting handle peeks below the page frame's top edge, and its width.
     static let handleHeight: CGFloat = 5
     /// How far the handle and the bar sit below the page frame's top edge, inside the page.
     static let handleInset = PageBar.topInset
     static let handleWidth: CGFloat = 36
-    static let handleRadius: CGFloat = 4
     /// The widest the tab and the list get.
     static let maximumTabWidth: CGFloat = 320
     static let listWidth: CGFloat = 280

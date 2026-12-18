@@ -42,7 +42,7 @@ public struct AgentRPCError: Error, Equatable, Sendable {
     public static let invalidParamsCode = -32602
     public static let internalErrorCode = -32603
 
-    public static func parseError(_ message: String = "The message is not valid JSON.") -> AgentRPCError { AgentRPCError(code: parseErrorCode, message: message) }
+    public static func parseError() -> AgentRPCError { AgentRPCError(code: parseErrorCode, message: "The message is not valid JSON.") }
     public static func invalidRequest(_ message: String) -> AgentRPCError { AgentRPCError(code: invalidRequestCode, message: message) }
     public static func methodNotFound(_ method: String) -> AgentRPCError { AgentRPCError(code: methodNotFoundCode, message: "Method not found: \(method)") }
     public static func invalidParams(_ message: String) -> AgentRPCError { AgentRPCError(code: invalidParamsCode, message: message) }

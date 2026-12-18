@@ -15,7 +15,7 @@ public final class HookScriptRunner: HookScriptRunning {
     public static let instancesPerHook = 2
 
     public typealias AgentCall = @MainActor (AgentRunRequest, HookInvocation) async -> AgentRunResult
-    private let runAgent: AgentCall?
+    private let runAgent: AgentCall
     private let host: any PluginBrowserHost
     private let idleLimit: TimeInterval
     /// The kept instances of each hook in each Persona.
@@ -25,11 +25,11 @@ public final class HookScriptRunner: HookScriptRunning {
     /// The digests of scripts that passed the check, which a script's next runs need not parse again.
     private var parsedDigests: Set<String> = []
 
-    /// `host` reaches the tabs. Tests give a shorter `idleLimit`.
-    public init(host: any PluginBrowserHost, idleLimit: TimeInterval = 30, runAgent: AgentCall? = nil) {
+    /// `host` reaches the tabs.
+    public init(host: any PluginBrowserHost, runAgent: @escaping AgentCall) {
         self.runAgent = runAgent
         self.host = host
-        self.idleLimit = idleLimit
+        self.idleLimit = 30
     }
 
     /// Why the runner would not run `script`, as a sentence, or nil when it would: a classic script of UTF-8 text of any size that parses, which JavaScriptCore checks without running any of it. The editor checks a script with it when the user saves one.
@@ -191,9 +191,6 @@ public final class HookScriptRunner: HookScriptRunning {
         instances[instance.key]?.removeAll { $0 === instance }
         if instances[instance.key]?.isEmpty == true { instances[instance.key] = nil }
     }
-
-    /// The instances kept for each hook, for the tests.
-    var keptInstanceCount: Int { instances.values.reduce(0) { $0 + $1.count } }
 
     /// One instance of a hook's script in one Persona.
     @MainActor

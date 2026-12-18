@@ -50,7 +50,7 @@ extension AgentService {
         let now = dependencies.now()
         let plan: AgentPingPlan
         do {
-            plan = try AgentPingPlan.parse(arguments, now: now, calendar: pingCalendar)
+            plan = try AgentPingPlan.parse(arguments, now: now)
         } catch {
             return AgentToolHost.error("invalidArguments", (error as? AgentPingPlan.Problem)?.message ?? "\(error)")
         }
@@ -61,20 +61,20 @@ extension AgentService {
         ping.isKept = session.origin == .app && !session.isPrivate
         pings.append(ping)
         pingsDidChange()
-        let sentence = plan.schedule.sentence(calendar: pingCalendar)
-        var text = "Scheduled ping \(ping.handle), \(sentence), first at \(AgentPingSchedule.agentDate(plan.firstRun, calendar: pingCalendar))."
+        let sentence = plan.schedule.sentence()
+        var text = "Scheduled ping \(ping.handle), \(sentence), first at \(AgentPingSchedule.agentDate(plan.firstRun))."
         text += " When it is due, Arch starts a turn in this session with your message, and reopens the conversation first when it is not open. A run missed while Arch was not running or the Mac slept runs once at the next chance."
         if !ping.isKept { text += " This session is not kept after it ends, so its pings end with it." }
         text += " End it with cancel_ping."
-        return AgentToolHost.Outcome(result: AgentToolResult(status: .ok, text: text, structured: ping.row(calendar: pingCalendar)),
-                                     step: "Schedule ping \(ping.handle)", shownStep: localized("Schedule a ping: \(plan.schedule.userSentence(calendar: pingCalendar))"))
+        return AgentToolHost.Outcome(result: AgentToolResult(status: .ok, text: text, structured: ping.row()),
+                                     step: "Schedule ping \(ping.handle)", shownStep: localized("Schedule a ping: \(plan.schedule.userSentence())"))
     }
 
     /// list_pings: the session's pings, soonest first.
     func listPings(of session: AgentSession) -> AgentToolResult {
         let mine = pings.filter { $0.sessionID == session.id }
-        let text = mine.isEmpty ? "This session has no scheduled pings." : mine.map { $0.line(calendar: pingCalendar) }.joined(separator: "\n")
-        return AgentToolResult(status: .ok, text: text, structured: ["pings": .array(mine.map { $0.row(calendar: pingCalendar) })])
+        let text = mine.isEmpty ? "This session has no scheduled pings." : mine.map { $0.line() }.joined(separator: "\n")
+        return AgentToolResult(status: .ok, text: text, structured: ["pings": .array(mine.map { $0.row() })])
     }
 
     /// cancel_ping: deletes one of the session's pings.
@@ -86,7 +86,7 @@ extension AgentService {
         pings.removeAll { $0.id == ping.id }
         pingsDidChange()
         return AgentToolHost.Outcome(result: AgentToolResult(status: .ok, text: "Cancelled the scheduled ping \(handle).", structured: ["ping": .string(handle)]),
-                                     step: "Cancel ping \(handle)", shownStep: localized("Cancel the ping: \(ping.schedule.userSentence(calendar: pingCalendar))"))
+                                     step: "Cancel ping \(handle)", shownStep: localized("Cancel the ping: \(ping.schedule.userSentence())"))
     }
 
     // MARK: The user's list
@@ -97,7 +97,7 @@ extension AgentService {
         return pings.filter { $0.personaID == personaID }
             .sorted { ($0.isPaused ? 1 : 0, $0.nextRun) < ($1.isPaused ? 1 : 0, $1.nextRun) }
             .map { ping in
-                AgentPingRow(id: ping.id, message: ping.message, schedule: ping.schedule.userSentence(calendar: pingCalendar), nextRun: ping.nextRun, sessionID: ping.sessionID,
+                AgentPingRow(id: ping.id, message: ping.message, schedule: ping.schedule.userSentence(), nextRun: ping.nextRun, sessionID: ping.sessionID,
                              sessionTitle: sessionTitle(of: ping.sessionID), isPaused: ping.isPaused, isWaiting: !ping.isPaused && ping.nextRun <= now)
             }
     }
@@ -131,7 +131,7 @@ extension AgentService {
         pings[index].isPaused = paused
         let now = dependencies.now()
         if !paused, pings[index].schedule.repeats, pings[index].nextRun <= now {
-            guard let next = pings[index].schedule.nextRun(after: now, calendar: pingCalendar), pings[index].until.map({ next <= $0 }) ?? true else {
+            guard let next = pings[index].schedule.nextRun(after: now), pings[index].until.map({ next <= $0 }) ?? true else {
                 pings.remove(at: index)
                 return pingsDidChange()
             }
@@ -144,7 +144,7 @@ extension AgentService {
     @discardableResult public func editPing(_ id: UUID, _ draft: AgentPingDraft) -> Bool {
         guard let index = pings.firstIndex(where: { $0.id == id }) else { return false }
         let now = dependencies.now()
-        var schedule = draft.schedule(now: now, calendar: pingCalendar)
+        var schedule = draft.schedule(now: now)
         let old = pings[index]
         // An unchanged interval keeps the time it counts from.
         if case .interval(let every, let unit, _) = schedule, case .interval(every, unit, let from) = old.schedule { schedule = .interval(every: every, unit: unit, from: from) }
@@ -158,7 +158,7 @@ extension AgentService {
         }
         let until = schedule.repeats ? old.until : nil
         let count = schedule.repeats ? old.remainingRuns : nil
-        guard let plan = try? AgentPingPlan.check(message: draft.message, schedule: schedule, until: until, count: count, now: now, calendar: pingCalendar) else { return false }
+        guard let plan = try? AgentPingPlan.check(message: draft.message, schedule: schedule, until: until, count: count, now: now) else { return false }
         pings[index].message = plan.message
         pings[index].nextRun = plan.firstRun
         pings[index].lastWaitedAt = nil
@@ -267,7 +267,7 @@ extension AgentService {
         for index in pings.indices where pings[index].nextRun > now {
             switch pings[index].schedule {
             case .daily, .weekly:
-                if let next = pings[index].schedule.nextRun(after: now, calendar: pingCalendar) { pings[index].nextRun = next }
+                if let next = pings[index].schedule.nextRun(after: now) { pings[index].nextRun = next }
             default: break
             }
         }
@@ -330,14 +330,13 @@ extension AgentService {
 
     /// What the model receives: that the message is Arch's, not the user's, which ping it is, when it was due, and the agent's own message.
     func pingMessage(_ ping: AgentPing, at now: Date, byUser: Bool) -> String {
-        let calendar = pingCalendar
-        var text = "Arch, not the user: your scheduled ping \(ping.handle) (\(ping.schedule.sentence(calendar: calendar))) "
+        var text = "Arch, not the user: your scheduled ping \(ping.handle) (\(ping.schedule.sentence())) "
         if byUser {
             text += "runs now because the user chose Run Now in Arch's list of scheduled pings."
         } else if now.timeIntervalSince(ping.nextRun) > 60 {
-            text += "was due at \(AgentPingSchedule.agentDate(ping.nextRun, calendar: calendar)) and runs now, at \(AgentPingSchedule.agentDate(now, calendar: calendar)), since Arch was not running, the Mac slept, or this session was busy."
+            text += "was due at \(AgentPingSchedule.agentDate(ping.nextRun)) and runs now, at \(AgentPingSchedule.agentDate(now)), since Arch was not running, the Mac slept, or this session was busy."
         } else {
-            text += "is due now, at \(AgentPingSchedule.agentDate(now, calendar: calendar))."
+            text += "is due now, at \(AgentPingSchedule.agentDate(now))."
         }
         text += " Your message: \(ping.message)"
         return text
@@ -348,7 +347,7 @@ extension AgentService {
         guard let index = pings.firstIndex(where: { $0.id == id }) else { return }
         var ping = pings[index]
         ping.lastWaitedAt = nil
-        if ping.advance(ranAt: now, keepsNextRun: keepsNextRun, calendar: pingCalendar) {
+        if ping.advance(ranAt: now, keepsNextRun: keepsNextRun) {
             pings[index] = ping
         } else {
             pings.remove(at: index)

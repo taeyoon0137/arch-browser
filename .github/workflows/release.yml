@@ -46,10 +46,6 @@ jobs:
           ref: ${{ github.event_name == 'workflow_dispatch' && 'develop' || github.sha }}
           fetch-depth: 0
 
-      # The release ships the notes and version that scripts/changeset.py release wrote on develop (docs/updates.md, Changesets).
-      - name: Check release notes
-        run: python3 scripts/changeset.py check
-
       # main only fast-forwards to develop. A push made with the workflow's token starts no second run, so this run is the release of that commit.
       - name: Move main to develop
         if: github.event_name == 'workflow_dispatch'

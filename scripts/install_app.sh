@@ -1,7 +1,7 @@
 #!/bin/sh
 # Copy the signed `build/Arch.app` into `/Applications` as a real bundle, since native apps such as 1Password accept only a signed browser there that is not reached through a symbolic link (docs/password-managers.md, Installing Arch into /Applications). Run it after scripts/bundle_app.sh. It replaces only an earlier Arch or a link, verifies the copy's signature before it replaces anything, and keeps the earlier bundle until the new one is in place.
 # Usage: scripts/install_app.sh
-# `ARCH_APP_SOURCE` names another bundle to copy and `ARCH_INSTALL_DIR` another destination folder, for checks. With `ARCH_INSTALL_FUNCTIONS_ONLY=1`, sourcing the script defines `signed_with_team`, `may_replace`, `replace_app`, and `undo_replace` and runs nothing.
+# `ARCH_APP_SOURCE` names another bundle to copy and `ARCH_INSTALL_DIR` another destination folder, for checks.
 # The script never prints the signing identity or the team.
 set -eu
 
@@ -72,10 +72,6 @@ replace_app() {
   esac
   return 1
 }
-
-if [ "${ARCH_INSTALL_FUNCTIONS_ONLY:-}" = 1 ]; then
-  return 0 2>/dev/null || exit 0
-fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SOURCE="${ARCH_APP_SOURCE:-$ROOT/build/Arch.app}"

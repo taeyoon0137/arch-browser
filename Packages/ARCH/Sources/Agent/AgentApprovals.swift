@@ -185,10 +185,10 @@ public struct AgentApproval: Identifiable {
     /// How a mode decides the card's step, set where the card is made from the same rule that made it ask; nil for a card no mode answers, as a question, a handoff, or a tab to pick, which keeps waiting.
     public var modeDecides: ((AgentAccessLevel) -> AgentModeVerdict)?
 
-    public init(id: UUID = UUID(), ownerID: UUID, clientName: String, isOutsideClient: Bool, kind: AgentApprovalKind, rules: [AgentRule] = [], isSensitive: Bool,
+    public init(ownerID: UUID, clientName: String, isOutsideClient: Bool, kind: AgentApprovalKind, rules: [AgentRule] = [], isSensitive: Bool,
                 offers: [AgentApprovalAnswer], action: String, tabID: UUID? = nil, tabHandle: String? = nil, site: String? = nil, exactText: String? = nil, agentSays: String? = nil,
                 capture: NSImage? = nil, connectionID: UUID? = nil, document: Int? = nil, createdAt: Date, deadline: Date) {
-        self.id = id
+        self.id = UUID()
         self.ownerID = ownerID
         self.clientName = clientName
         self.isOutsideClient = isOutsideClient
@@ -239,7 +239,6 @@ public struct AgentApproval: Identifiable {
         var offers: [AgentApprovalAnswer] = [.allowOnce]
         if ask.offersPage { offers.append(.allowOnPage) }
         if ask.offersSite { offers.append(.allowOnSite) }
-        if ask.offersDownloads { offers.append(.allowDownloadsFromSite) }
         return offers + [.deny, .denyAndStop, .reply("")]
     }
 }

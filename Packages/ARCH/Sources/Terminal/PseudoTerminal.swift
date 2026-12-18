@@ -23,12 +23,7 @@ final class PseudoTerminal {
     private var hasExited = false
 
     /// Starts the login shell in the user's home folder on a terminal of `size`. Throws a `POSIXError` when the terminal or the shell cannot start.
-    convenience init(size: TerminalSize) throws {
-        try self.init(size: size, shell: Self.loginShell)
-    }
-
-    /// Starts `shell` with `-l` in the user's home folder on a terminal of `size`. Tests start a script of their own.
-    init(size: TerminalSize, shell: String) throws {
+    init(size: TerminalSize) throws {
         let master = posix_openpt(O_RDWR | O_NOCTTY)
         guard master >= 0 else { throw Self.lastError() }
         var nameBuffer = [CChar](repeating: 0, count: 128)
@@ -51,7 +46,7 @@ final class PseudoTerminal {
         defer { Darwin.close(terminal) }
         Self.setSize(size, of: master)
         var processID: pid_t = 0
-        let status = Self.spawn(shell: shell, terminalPath: terminalPath, processID: &processID)
+        let status = Self.spawn(terminalPath: terminalPath, processID: &processID)
         guard status == 0 else {
             Darwin.close(master)
             throw POSIXError(POSIXErrorCode(rawValue: status) ?? .EIO)
@@ -127,11 +122,6 @@ final class PseudoTerminal {
     /// The most output that waits for the main queue before reading pauses. The screen takes it in about 10 milliseconds in a release build.
     static let outputLimit = 65_536
 
-    /// Whether reading has paused until the main queue takes the output that waits. Tests keep the main queue busy until it has.
-    var isReadingPaused: Bool {
-        output.isReadingPaused
-    }
-
     /// Reads until every program has closed the terminal or it is hung up, then closes it. Output waits in `PendingOutput` until one block on the main queue takes all of it, so heavy output, such as `cat` of a large file, updates the screen once per batch rather than once per read, which returns about a kilobyte. Reading pauses while `outputLimit` bytes wait, so a program that writes faster than the screen keeps up waits for the terminal, and the main queue, which every window shares, stays free for events such as Control-C.
     private func startReading() {
         let source = readSource
@@ -185,7 +175,7 @@ final class PseudoTerminal {
     private static let controllingTerminalCommand = #": <>"$1"; exec "$0" -l"#
 
     /// Starts the shell as a login shell in a new session, through `controllingTerminalCommand`. Only the three standard descriptors pass to the shell.
-    private static func spawn(shell: String, terminalPath: String, processID: inout pid_t) -> Int32 {
+    private static func spawn(terminalPath: String, processID: inout pid_t) -> Int32 {
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
@@ -202,7 +192,7 @@ final class PseudoTerminal {
         posix_spawnattr_setsigdefault(&attributes, &signals)
         sigemptyset(&signals)
         posix_spawnattr_setsigmask(&attributes, &signals)
-        let arguments = ["/bin/sh", "-c", controllingTerminalCommand, shell, terminalPath]
+        let arguments = ["/bin/sh", "-c", controllingTerminalCommand, loginShell, terminalPath]
         let variables = environment.map { "\($0.key)=\($0.value)" }
         return withCStrings(arguments) { argv in
             withCStrings(variables) { envp in
@@ -285,13 +275,6 @@ final class PendingOutput: @unchecked Sendable {
         guard !isTakeScheduled else { return false }
         isTakeScheduled = true
         return true
-    }
-
-    /// Whether `append` has paused reading and no `take` has resumed it yet.
-    var isReadingPaused: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return isPaused
     }
 
     /// Everything read since the last call, and reading again if it paused.

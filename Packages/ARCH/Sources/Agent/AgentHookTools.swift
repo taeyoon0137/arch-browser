@@ -59,47 +59,41 @@ public struct AgentHookInfo: Equatable, Sendable {
     /// Provider destinations its runs wait for the user to allow.
     public var providersForReview: [String]
 
-    public init(id: UUID, name: String, position: Int, event: BrowserEventKind, situation: String, loads: String? = nil, includesRestoredTabs: Bool = false,
-                addressChanges: String? = nil, titleSources: [String] = [], closeReasons: [String] = [], personaChangesOnly: Bool = false,
-                filter: BrowserEventFilter = .everything, scriptKind: String = "javaScript", isGenerated: Bool = false, script: String? = nil, scriptMatches: Bool = true,
-                shellSource: String? = nil, interpreter: String? = nil, permissions: [String] = [], agent: AgentRunOptions? = nil, agentReadsPages: Bool = false,
-                record: AgentRunRecord = .activity, delay: Double = 0, timeout: Double = 30, runsPerDay: Int? = nil, isActive: Bool = true,
-                pauseReason: String? = nil, pauseSentence: String? = nil, origin: String = "user", originName: String? = nil,
-                runsToday: Int = 0, failuresToday: Int = 0, lastRun: AgentHookLastRun? = nil, providersForReview: [String] = []) {
+    public init(id: UUID, name: String, position: Int, event: BrowserEventKind, situation: String) {
         self.id = id
         self.name = name
         self.position = position
         self.event = event
         self.situation = situation
-        self.loads = loads
-        self.includesRestoredTabs = includesRestoredTabs
-        self.addressChanges = addressChanges
-        self.titleSources = titleSources
-        self.closeReasons = closeReasons
-        self.personaChangesOnly = personaChangesOnly
-        self.filter = filter
-        self.scriptKind = scriptKind
-        self.isGenerated = isGenerated
-        self.script = script
-        self.scriptMatches = scriptMatches
-        self.shellSource = shellSource
-        self.interpreter = interpreter
-        self.permissions = permissions
-        self.agent = agent
-        self.agentReadsPages = agentReadsPages
-        self.record = record
-        self.delay = delay
-        self.timeout = timeout
-        self.runsPerDay = runsPerDay
-        self.isActive = isActive
-        self.pauseReason = pauseReason
-        self.pauseSentence = pauseSentence
-        self.origin = origin
-        self.originName = originName
-        self.runsToday = runsToday
-        self.failuresToday = failuresToday
-        self.lastRun = lastRun
-        self.providersForReview = providersForReview
+        self.loads = nil
+        self.includesRestoredTabs = false
+        self.addressChanges = nil
+        self.titleSources = []
+        self.closeReasons = []
+        self.personaChangesOnly = false
+        self.filter = .everything
+        self.scriptKind = "javaScript"
+        self.isGenerated = false
+        self.script = nil
+        self.scriptMatches = true
+        self.shellSource = nil
+        self.interpreter = nil
+        self.permissions = []
+        self.agent = nil
+        self.agentReadsPages = false
+        self.record = .activity
+        self.delay = 0
+        self.timeout = 30
+        self.runsPerDay = nil
+        self.isActive = true
+        self.pauseReason = nil
+        self.pauseSentence = nil
+        self.origin = "user"
+        self.originName = nil
+        self.runsToday = 0
+        self.failuresToday = 0
+        self.lastRun = nil
+        self.providersForReview = []
     }
 }
 
@@ -192,7 +186,7 @@ public struct AgentHookRunReport: Equatable, Sendable {
     func deleteHook(_ id: UUID) -> Result<Void, AgentHookRefusal>
     /// The row's switch off.
     func pauseUserHook(_ id: UUID) -> Result<Void, AgentHookRefusal>
-    /// The row's switch on, Resume, or Review ▸ Allow for provider destinations; the hook's state afterwards says whether it runs.
+    /// The row's switch on, or Resume. It never allows provider destinations, which only the user's Review ▸ Allow does; the hook's state afterwards says whether it runs, and its `providersForReview` what its runs still wait for.
     func resumeUserHook(_ id: UUID) -> Result<Void, AgentHookRefusal>
     /// Dragging the row; `index` from 0.
     func moveHook(_ id: UUID, to index: Int) -> Result<Void, AgentHookRefusal>
@@ -330,12 +324,17 @@ extension AgentToolHost {
             text = "Paused the hook \u{201C}\(title)\u{201D}."
         case "resume_hook":
             result = registry.resumeUserHook(id)
-            if let now = registry.listedHooks().first(where: { $0.id == id }), !now.isActive {
+            let now = registry.listedHooks().first(where: { $0.id == id })
+            if let now, !now.isActive {
                 text = "The hook \u{201C}\(title)\u{201D} stays paused: \(now.pauseSentence ?? now.pauseReason ?? "")"
                 structured["active"] = .bool(false)
             } else {
                 text = "Resumed the hook \u{201C}\(title)\u{201D}."
                 structured["active"] = .bool(true)
+            }
+            // resume_hook never allows provider destinations, so the agent learns which ones its runs still wait for; a pause for them already says so.
+            if let now, !now.providersForReview.isEmpty, now.pauseReason != "unknownProvider" {
+                text += " Its runs wait for provider destinations that only the user can allow, with Review ▸ Allow in Settings ▸ Automation: \(now.providersForReview.joined(separator: ", "))."
             }
         case "move_hook":
             guard case .number(let position)? = arguments["position"] else { return Self.error("invalidArguments", "move_hook needs position.") }

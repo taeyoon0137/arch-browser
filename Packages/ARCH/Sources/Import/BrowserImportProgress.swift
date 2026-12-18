@@ -46,16 +46,14 @@ public struct BrowserImportOutcome: Equatable, Sendable {
     public var isFailure: Bool { !hasAdditions && (!failures.isEmpty || wasStopped) }
 }
 
-/// Runs the cookie and history steps of a browser import, given the stores' calls, which the app passes from its session and the tests replace.
+/// Runs the cookie and history steps of a browser import, given the stores' calls, which the app passes from its session.
 @MainActor struct BrowserImportFinish {
-    /// Reads the jars' cookies, in order, on the thread it runs on, which is never the main thread (`CookieJar.readAll(_:passwords:)`).
-    var readCookies: @Sendable ([CookieJar]) -> [Result<[EngineCookie], Error>] = { CookieJar.readAll($0) }
     /// Adds cookies to a Persona's store and calls back with how many it added.
     var addCookies: ([EngineCookie], UUID, @escaping (Int) -> Void) -> Void
     /// Imports pages into a Persona's history and calls back with how many it added or changed.
     var importHistory: ([HistoryEntry], UUID, @escaping (Int) -> Void) -> Void
     /// How long a Persona's cookie store may take to answer before its cookies count as not added.
-    var cookieStoreTimeout: TimeInterval = 30
+    let cookieStoreTimeout: TimeInterval = 30
 
     /// Adds each Persona's cookies, then its history pages, to `summary`, reporting each step to `phase`. A jar that cannot be read and a store that does not answer add their reason to the failures once. `isCancelled` is asked before each step; once it says yes, the rest is left out and the summary says the import stopped.
     func run(_ summary: ImportSummary, cookies: [(persona: UUID, jar: CookieJar)], history: [(persona: UUID, pages: [HistoryEntry])],
@@ -63,9 +61,8 @@ public struct BrowserImportOutcome: Equatable, Sendable {
         var summary = summary
         if !cookies.isEmpty, !isCancelled() {
             phase(.readingCookies)
-            let read = readCookies
             let jars = cookies.map(\.jar)
-            let results = await Task.detached(priority: .userInitiated) { read(jars) }.value
+            let results = await Task.detached(priority: .userInitiated) { CookieJar.readAll(jars) }.value
             phase(.addingCookies)
             for (entry, result) in zip(cookies, results) {
                 guard !isCancelled() else { break }

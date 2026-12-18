@@ -87,7 +87,8 @@ struct SessionSnapshot: Codable {
     var version: Int?
     /// This session began without a readable local sidebar. Its old sync token cannot establish
     /// which bookmarks exist until a full fetch restores a durable sidebar.
-    var needsFullSidebarSync: Bool? = nil
+    /// A constant without a default, so that every place that builds a snapshot passes it and none drops this recovery marker unnoticed; a file without it still decodes, as nil.
+    let needsFullSidebarSync: Bool?
 
     /// Every Persona, the default one among them. `nil` in files before version 9.
     var personas: [Persona]?
@@ -152,7 +153,7 @@ struct SessionSnapshot: Codable {
     }
 
     /// What the session starts from when nothing was saved or the file did not load. Normalizing it gives the default Persona and its first space.
-    static var empty: SessionSnapshot { SessionSnapshot(spaces: [], currentSpaceID: UUID(), favorites: [], tabs: []) }
+    static var empty: SessionSnapshot { SessionSnapshot(needsFullSidebarSync: nil, spaces: [], currentSpaceID: UUID(), favorites: [], tabs: []) }
 
     /// Gives every space and favorite a listed Persona, every Persona a space, and the tab records their Personas. Files before version 9 list none, so everything joins the default Persona. An item whose Persona is not listed joins the first Persona. This local recovery rule preserves the old session.
     private mutating func assignPersonas() {
@@ -376,10 +377,9 @@ final class SessionStore {
         var version: Int?
     }
 
-    /// Runs the newest `snapshot` closure on the main thread half a second after the last call, or five seconds after the first call since the last capture while calls continue, and writes nothing when it returns nil. The file is written on `writeQueue`. `now` and `enqueue` let tests supply the clock and the main queue.
-    func scheduleSave(at now: DispatchTime = .now(),
-                      enqueue: (DispatchTime, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: $0, execute: $1) },
-                      _ snapshot: @escaping () -> SessionSnapshot?) {
+    /// Runs the newest `snapshot` closure on the main thread half a second after the last call, or five seconds after the first call since the last capture while calls continue, and writes nothing when it returns nil. The file is written on `writeQueue`.
+    func scheduleSave(_ snapshot: @escaping () -> SessionSnapshot?) {
+        let now: DispatchTime = .now()
         latestSnapshot = snapshot
         let limit = pendingSave?.limit ?? now + 5
         // A due capture or one already scheduled at the limit keeps its place on the main queue and uses the newest closure.
@@ -398,7 +398,7 @@ final class SessionStore {
             }
         }
         pendingSave = (work, deadline, limit)
-        enqueue(deadline, work)
+        DispatchQueue.main.asyncAfter(deadline: deadline, execute: work)
     }
 
     /// Saves in place of a scheduled write and waits for all earlier writes. Quitting checks the result.

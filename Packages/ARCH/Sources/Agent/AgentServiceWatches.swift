@@ -196,7 +196,7 @@ extension AgentService {
     /// Checks the tab each time its page may have changed (`AgentPageSignal`), until the watch fires and does not repeat, the user ends it, or the session or grant ends. A repeating watch that fired checks again no sooner than its interval later. A change while the user holds the session waits for Hand Back, and a check that fails for a moment is tried again an interval later, or sooner at the page's next change.
     private func startWatching(_ watch: AgentTabWatch, of owner: AgentWatchOwner, from first: AgentWatchPage) {
         let ownerID = owner.id
-        let pause = watchSecond * watch.interval
+        let pause = Duration.seconds(watch.interval)
         // The task keeps no session alive: it holds the session weakly, a grant by its ID, and a plugin's access until the access is no longer current.
         var owningSession: AgentSession?
         if case .session(let session) = owner { owningSession = session }

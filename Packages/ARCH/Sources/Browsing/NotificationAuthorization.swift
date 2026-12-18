@@ -17,7 +17,7 @@ public final class NotificationAuthorization: ObservableObject {
         case unavailable
     }
 
-    /// The calls to the system, which tests replace. Each calls back on the main thread.
+    /// The calls to the system. Each calls back on the main thread.
     struct System {
         var readStatus: (@escaping (Status) -> Void) -> Void
         /// Asks macOS whether Arch may show notifications and calls back with whether it may.

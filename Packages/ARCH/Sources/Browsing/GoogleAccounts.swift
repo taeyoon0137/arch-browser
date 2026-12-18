@@ -425,7 +425,8 @@ public enum GoogleAccountList {
     static let listFreshness: TimeInterval = 30
 
     /// Reads the Persona's accounts again unless the list was read in the last `listFreshness` seconds with no cookie change since, as when the account list opens right after the page that read it.
-    public func refreshIfOld(_ personaID: UUID, engine: EngineKind? = nil, now: Date = Date()) {
+    public func refreshIfOld(_ personaID: UUID, engine: EngineKind? = nil) {
+        let now = Date()
         if !staleLists.contains(personaID), let read = loadedAt[personaID], now.timeIntervalSince(read) < Self.listFreshness, lists[personaID] != .unreadable { return }
         refresh(personaID, engine: engine)
     }

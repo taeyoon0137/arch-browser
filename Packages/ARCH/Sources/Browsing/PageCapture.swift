@@ -16,7 +16,8 @@ enum PageCapture {
     }
 
     /// Writes `image` as a PNG file named after the page and `date`, adding a number when that name is taken, and returns the file. The file's resolution records the image's pixels per point, as the system's screenshots do.
-    static func save(_ image: NSImage, title: String, date: Date = Date(), in folder: URL = folder) throws -> URL {
+    static func save(_ image: NSImage, title: String, date: Date = Date()) throws -> URL {
+        let folder: URL = Self.folder
         guard let pixels = pixelImage(of: image) else { throw CaptureError.encodingFailed }
         let bitmap = NSBitmapImageRep(cgImage: pixels)
         bitmap.size = image.size

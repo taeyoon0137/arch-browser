@@ -59,9 +59,9 @@ public struct HookRunEntry: Codable, Identifiable, Equatable, Sendable {
     public var agent: AgentUse?
     public var test: Bool
 
-    public init(id: UUID = UUID(), date: Date, hook: UUID, event: BrowserEventKind, subject: String, site: String?, persona: UUID, outcome: Outcome,
-                code: String? = nil, reason: SkipReason? = nil, duration: Double? = nil, actions: [String: Int]? = nil, agent: AgentUse? = nil, test: Bool = false) {
-        self.id = id
+    public init(date: Date, hook: UUID, event: BrowserEventKind, subject: String, site: String?, persona: UUID, outcome: Outcome,
+                test: Bool = false) {
+        self.id = UUID()
         self.date = date
         self.hook = hook
         self.event = event
@@ -69,11 +69,11 @@ public struct HookRunEntry: Codable, Identifiable, Equatable, Sendable {
         self.site = site
         self.persona = persona
         self.outcome = outcome
-        self.code = code
-        self.reason = reason
-        self.duration = duration
-        self.actions = actions
-        self.agent = agent
+        self.code = nil
+        self.reason = nil
+        self.duration = nil
+        self.actions = nil
+        self.agent = nil
         self.test = test
     }
 
@@ -101,21 +101,12 @@ public struct HookRunEntry: Codable, Identifiable, Equatable, Sendable {
     /// Oldest first.
     @Published public private(set) var entries: [HookRunEntry] = []
     public let fileURL: URL
-    private let now: () -> Date
-    private let entryLimit: Int
     private var pendingSave: DispatchWorkItem?
     /// Whether the entries changed since the file was last written. Only a change writes the file, so a launch without runs leaves none.
     private var hasChanges = false
 
-    public convenience init(fileURL: URL, now: @escaping () -> Date = Date.init) {
-        self.init(fileURL: fileURL, now: now, keptEntries: Self.keptEntries)
-    }
-
-    /// Tests give a smaller `keptEntries`.
-    init(fileURL: URL, now: @escaping () -> Date, keptEntries: Int) {
+    public init(fileURL: URL) {
         self.fileURL = fileURL
-        self.now = now
-        entryLimit = keptEntries
         // The Hooks module does not link AppKit, so it names the notification; an entry made just before quitting still reaches the file.
         NotificationCenter.default.addObserver(forName: Notification.Name("NSApplicationWillTerminateNotification"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.saveNow() }
@@ -152,14 +143,14 @@ public struct HookRunEntry: Codable, Identifiable, Equatable, Sendable {
 
     /// Removes entries older than the log's retention period.
     private func dropOldEntries() {
-        guard let cutoff = Calendar.current.date(byAdding: .day, value: -Self.keptDays, to: now()), entries.contains(where: { $0.date < cutoff }) else { return }
+        guard let cutoff = Calendar.current.date(byAdding: .day, value: -Self.keptDays, to: Date()), entries.contains(where: { $0.date < cutoff }) else { return }
         entries.removeAll { $0.date < cutoff }
     }
 
-    /// Removes the oldest entries above the configured limit.
+    /// Removes the oldest entries above `keptEntries`.
     private func dropOverflowingEntries() {
-        guard entries.count > entryLimit else { return }
-        entries.removeFirst(entries.count - entryLimit)
+        guard entries.count > Self.keptEntries else { return }
+        entries.removeFirst(entries.count - Self.keptEntries)
     }
 
     /// Combines rapid changes into one file write, like the agents' activity log.

@@ -22,7 +22,7 @@ actor AIRateLimiter {
 
     let provider: AIProviderID
     private var limits: AIProviderLimits
-    /// An automatic request gives up after waiting this long. The default is half of a hook's default timeout, so a hook's request that gives up still has time for the route's next model.
+    /// An automatic request gives up after waiting this long, half of a hook's default timeout, so a hook's request that gives up still has time for the route's next model.
     private let automaticWaitLimit: Duration
     private let initialBackoff: Duration
     private let maximumBackoff: Duration
@@ -35,12 +35,12 @@ actor AIRateLimiter {
     private(set) var providerReset: Date?
     private var backoff: Duration
 
-    init(provider: AIProviderID, limits: AIProviderLimits, automaticWaitLimit: Duration = .seconds(15), initialBackoff: Duration = .seconds(20), maximumBackoff: Duration = .seconds(300)) {
+    init(provider: AIProviderID, limits: AIProviderLimits) {
         self.provider = provider
         self.limits = limits
-        self.automaticWaitLimit = automaticWaitLimit
-        self.initialBackoff = initialBackoff
-        self.maximumBackoff = maximumBackoff
+        self.automaticWaitLimit = .seconds(15)
+        self.initialBackoff = .seconds(20)
+        self.maximumBackoff = .seconds(300)
         backoff = initialBackoff
     }
 

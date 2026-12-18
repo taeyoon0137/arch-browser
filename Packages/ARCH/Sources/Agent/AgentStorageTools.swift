@@ -308,8 +308,8 @@ extension AgentToolHost {
     struct PageProblem: Error { var reason: String }
 
     /// Runs an async function body in the tab's page, in the agents' script world, and waits up to `scriptWait` for the JSON of what it returns.
-    func pageRun(_ body: String, in tab: AgentTabInfo, _ client: AgentToolClient, world: String? = nil) async -> Result<String, PageProblem> {
-        let world = world ?? Self.scriptWorld
+    func pageRun(_ body: String, in tab: AgentTabInfo, _ client: AgentToolClient) async -> Result<String, PageProblem> {
+        let world = Self.scriptWorld
         let id = UUID().uuidString
         let start = """
         (channel) => {

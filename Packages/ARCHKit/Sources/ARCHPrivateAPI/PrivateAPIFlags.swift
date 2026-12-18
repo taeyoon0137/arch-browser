@@ -56,8 +56,8 @@ public final class PrivateAPIFlags: ObservableObject {
     private let defaults: UserDefaults
     private static let allKey = "ARCHPrivateAPIs"
 
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    init() {
+        self.defaults = .standard
     }
 
     /// The flag for all private APIs.

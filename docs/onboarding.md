@@ -33,11 +33,6 @@ When onboarding ends, by any of the three ways, the app shell shows the agent pa
 
 - No illustration ships. An image named `OnboardingWelcome`, `OnboardingImport`, `OnboardingPasswords`, or `OnboardingAgent` in `Packages/ARCH/Sources/Onboarding/Resources` replaces the step's symbol. Until then the welcome step shows the app icon, and the other steps show an SF Symbol.
 
-## Tests
-
-- `swift test --filter OnboardingTests` (Swift Testing, `OnboardingStateTests`) covers the first-run flag for new and existing profiles, step movement and Skip Setup from every step, the agent step's Keep Mac Awake switch saving the setting's own value, Install in Every Persona's pending copies, the password managers' identifiers, the repository links, the setup suggestions' window over days and tasks, and the composer's setup tasks.
-- `BrowsingTests/MergeIntoTests` checks that the copy targets leave out the source and the Agents Persona, that a Persona without the extension copies nothing, and that a new profile folder has no saved session.
-
 ## Checks with the app
 
 Not done: the window, the import sheet on it, the Web Store sheet from Install…, the copies to other Personas, the agent panel opening at the end, and the default browser question after it.

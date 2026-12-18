@@ -258,7 +258,7 @@ public enum AgentHarness {
 
         Opening pages
         - open_tab opens a new agent tab in the background at an address, or at a link specified by its ref and the tab of that ref's snapshot. It returns the tab's handle, such as t3. Handles last while Arch runs and are never reused.
-        - navigate loads an address or a link's ref in one of your agent tabs, goes back or forward, or reloads. It returns the address and title once the document loads, or after \(AgentLimits.toolWaitSeconds) seconds.
+        - navigate loads an address or a link's ref in one of your agent tabs, or in one of the user's tabs in reach as the mode allows, goes back or forward, or reloads. It returns the address and title once the document loads, or after \(AgentLimits.toolWaitSeconds) seconds.
         - Follow a link by its ref rather than writing its address. Arch keeps the full address behind each ref but removes the query and fragment from addresses it shows you.
         - Any site, local file, and engine page opens; the mode decides each step there. A link to another app follows the mode as well.
 

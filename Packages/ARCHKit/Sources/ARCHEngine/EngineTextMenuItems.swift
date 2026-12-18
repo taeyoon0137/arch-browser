@@ -8,7 +8,7 @@ public enum EngineTextMenuItems {
         public var isSpellingVisible: Bool
         public var isSubstitutionsVisible: Bool
 
-        public init(isSpellingVisible: Bool = false, isSubstitutionsVisible: Bool = false) {
+        public init(isSpellingVisible: Bool, isSubstitutionsVisible: Bool) {
             self.isSpellingVisible = isSpellingVisible
             self.isSubstitutionsVisible = isSubstitutionsVisible
         }
@@ -27,8 +27,8 @@ public enum EngineTextMenuItems {
         return text
     }
 
-    /// The text items for `element`, in WebKit's order: Look Up and Translate (macOS 14.4 and later) for a selection; in a field that is not a password field, the Spelling and Grammar, Substitutions, Transformations (for a selection whose case can change, `canChangeCase(of:)`), and Speech submenus, then Share…; outside a field, Share…, then Speech for a selection. The submenus' actions go to `pageView`; without it there are none. Look Up and Translate open at `location`, in `anchor`'s coordinates. `panels` defaults to the system's panels as they are now.
-    public static func items(for element: EngineContextMenuElement, pageView: NSView?, anchor: NSView, at location: NSPoint, panels: Panels? = nil) -> [NSMenuItem] {
+    /// The text items for `element`, in WebKit's order: Look Up and Translate (macOS 14.4 and later) for a selection; in a field that is not a password field, the Spelling and Grammar, Substitutions, Transformations (for a selection whose case can change, `canChangeCase(of:)`), and Speech submenus, then Share…; outside a field, Share…, then Speech for a selection. The submenus' actions go to `pageView`; without it there are none. Look Up and Translate open at `location`, in `anchor`'s coordinates. The Spelling and Grammar and Substitutions items follow the system's panels as they are now.
+    public static func items(for element: EngineContextMenuElement, pageView: NSView?, anchor: NSView, at location: NSPoint) -> [NSMenuItem] {
         let selection = selection(of: element)
         var items: [NSMenuItem] = []
         if let selection {
@@ -41,7 +41,7 @@ public enum EngineTextMenuItems {
         let speech = pageView.flatMap { isField || selection != nil ? speechItem(pageView: $0) : nil }
         let share = shareItem(for: element)
         if isField, let pageView {
-            let panels = panels ?? .current
+            let panels = Panels.current
             items += [spellingAndGrammarItem(pageView: pageView, panels: panels), substitutionsItem(pageView: pageView, panels: panels),
                       selection.flatMap { canChangeCase(of: $0) ? transformationsItem(pageView: pageView) : nil }, speech, share].compactMap { $0 }
         } else {

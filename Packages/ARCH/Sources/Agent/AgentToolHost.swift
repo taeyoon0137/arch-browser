@@ -25,9 +25,9 @@ import Foundation
     let host: any AgentBrowserHost
     var now: () -> Date = Date.init
     /// How long `navigate` and `open_tab` wait for the document (docs/agents.md, Tools ▸ Limits).
-    var loadWait = TimeInterval(AgentLimits.toolWaitSeconds)
+    let loadWait = TimeInterval(AgentLimits.toolWaitSeconds)
     /// How long the page may take to answer a read or a script before the call says it does not respond.
-    var scriptWait: TimeInterval = 10
+    let scriptWait: TimeInterval = 10
     /// Installs a plugin folder in a Persona, as the app does for install_plugin.
     var pluginInstaller: ((_ folder: URL, _ personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>)?
     /// The settings tools' side of the app (`AgentSettingsTools.swift`), which the app shell gives the service; a host that conforms itself serves when none is given.
@@ -45,15 +45,13 @@ import Foundation
     var approvalWindow = TimeInterval(AgentLimits.outsideApprovalDefaultMinutes * 60)
     /// When an in-app session's call stops waiting for the user, from its arrival: its cards and its wait while the session is taken over share this time, which stays below the tool timeout of the user's CLI (docs/agents.md, Tools ▸ Limits).
     var callDeadline: Date?
-    /// The length of one of a watch's interval seconds, which `hand_to_user`'s page checks also count in; the service passes its own, and tests shorten it.
-    var watchSecond: Duration = .seconds(1)
     /// Where `hand_to_user` shows a page the agent opened (`AgentSettings.handOffPlace`).
     var handOffPlace = AgentHandOffPlace.agentPanel
     /// After an action, how long the host waits for a load it started, and the pause after it.
-    var settleWait: TimeInterval = 3
-    var settlePause: TimeInterval = 0.3
+    let settleWait: TimeInterval = 3
+    let settlePause: TimeInterval = 0.3
     /// How long trusted input's first event may take to reach the target check before the action is `stale` and the tab acts through DOM events (docs/agents.md, Actions).
-    var inputCheckWait: TimeInterval = 2
+    let inputCheckWait: TimeInterval = 2
     /// The connection the call came on, which its cards name so that they end when the client leaves.
     var connectionID: UUID?
     /// The call's request ID on its connection, which a client's `tools/cancel` names.
@@ -115,11 +113,7 @@ import Foundation
         AgentToolCatalog.tools.filter { tool in
             guard served.contains(tool.name) else { return false }
             if tool.traits.contains(.needsHistoryScope), !scopes.searchHistory { return false }
-            switch tool.toolClass {
-            case .reads, .navigates: return true
-            case .interacts: return level != .readOnly || tool.traits.contains(.allowedInReadOnly)
-            case .sensitive: return level != .readOnly
-            }
+            return level != .readOnly || !AgentPolicy.readOnlyRefuses(tool)
         }
     }
 
@@ -551,13 +545,14 @@ import Foundation
         }
         let written = arguments["url"] != nil
         var decision: AgentActivityEntry.Decision?
-        if client.session != nil, tab.agentOwnerID == nil {
+        // One of the user's tabs moves as the client's mode or level decides, for an in-app session and an outside client's grant alike; a plugin's grant was decided above.
+        if client.pluginLevel == nil, tab.agentOwnerID == nil {
             // In Ask Before Acting, an address that asks under P13 asks once, on its own card, which names the tab.
             var addressAsks = false
             if written, case .load(let url) = navigation, client.level == .askBeforeActing, case .asks = client.inAppSession?.scope.written(url) { addressAsks = true }
             let name = Self.pageName(tab.title, url: tab.url)
             switch await userTabStep(tab, handle: handle, sentence: "Navigate \(handle): \(name)", shown: localized("Navigate the tab \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"),
-                                     readOnly: "The session is Read Only, so agents do not navigate the user's tabs.", asksElsewhere: addressAsks, needsActing: true, client, state: state, box: box) {
+                                     readOnly: "Read Only does not navigate the user's tabs.", asksElsewhere: addressAsks, needsActing: true, client, state: state, box: box) {
             case .value(let answered): decision = answered
             case .outcome(let refusal): return refusal
             }
@@ -681,18 +676,19 @@ import Foundation
     /// An address the agent wrote: a full address with a scheme, and for http and https a host, on any site.
     /// An Arch internal page, such as `flags://`, opens in a user tab of the front window, never in an agent's tab, as the session's mode decides for a step in the user's window: Read Only refuses it; Ask Before Acting asks once on a card; Act in Agent Tabs and Always Allow show it without asking. The settings tools read and change what it shows.
     private func showInternalPage(_ address: String, _ client: AgentToolClient, box: AgentCallBox) async -> Outcome {
-        switch client.level {
-        case .readOnly:
-            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "The session is Read Only, so agents do not show \(address) in the user's window."))
-        case .askBeforeActing:
+        switch AgentModeVerdict.standard(client.level) {
+        case .refuses:
+            return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not show \(address) in the user's window."))
+        case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
                                      offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: "Show \(address) in the front window", tabID: nil, tabHandle: nil,
                                      site: nil, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
+            card.displayAction = localized("Show \(address) in the front window")
             card.modeDecides = AgentModeVerdict.standard
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: "", client: client) { return ended }
-        case .actInAgentTabs, .alwaysAllow:
+        case .runs, .skips:
             break
         }
         guard !Task.isCancelled, client.isCurrent, let shown = host.showInternalPage(address) else { return Self.ended }
@@ -851,7 +847,7 @@ import Foundation
         let sentence = "Close \(handle): \(name)"
         let decision: AgentActivityEntry.Decision?
         switch await userTabStep(tab, handle: handle, sentence: sentence, shown: localized("Close the tab \u{201C}\(Self.shownPageName(tab.title, url: tab.url))\u{201D}"),
-                                 readOnly: "The session is Read Only, so agents do not close tabs.", client, state: state, box: box) {
+                                 readOnly: "Read Only does not close the user's tabs.", client, state: state, box: box) {
         case .value(let answered): decision = answered
         case .outcome(let refusal): return refusal
         }
@@ -1104,7 +1100,7 @@ import Foundation
         if let scope = client.runScope {
             return client.isCurrent && scope.contains(tab, host: host)
         }
-        // An in-app session also reaches the user's tabs its tab range reaches and those the user shared with it, which navigate moves as the session's mode decides (`userTabStep`); close_tab closes them as the mode decides too (`closeUserTab`).
+        // An in-app session also reaches the user's tabs its tab range reaches and those the user shared with it, and an outside client's grant those of its granted Personas and spaces; navigate moves them as the mode or level decides (`userTabStep`), and close_tab closes them as it decides too (`closeUserTab`).
         let sessionNavigatesUserTab = client.pluginLevel == nil && tab.agentOwnerID == nil
             && (reachableUserTabs(client).contains { $0.id == tab.id } || state?.handles.sharedTabIDs.contains(tab.id) == true)
         return client.isCurrent && (tab.agentOwnerID == client.id || sessionNavigatesUserTab

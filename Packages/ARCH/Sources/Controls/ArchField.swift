@@ -1,4 +1,4 @@
-// Arch's text field: one fill, corner, padding, height, font, focus ring, disabled and invalid look for every text input. `archField` draws a SwiftUI `TextField` or `SecureField` that tracks its own focus; `archFieldChrome` draws the same look around an input that is drawn another way, such as a text view, the address pill, or the agent composer, which keep their own size.
+// Arch's text field: one fill, corner, padding, height, font, focus ring, and disabled look for every text input. `archField` draws a SwiftUI `TextField` or `SecureField` that tracks its own focus; `archFieldChrome` draws the same look around an input that is drawn another way, such as a text view, the address pill, or the agent composer, which keep their own size.
 import SwiftUI
 
 /// The sizes of a field. Every text input takes one of them.
@@ -54,7 +54,6 @@ public struct ArchFieldChrome: ViewModifier {
     let cornerRadius: CGFloat
     let isFocused: Bool
     @Environment(\.archControlColors) private var colors
-    @Environment(\.archFieldIsInvalid) private var isInvalid
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isEnabled) private var isEnabled
@@ -75,10 +74,10 @@ public struct ArchFieldChrome: ViewModifier {
                     if let edge = ArchControlColors.edge(contrast: contrast) {
                         shape.strokeBorder(edge, lineWidth: 1)
                     }
-                    // The caret and fill show a focused field; the ring marks it only under full keyboard access, as on buttons, and always marks an invalid value.
-                    if (isFocused && NSApp.isFullKeyboardAccessEnabled) || isInvalid {
+                    // The caret and fill show a focused field; the ring marks it only under full keyboard access, as on buttons.
+                    if isFocused && NSApp.isFullKeyboardAccessEnabled {
                         // The ring sits just outside the field, as the system's focus ring does.
-                        shape.inset(by: -2).strokeBorder(ArchControlColors.ring(isInvalid: isInvalid).opacity(0.75), lineWidth: 2.5)
+                        shape.inset(by: -2).strokeBorder(ArchControlColors.ring.opacity(0.75), lineWidth: 2.5)
                     }
                 }
                 .allowsHitTesting(false)

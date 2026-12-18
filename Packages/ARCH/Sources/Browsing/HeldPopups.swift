@@ -67,7 +67,7 @@ public enum PopupPolicy {
     }
 }
 
-/// The windows a tab's page opened that Ask holds, oldest first, at most `maximumCount`, and how its pane's notice shows them: grown into a bar when one arrives, then after `announcementDuration` back to a small handle, which the pointer grows again. Each held page keeps its opener; it plays no sound while held, downloads nothing, its own windows close, and one that closes itself leaves the list. The session gives the model `close`, which closes a page it no longer holds. The timing goes through `schedule`, so tests can run it by hand.
+/// The windows a tab's page opened that Ask holds, oldest first, at most `maximumCount`, and how its pane's notice shows them: grown into a bar when one arrives, then after `announcementDuration` back to a small handle, which the pointer grows again. Each held page keeps its opener; it plays no sound while held, downloads nothing, its own windows close, and one that closes itself leaves the list. The session gives the model `close`, which closes a page it no longer holds. Its timers run on the main queue (`MainQueueTimer`).
 @MainActor final class HeldPopups: ObservableObject {
     /// One held window.
     final class Entry: Identifiable {
@@ -108,11 +108,6 @@ public enum PopupPolicy {
     private var isHovering = false
     private var cancelAnnouncement: (@MainActor () -> Void)?
     private var cancelHoverExit: (@MainActor () -> Void)?
-    private let schedule: GoogleAccountTabModel.Schedule
-
-    init(schedule: @escaping GoogleAccountTabModel.Schedule = GoogleAccountTabModel.mainQueue) {
-        self.schedule = schedule
-    }
 
     /// Holds `page`, which a page of the tab opened without the user's gesture, muted while it waits out of sight, and grows the notice. Beyond `maximumCount`, the oldest held windows close.
     func hold(_ page: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition) {
@@ -182,7 +177,7 @@ public enum PopupPolicy {
     private func announce() {
         cancelAnnouncement?()
         isAnnouncing = true
-        cancelAnnouncement = schedule(Self.announcementDuration) { [weak self] in
+        cancelAnnouncement = MainQueueTimer.start(after: Self.announcementDuration) { [weak self] in
             guard let self else { return }
             cancelAnnouncement = nil
             isAnnouncing = false
@@ -201,7 +196,7 @@ public enum PopupPolicy {
 
     func pointerDidExit() {
         guard isHovering, cancelHoverExit == nil else { return }
-        cancelHoverExit = schedule(Self.hoverExitDelay) { [weak self] in
+        cancelHoverExit = MainQueueTimer.start(after: Self.hoverExitDelay) { [weak self] in
             guard let self else { return }
             cancelHoverExit = nil
             isHovering = false
