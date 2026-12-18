@@ -40,7 +40,9 @@ if [ "${pending:-0}" != 0 ]; then
   echo "Only the run can show: the OpenAI key's quota (429) and whether the model's answer passes release_notes.py apply. Run it again if either fails; nothing is changed before the pull request opens."
 else
   echo "Next step: Release (no changesets pending on develop ${develop:0:8})."
-  check=$(python3 -I -B "$tree/scripts/changeset.py" check 2>&1) && ok "$check" || bad "$check"
+  version=$(sed -n 's/^version \(.*\); .*/\1/p' <<< "$status")
+  grep -q "^### $version\$" "$tree/Packages/ARCH/Sources/Browsing/Resources/WhatsNew.md" \
+    && ok "the notes on develop are written for $version" || bad "WhatsNew.md on develop has no section for $version; run the Release notes step first"
   if [ "$develop" = "$main" ]; then bad "main is already at develop; there is nothing new to release"
   elif git merge-base --is-ancestor "$main" "$develop"; then ok "main fast-forwards to develop ($(git rev-list --count "$main..$develop") commits)"
   else bad "main is not behind develop; it cannot fast-forward"; fi

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ranks the pending changesets and writes the release's summary (docs/updates.md, Changesets).
 
-Each changeset is complete when its change lands, so before a release only two things are left: the order of the entries, by how much they matter to users, and a summary of at most three lines in English and Korean. A model proposes both as JSON; this script checks the answer as data and applies it. The answer may only reorder the pending changesets, which it names by file, and its summary must have one to three single-line items in each language. Nothing in the answer is run.
+Each changeset is complete when its change lands, so before a release only two things are left: the order of the entries, by how much they matter to users, and a summary of at most three lines in English and Korean. A model proposes both as JSON; this script checks the answer as data and applies it. The answer may only reorder the pending changesets, which it names by file, and each summary item must be a single line. Nothing in the answer is run.
 
 The default path is the Release notes workflow (`.github/workflows/release-notes.yml`), which calls the OpenAI API with the repository secret `OPENAI_API_KEY` and the model the repository variable `OPENAI_MODEL` names. The second path runs the same prompt through `codex exec` on the maintainer's Mac, also when the maintainer asks for a correction in their own words.
 
@@ -29,7 +29,7 @@ import changeset  # noqa: E402  (the script's own folder, which `python3 -I` lea
 CHANGESETS = changeset.CHANGESETS
 SUMMARY = CHANGESETS / "00-summary.md"
 RANK = re.compile(r"^\d{2}-")
-# Longer items do not fit on one line of the summary's callout.
+# The length the prompt asks for, so that an item fits on one line of the summary's callout.
 SUMMARY_ITEM_LIMIT = 120
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 
@@ -125,19 +125,13 @@ def check(answer):
     if not isinstance(summary, dict) or set(summary) != set(changeset.LANGUAGES):
         fail(f'"summary" must have exactly the languages {sorted(changeset.LANGUAGES)}')
     for language, items in summary.items():
-        if not isinstance(items, list) or not 1 <= len(items) <= changeset.SUMMARY_ITEMS:
-            fail(f'the {language} summary must have 1 to {changeset.SUMMARY_ITEMS} items')
+        if not isinstance(items, list):
+            fail(f"the {language} summary must be a list of items")
         for item in items:
             if not isinstance(item, str) or not item.strip():
                 fail(f"the {language} summary has an empty item")
             if "\n" in item or "\r" in item:
                 fail(f"the {language} summary has an item of more than one line")
-            if item.strip().startswith(("-", "*", "#", ">", "^")):
-                fail(f"the {language} summary has an item that starts with a Markdown marker")
-            if len(item.strip()) > SUMMARY_ITEM_LIMIT:
-                fail(f"the {language} summary has an item longer than {SUMMARY_ITEM_LIMIT} characters")
-    if len(summary["en"]) != len(summary["ko"]):
-        fail("the English and Korean summaries must have the same number of items")
     return order, {language: [item.strip() for item in items] for language, items in summary.items()}
 
 

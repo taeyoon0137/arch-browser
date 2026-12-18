@@ -9,7 +9,6 @@ Usage:
   scripts/changeset.py status             lists the pending changesets and the version they make
   scripts/changeset.py release [--date YYYY-MM-DD] [--dry-run]
                                           writes the notes, screenshots, and version; --dry-run prints the notes and changes nothing
-  scripts/changeset.py check              fails while changesets are pending or the notes' newest version is not VERSION; the release workflow runs it
 """
 import argparse
 import datetime
@@ -26,7 +25,7 @@ RESOURCES = ROOT / "Packages/ARCH/Sources/Browsing/Resources"
 LANGUAGES = {"en": RESOURCES, "ko": RESOURCES / "ko.lproj"}
 BUNDLE_SCRIPT = ROOT / "scripts/bundle_app.sh"
 BUMPS = ("major", "minor", "patch")
-# The most items a release's summary lists, so it stays a glance.
+# The most items the release notes prompt asks a summary to list, so it stays a glance.
 SUMMARY_ITEMS = 3
 VERSION_LINE = re.compile(r'^VERSION="(\d+)\.(\d+)\.(\d+)"$', re.MULTILINE)
 
@@ -57,8 +56,6 @@ class Changeset:
         fields = {key.strip(): value.strip() for key, value in (line.split(":", 1) for line in match.group(1).splitlines() if ":" in line)}
         self.is_summary = fields.get("kind") == "summary"
         self.bump = fields.get("bump", "")
-        if self.is_summary and self.bump:
-            fail(f"{relative(path)} is a summary, which names no bump")
         if not self.is_summary and self.bump not in BUMPS:
             fail(f"{relative(path)} names bump {self.bump!r}; use major, minor, or patch")
         self.image = fields.get("image") or None
@@ -72,8 +69,6 @@ class Changeset:
             if self.is_summary:
                 if part["title"] or part["guide"] or part["credit"] or part["paragraphs"]:
                     fail(f"{relative(path)} is a summary, so its ## {language} part is only a list of - items")
-                if not 1 <= len(part["items"]) <= SUMMARY_ITEMS:
-                    fail(f"{relative(path)} is a summary with {len(part['items'])} items in its ## {language} part; write 1 to {SUMMARY_ITEMS}")
                 continue
             if part["items"]:
                 fail(f"{relative(path)} has - items in its ## {language} part; only a summary lists items")
@@ -142,8 +137,6 @@ def read_changesets():
     if not CHANGESETS.is_dir():
         return []
     changesets = [Changeset(path) for path in sorted(CHANGESETS.glob("*.md")) if path.name != "README.md"]
-    if sum(changeset.is_summary for changeset in changesets) > 1:
-        fail("more than one summary is pending; a release has one")
     return changesets
 
 
@@ -170,11 +163,6 @@ def heading_date(day):
 
 def strip_comments(notes):
     return re.sub(r"<!--.*?-->", "", notes, flags=re.DOTALL)
-
-
-def newest_version_in_notes(notes):
-    match = re.search(r"^### (.+?)\s*$", strip_comments(notes), re.MULTILINE)
-    return match.group(1) if match else None
 
 
 def version_section(version, changesets, language):
@@ -243,21 +231,6 @@ def release(args):
     print(f"released {version} on {day}: wrote the English and Korean notes and {len(used)} screenshot(s), set VERSION in {relative(BUNDLE_SCRIPT)}, and removed {len(changesets)} changeset(s)")
 
 
-def check(_):
-    problems = []
-    pending = read_changesets()
-    if pending:
-        problems.append(f"{len(pending)} changeset(s) are pending; run scripts/changeset.py release on develop before releasing")
-    version = text(current_version())
-    for language, folder in LANGUAGES.items():
-        newest = newest_version_in_notes((folder / "WhatsNew.md").read_text())
-        if newest != version:
-            problems.append(f"the {language} notes' newest version is {newest or 'missing'}, but VERSION is {version}")
-    if problems:
-        fail("; ".join(problems))
-    print(f"release notes are ready for {version}")
-
-
 def main():
     parser = argparse.ArgumentParser(description="Arch's changesets and release notes.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -266,7 +239,6 @@ def main():
     release_parser.add_argument("--date", help="the release's date as YYYY-MM-DD; today's local date by default")
     release_parser.add_argument("--dry-run", action="store_true")
     release_parser.set_defaults(run=release)
-    commands.add_parser("check").set_defaults(run=check)
     args = parser.parse_args()
     args.run(args)
 

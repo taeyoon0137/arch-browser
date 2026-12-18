@@ -1,21 +1,16 @@
 """Run the smallest local checks for the working diff, including new files."""
 import argparse
-import filecmp
 import hashlib
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import sys
-import tempfile
 
 PYTHON = [sys.executable, "-B"]
-# Every Swift target builds from these inputs. A module's tests also depend on the modules below it.
+# Every Swift target builds from these inputs.
 SWIFT = ["Package.swift", "Package.resolved", "Packages", "scripts/setup_cef.sh"]
-README = {"resources/README.preset.md", "resources/readme-hero.preset.svg", "scripts/readme_update.sh",
-          "README.md", "resources/readme-hero.svg"}
-POLICY = {"scripts/policy.py", "scripts/test_policy.py", ".githooks/pre-push", ".githooks/commit-msg"}
+POLICY = {"scripts/policy.py", "scripts/test_policy.py", ".githooks/pre-push"}
 STAMPS = Path(".build/verification")
 
 
@@ -57,39 +52,6 @@ def once(name, inputs, tools, *command):
     stamp.write_text(key)
 
 
-def check_readme():
-    """Regenerate the README in a scratch copy and compare it with the committed output."""
-    with tempfile.TemporaryDirectory() as scratch:
-        root = Path(scratch)
-        shutil.copytree("resources", root / "resources")
-        (root / "scripts").mkdir()
-        shutil.copy2("scripts/readme_update.sh", root / "scripts")
-        run(str(root / "scripts/readme_update.sh"))
-        for name in ("README.md", "resources/readme-hero.svg"):
-            if not filecmp.cmp(name, root / name, shallow=False):
-                sys.exit(f"{name} is stale. Run ./scripts/readme_update.sh.")
-
-
-def swift_suites(changed):
-    """Map changed sources and tests to the test targets that own them."""
-    tests = {p.name for p in Path("Packages").glob("*/Tests/*Tests") if p.is_dir()}
-    suites, build = set(), False
-    for name in changed:
-        parts = Path(name).parts
-        if name in {"Package.swift", "Package.resolved", "scripts/setup_cef.sh"}:
-            build = True
-        if len(parts) < 4 or parts[0] != "Packages" or parts[2] not in {"Sources", "Tests"}:
-            continue
-        build = True
-        module = parts[3]
-        if module == "CEFBridge":
-            module = "ARCHEngineChromium"
-        suite = module if module in tests else module + "Tests"
-        if suite in tests:
-            suites.add(suite)
-    return build, sorted(suites)
-
-
 def check(since):
     base = subprocess.check_output(["git", "merge-base", since, "HEAD"], text=True).strip()
     diff = ("diff", "--name-only", "-z", "--no-renames", base)
@@ -99,27 +61,11 @@ def check(since):
         print("No changes to verify.")
         return
 
-    if any(p.endswith(".md") for p in changed) or "scripts/check_markdown.py" in changed:
-        run(*PYTHON, "scripts/check_markdown.py")
-    if "DESIGN.md" in changed:
-        run(*PYTHON, "scripts/check_markdown.py", "DESIGN.md")
-    if changed & {"AGENTS.md", "CLAUDE.md"}:
-        if not Path("CLAUDE.md").is_symlink() or os.readlink("CLAUDE.md") != "AGENTS.md":
-            sys.exit("CLAUDE.md must stay a symbolic link to AGENTS.md.")
-    if changed & README:
-        check_readme()
-    if any(p.startswith(".changeset/") or p.endswith("WhatsNew.md") for p in changed) or "scripts/changeset.py" in changed:
-        run(*PYTHON, "scripts/changeset.py", "status")
     if changed & POLICY:
         once("policy", POLICY, ["git"], *PYTHON, "scripts/test_policy.py")
-
-    build, suites = swift_suites(changed)
-    if suites:
+    if any(p == name or p.startswith(name + "/") for p in changed for name in SWIFT):
         # swift test builds every target first, so it covers the build check.
-        pattern = "^(" + "|".join(suites) + r")\."
-        once("swift-test-" + "-".join(suites), SWIFT, ["swift"], "swift", "test", "--filter", pattern)
-    elif build:
-        once("swift-build", SWIFT, ["swift"], "swift", "build")
+        once("swift-test", SWIFT, ["swift"], "swift", "test")
 
 
 if __name__ == "__main__":

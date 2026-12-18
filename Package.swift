@@ -111,7 +111,6 @@ let package = Package(
         .executableTarget(name: "ArchCLI", dependencies: ["AgentControl"], path: "Packages/ARCHApp/Sources/ArchCLI"),
         // A disposable app bundle starts this test executable with the real renderer and helper processes.
         .executableTarget(name: "ARCHEngineReadCheck", dependencies: ["ARCHEngineChromium", "CEFBridge"], path: "Packages/ARCHKit/Tests/ARCHEngineReadCheck"),
-        .executableTarget(name: "ARCHEngineInputCheck", dependencies: ["ARCHEngineChromium", "CEFBridge"], path: "Packages/ARCHKit/Tests/ARCHEngineInputCheck"),
         // Test helpers that every test target may use: `TestDefaults` makes defaults suites that leave no file in the user's Preferences folder.
         .target(name: "ARCHTestSupport", path: "Packages/ARCHKit/Tests/ARCHTestSupport"),
         // A test target stays only while it holds a test that meets the bar in `AGENTS.md` (Keep automated tests and checks to the minimum). Before removing one, move the `Fixtures` that the plan's manual checks use.

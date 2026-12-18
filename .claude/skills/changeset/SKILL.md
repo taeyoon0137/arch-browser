@@ -9,7 +9,7 @@ Arch's release notes begin with changesets in `.changeset/`. For each user-facin
 
 ## With each change: the changeset
 
-For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request. A `Feat` or `Fix` pull request fails the check in `scripts/policy.py` unless it adds a changeset other than `.changeset/README.md`.
+For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request. A `Feat` or `Fix` pull request adds a changeset other than `.changeset/README.md`. No script enforces this. The pull request review checks it (`.claude/skills/arch-pr/SKILL.md`).
 
 - Choose `.changeset/templates/feature.md` for a feature or `.changeset/templates/fix.md` for a fix. Copy the template into `.changeset/`. Name the copy after the change, using lowercase words separated by hyphens, as in `.changeset/keep-mac-awake.md`. Leave out the rank number.
 - In the front matter, use `bump: minor` for something new or `bump: patch` for a fix.
@@ -63,7 +63,7 @@ Persona나 Space를 바꿔도 사이드바의 미디어 카드가 그대로 남�
 ```
 
 - Use `bump: minor` when users gain a feature, a setting, a command, or a new place to find something. Use `patch` for fixes and `major` only when the maintainer requests a major release. The first release after 0.x is 1.0.0 regardless of the bumps.
-- Give the release summary its own file, `.changeset/00-summary.md`. Include `kind: summary` in the front matter and omit the bump. In each of `## en` and `## ko`, write at most three `- ` items, each short enough to fit on one line. Summarize only what the release's changesets say. The script `scripts/changeset.py` rejects more than three items. Arch Changes displays the list under Summary in a callout below the version number. Versions without a summary have no callout.
+- Give the release summary its own file, `.changeset/00-summary.md`. Include `kind: summary` in the front matter and omit the bump. In each of `## en` and `## ko`, write at most three `- ` items, each short enough to fit on one line. Summarize only what the release's changesets say. Arch Changes displays the list under Summary in a callout below the version number. Versions without a summary have no callout.
 - Omit changesets for internal work users cannot notice, such as refactors, tests, scripts, and documentation. You may include a changeset for a significant performance improvement.
 - Include both `## en` and `## ko`. They must say the same thing.
 - Never repeat the page name, Arch Changes, or the version heading in a feature title. Each version already appears under its own number. The script rejects a feature if either language lacks a `###` title.

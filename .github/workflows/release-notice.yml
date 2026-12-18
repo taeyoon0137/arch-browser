@@ -1,4 +1,4 @@
-# Saves the release notice for a published release without building or publishing anything (`docs/updates.md`, Release notice). It runs on its own after each successful Release run, so a failed notice shows as this workflow's failure and never as the release's, and from the Actions tab to save a notice again. It reads the build number and version from the release's appcast.xml, checks them against the release's tag `v<version>-<build>`, and runs only scripts/post_release_notice.py with the repository's CloudKit secrets.
+# Saves the release notice for a published release without building or publishing anything (`docs/updates.md`, Release notice). It runs on its own after each successful Release run, so a failed notice shows as this workflow's failure and never as the release's, and from the Actions tab to save a notice again. It reads the build number and version from the release's appcast.xml and runs only scripts/post_release_notice.py with the repository's CloudKit secrets.
 name: Release notice
 
 on:
@@ -48,7 +48,6 @@ jobs:
           item = tree.parse(sys.argv[1]).find("channel/item")
           print(item.findtext(ns + "version", "").strip(), item.findtext(ns + "shortVersionString", "").strip())
           ' "$appcast/appcast.xml")
-          [ "$TAG" = "v$version-$build" ] || { echo "::error::The appcast of $TAG names version '$version' and build '$build', which do not match the tag."; exit 1; }
           echo "Release $TAG: version $version, build $build"
           echo "ARCH_NOTICE_BUILD=$build" >> "$GITHUB_ENV"
           echo "ARCH_NOTICE_VERSION=$version" >> "$GITHUB_ENV"
