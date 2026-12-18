@@ -40,10 +40,9 @@ extension AIAgentKind {
         }
     }
 
-    /// The tool in the login shell's PATH, or in `searchPath` when given.
-    public func locateExecutable(searchPath: String? = nil) async -> URL? {
-        guard let searchPath else { return await AICommandLineConfiguration.locateExecutable(named: executableName) }
-        return AICommandLineConfiguration.locate(executableName, searchPath: searchPath)
+    /// The tool in the login shell's PATH.
+    public func locateExecutable() async -> URL? {
+        await AICommandLineConfiguration.locateExecutable(named: executableName)
     }
 }
 
@@ -126,8 +125,8 @@ struct AIAgentCommandResult: Sendable {
 
 /// Runs a preset's tool once for its version, status, help, or probe output, which the Claude Code and Codex presets read before Arch trusts the tool.
 enum AIAgentCommand {
-    /// Runs the tool in a new empty folder under TMPDIR and ends it on cancellation or after `timeout`.
-    static func run(_ executable: URL, _ arguments: [String], environment: [String: String], input: Data = Data(), timeout: Duration = .seconds(30)) async throws -> AIAgentCommandResult {
+    /// Runs the tool in a new empty folder under TMPDIR and ends it on cancellation or after 30 seconds.
+    static func run(_ executable: URL, _ arguments: [String], environment: [String: String], input: Data = Data()) async throws -> AIAgentCommandResult {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Arch-\(UUID().uuidString)", isDirectory: true)
         let name = executable.lastPathComponent
         do {
@@ -143,7 +142,7 @@ enum AIAgentCommand {
             throw AIAgentToolError(detail: localized("\(name) could not start: \(String(cString: strerror(error.code.rawValue)))."))
         }
         let deadline = Task {
-            guard (try? await Task.sleep(for: timeout)) != nil else { return false }
+            guard (try? await Task.sleep(for: Duration.seconds(30))) != nil else { return false }
             process.terminate()
             return true
         }
@@ -231,10 +230,10 @@ final class AIAgentProbeStore {
 // MARK: - Environment and output lines
 
 extension AICommandLineConfiguration {
-    /// The minimal environment and the configured variables, which take precedence. PATH is the login shell's, or this app's when the shell cannot tell, after the executable's own folder, so a script finds an interpreter installed beside it; a configured PATH replaces it. A preset also takes the tool's folder variable (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) from the login shell, as the built-in terminal's sign-in does, and its environment never carries an API key or token, so the tool uses its own sign-in. Tests give `loginShell`.
-    func runEnvironment(loginShell: @Sendable () async -> [String: String]? = { await LoginShell.shared.environment() }) async -> [String: String] {
+    /// The minimal environment and the configured variables, which take precedence. PATH is the login shell's, or this app's when the shell cannot tell, after the executable's own folder, so a script finds an interpreter installed beside it; a configured PATH replaces it. A preset also takes the tool's folder variable (`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) from the login shell, as the built-in terminal's sign-in does, and its environment never carries an API key or token, so the tool uses its own sign-in.
+    func runEnvironment() async -> [String: String] {
         var environment = LoginShell.baseEnvironment
-        let shell = self.environment["PATH"] == nil || agent != nil ? await loginShell() : nil
+        let shell = self.environment["PATH"] == nil || agent != nil ? await LoginShell.shared.environment() : nil
         if self.environment["PATH"] == nil {
             let searchPath = shell?["PATH"] ?? environment["PATH"] ?? ""
             var folders = [executable.deletingLastPathComponent().path]

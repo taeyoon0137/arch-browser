@@ -166,14 +166,6 @@ struct WebExtensionActionsSection: View {
     }
 }
 
-/// Reads which extension a store page's address or typed text names (`docs/web-store.md`, Install flow): `WebStore`'s readers, or in tests readers with hosts that stand in for the store's.
-struct WebStoreReader {
-    var page: (URL) -> String? = WebStore.extensionID(in:)
-    var text: (String) -> String? = WebStore.extensionID(from:)
-
-    static let store = WebStoreReader()
-}
-
 /// The Web Store row at the top of the popover's Extensions group on a store page (`docs/web-store.md`, Entry points), which names no Persona.
 enum WebStorePageRow: Equatable {
     /// Install This Extension…, for the extension's identifier.
@@ -182,8 +174,8 @@ enum WebStorePageRow: Equatable {
     case installed(String)
 
     /// The row for a tab at `pageURL`, or nil when it is not a store page. `installedName` names the tab's Persona's plugin of an extension identifier, or gives nil while it has none.
-    init?(pageURL: URL?, installedName: (String) -> String?, reader: WebStoreReader = .store) {
-        guard let pageURL, let id = reader.page(pageURL) else { return nil }
+    init?(pageURL: URL?, installedName: (String) -> String?) {
+        guard let pageURL, let id = WebStore.extensionID(in: pageURL) else { return nil }
         self = installedName(id).map(Self.installed) ?? .install(id)
     }
 

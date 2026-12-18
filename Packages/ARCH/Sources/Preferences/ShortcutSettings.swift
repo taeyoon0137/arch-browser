@@ -50,7 +50,8 @@ public final class ShortcutSettings: ObservableObject {
     /// The titles of the changing menus, whose items' default shortcuts give way to other commands'.
     private var changingMenus: Set<String> = []
 
-    init(defaults: UserDefaults = .standard) {
+    init() {
+        let defaults: UserDefaults = .standard
         self.defaults = defaults
         let saved = defaults.dictionary(forKey: Self.defaultsKey) as? [String: [String: Any]] ?? [:]
         choices = saved.mapValues { KeyShortcut(propertyList: $0) }

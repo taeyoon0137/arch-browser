@@ -10,8 +10,8 @@ enum AgentSessionSkills {
     static let folderName = "arch-skills"
 
     /// API models use the same user skill folders as the installed CLIs. All discovery and file access go through the session's existing tools.
-    static func userInstructions(environment: [String: String], accountHomeFolder: URL = FileManager.default.homeDirectoryForCurrentUser) -> String {
-        let installer = AgentSkillInstaller(accountHomeFolder: accountHomeFolder, environment: environment)
+    static func userInstructions(environment: [String: String]) -> String {
+        let installer = AgentSkillInstaller(accountHomeFolder: FileManager.default.homeDirectoryForCurrentUser, environment: environment)
         let destinations = AgentSkillInstaller.Target.allCases.compactMap { try? installer.destination(for: .target($0), skillName: AgentHarness.entrySkillName) }
         let folders = Array(Set(destinations.map { $0.skillsFolder.path })).sorted()
         let caches = destinations.filter { $0.place != .target(.codex) }.map { $0.skillsFolder.deletingLastPathComponent().appendingPathComponent("plugins/cache", isDirectory: true).path }

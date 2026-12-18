@@ -45,12 +45,12 @@ public struct AIRequest: Sendable {
     public var knownProviders: [AIProviderID: String]? = nil
 
     public init(feature: AIFeatureID, instructions: String? = nil, messages: [AIMessage],
-                tools: [AITool] = [], output: AIOutputFormat = .text, maxOutputTokens: Int? = nil, pinnedModel: AIModelRef? = nil,
+                output: AIOutputFormat = .text, maxOutputTokens: Int? = nil, pinnedModel: AIModelRef? = nil,
                 route: AIRouteChoice? = nil, recordsContent: Bool = true) {
         self.feature = feature
         self.instructions = instructions
         self.messages = messages
-        self.tools = tools
+        self.tools = []
         self.output = output
         self.maxOutputTokens = maxOutputTokens
         self.pinnedModel = pinnedModel
@@ -156,15 +156,13 @@ public struct AIDownloadInfo: Sendable {
     public var sourceURL: URL?
     /// The page that started the download.
     public var pageURL: URL?
-    public var pageTitle: String?
 
-    public init(filename: String, mediaType: String? = nil, byteCount: Int64? = nil, sourceURL: URL? = nil, pageURL: URL? = nil, pageTitle: String? = nil) {
+    public init(filename: String, mediaType: String? = nil, byteCount: Int64? = nil, sourceURL: URL? = nil, pageURL: URL? = nil) {
         self.filename = filename
         self.mediaType = mediaType
         self.byteCount = byteCount
         self.sourceURL = sourceURL
         self.pageURL = pageURL
-        self.pageTitle = pageTitle
     }
 }
 

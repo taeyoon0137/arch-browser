@@ -402,18 +402,14 @@ public struct SpaceBackgroundView: View {
 
 /// A card of controls on the space's glass, such as a Settings page: the system's window material, denser than the sidebar's, under the current space's wash, so that the card takes the same hue as the glass around it and turns opaque with it while the window is inactive.
 public struct SpaceCardBackground: View {
-    var cornerRadius: CGFloat
     @Environment(\.spaceTheme) private var theme
 
-    public init(cornerRadius: CGFloat = 0) {
-        self.cornerRadius = cornerRadius
-    }
+    public init() {}
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         ZStack {
-            WindowMaterialView(material: .windowBackground, cornerRadius: cornerRadius)
-            shape.fill(LinearGradient(colors: theme.backgroundColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+            WindowMaterialView(material: .windowBackground)
+            Rectangle().fill(LinearGradient(colors: theme.backgroundColors, startPoint: .topLeading, endPoint: .bottomTrailing))
         }
         .animation(.easeInOut(duration: 0.25), value: theme)
     }

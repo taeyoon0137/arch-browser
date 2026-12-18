@@ -62,9 +62,9 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
     /// The outside client's agent run the entry belongs to: the run's own entry and each of its tool calls, which count toward the run's limits rather than the client's own calls.
     public var runID: UUID?
 
-    public init(id: UUID = UUID(), date: Date, event: Event, grantID: UUID? = nil, sessionID: UUID? = nil, hookID: UUID? = nil, hookRunID: UUID? = nil, clientName: String, personaID: UUID? = nil, tool: String? = nil, toolClass: String? = nil,
+    public init(date: Date, event: Event, grantID: UUID? = nil, sessionID: UUID? = nil, hookID: UUID? = nil, hookRunID: UUID? = nil, clientName: String, personaID: UUID? = nil, tool: String? = nil, toolClass: String? = nil,
                 site: String? = nil, decision: Decision? = nil, rule: String? = nil, outcome: String? = nil, model: String? = nil, runID: UUID? = nil) {
-        self.id = id
+        self.id = UUID()
         self.date = date
         self.event = event
         self.grantID = grantID
@@ -105,16 +105,14 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
     @Published public private(set) var entries: [AgentActivityEntry] = []
     let fileURL: URL
     private let now: () -> Date
-    private let entryLimit: Int
     private var pendingSave: DispatchWorkItem?
     /// The entries that stay out of the file.
     private var memoryOnlyIDs: Set<UUID> = []
 
-    /// Tests give a smaller `keptEntries`.
-    init(fileURL: URL, now: @escaping () -> Date, keptEntries: Int = AgentActivityLog.keptEntries) {
+    /// Loads the saved entries, dropping those past `keptDays` and `keptEntries`, and sets aside a file that does not decode.
+    init(fileURL: URL, now: @escaping () -> Date) {
         self.fileURL = fileURL
         self.now = now
-        entryLimit = keptEntries
         guard let data = try? Data(contentsOf: fileURL) else { return }
         if let file = try? Self.decoder.decode(File.self, from: data) {
             entries = file.entries
@@ -200,10 +198,10 @@ public struct AgentActivityEntry: Codable, Identifiable, Equatable, Sendable {
         entries.removeAll { $0.date < cutoff }
     }
 
-    /// Drops the oldest entries above the configured count limit.
+    /// Drops the oldest entries above `keptEntries`.
     private func dropOverflowingEntries() {
-        guard entries.count > entryLimit else { return }
-        entries.removeFirst(entries.count - entryLimit)
+        guard entries.count > Self.keptEntries else { return }
+        entries.removeFirst(entries.count - Self.keptEntries)
     }
 
     /// Combines rapid changes into one file write, like the AI usage store.

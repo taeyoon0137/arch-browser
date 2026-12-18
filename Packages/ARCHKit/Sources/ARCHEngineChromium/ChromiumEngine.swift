@@ -82,7 +82,8 @@ public final class ChromiumEngine: Engine {
     }
 
     /// Makes `link` a link to `folder`. A folder already at `link`, as an earlier build or Chromium left, would hide every host of the app's folder from Chromium's extensions, whose native apps then stay out of reach ("Specified native messaging host not found."), so its items move to `folder`, where an item of the same name that `folder` holds stays and the moved one is set aside beside `link`, and the link takes its place. A link to another place, as one to an earlier home, is replaced. Another kind of item stays.
-    static func linkNativeMessagingHosts(at link: URL, to folder: URL, fileManager: FileManager = .default) {
+    static func linkNativeMessagingHosts(at link: URL, to folder: URL) {
+        let fileManager: FileManager = .default
         let destination = folder.standardizedFileURL.path
         if let type = (try? fileManager.attributesOfItem(atPath: link.path))?[.type] as? FileAttributeType {
             switch type {
@@ -336,7 +337,8 @@ public final class ChromiumBrowser: EngineBrowser {
         }
     }
     /// The domains of the cookies that can carry a session with an identity provider, once each, lowercased: cookies that are secure, unexpired, and `SameSite=None`, the only ones that a federated sign-in's request for the provider's accounts carries. A domain cookie keeps its leading dot and reaches the domain's subdomains too; a host-only cookie, without the dot, reaches its host alone. A provider that a cookie like that reaches may still have the user signed in, so a sign-out the profile recorded for it is forgotten; one that no such cookie reaches keeps its record.
-    static func identityProviderCookieDomains(of cookies: [EngineCookie], now: Date = Date()) -> [String] {
+    static func identityProviderCookieDomains(of cookies: [EngineCookie]) -> [String] {
+        let now = Date()
         var seen = Set<String>()
         return cookies.compactMap { cookie in
             guard cookie.isSecure, cookie.sameSite == .noRestriction, cookie.expires.map({ $0 > now }) ?? true else { return nil }
@@ -1231,10 +1233,10 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
 
     /// The items the adapter hands the tab: the spelling and editing items CEF can run, aimed at `target` where they have no target of their own, then macOS's text items, whose submenus' actions go to `pageView`, Chromium's page view under the click, and whose Look Up and Translate open at `location` in `anchor`.
     static func contextMenuItems(misspelledWord: String, suggestions: [String], element: EngineContextMenuElement, editCommands: ARCHCEFEditCommand, target: AnyObject?,
-                                 pageView: NSView?, anchor: NSView, at location: NSPoint, panels: EngineTextMenuItems.Panels? = nil) -> [NSMenuItem] {
+                                 pageView: NSView?, anchor: NSView, at location: NSPoint) -> [NSMenuItem] {
         let engineItems = engineMenuItems(misspelledWord: misspelledWord, suggestions: suggestions, element: element, editCommands: editCommands, pageView: pageView)
         engineItems.filter { $0.target == nil }.forEach { $0.target = target }
-        return engineItems + EngineTextMenuItems.items(for: element, pageView: pageView, anchor: anchor, at: location, panels: panels)
+        return engineItems + EngineTextMenuItems.items(for: element, pageView: pageView, anchor: anchor, at: location)
     }
 
     /// Whether the menu offers Continuity Camera's import: in a field that holds no password, and on a file input.

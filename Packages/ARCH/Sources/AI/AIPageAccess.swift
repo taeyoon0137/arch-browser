@@ -240,7 +240,7 @@ struct AIPartPolicy {
         case .page(let page): return page.title.count + page.text.count
         case .selection(let selection): return selection.pageTitle.count + selection.text.count
         case .file(let file): return AIPartText.text(of: file)?.count ?? 0
-        case .download(let download): return download.filename.count + (download.pageTitle?.count ?? 0)
+        case .download(let download): return download.filename.count
         case .toolCall(let call): return call.arguments.count
         case .toolResult(let result): return result.parts.reduce(0) { $0 + characterCount(of: $1) }
         }
@@ -291,7 +291,6 @@ enum AIPartText {
             if let byteCount = download.byteCount { attributes.append(("bytes", String(byteCount))) }
             if let source = download.sourceURL { attributes.append(("source", source.absoluteString)) }
             if let page = download.pageURL { attributes.append(("page", page.absoluteString)) }
-            if let title = download.pageTitle { attributes.append(("page-title", title)) }
             return block("download", attributes, "")
         case .file, .toolCall, .toolResult:
             return nil

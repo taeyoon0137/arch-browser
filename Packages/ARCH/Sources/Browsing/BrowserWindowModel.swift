@@ -1661,14 +1661,14 @@ public enum BrowserWindowKind {
         showAgentPanel(.composer(context))
     }
 
-    /// File ▸ New Agent Task: the composer for this Persona and space, with `text` as the task and the selected tab available to attach.
-    public func showAgentComposer(text: String = "") {
+    /// File ▸ New Agent Task: the composer for this Persona and space, with an empty task and the selected tab available to attach.
+    public func showAgentComposer() {
         // Explicit new tasks dismiss the surfaces that would intercept the draft's clicks and keys.
         isLibraryVisible = false
         showsAgentConversations = false
         if commandPaletteMode != nil { dismissCommandPalette() }
         cancelTabSwitcher()
-        let context = agentComposerContext(text: text)
+        let context = agentComposerContext()
         context.attachesTab = false
         showAgentPanel(.composer(context))
     }
@@ -1704,10 +1704,10 @@ public enum BrowserWindowKind {
     }
 
     /// Ask Agent beside the find bar's Not found (docs/agents.md, In the browser ▸ Starting a session): the palette's Ask Agent offer for a task that asks for what the search names on this page, with the selected tab attached. Nil while the search finds something or nothing is typed, while no connected model can run a session or the window cannot start one (`canStartAgentTask`), and while the page cannot be shared with an agent or AI is off for its site.
-    func findAskAgentOffer(settings: AISettingsStore? = nil) -> AskAgentOffer? {
+    func findAskAgentOffer() -> AskAgentOffer? {
         guard let url = selectedTab?.url,
               let task = Self.findAgentTask(isFindBarVisible: isFindBarVisible, numberOfMatches: findResult?.numberOfMatches, search: findText,
-                                            pageAllowsAI: (settings ?? AIService.shared.settings).allowsAI(on: url)) else { return nil }
+                                            pageAllowsAI: AIService.shared.settings.allowsAI(on: url)) else { return nil }
         let context = agentComposerContext()
         guard context.attachableTab != nil else { return nil }
         return AskAgentOffer(text: task, canRunSession: canStartAgentTask, context: context)
@@ -1727,8 +1727,8 @@ public enum BrowserWindowKind {
     }
 
     /// Continue as Agent Task in the page reader and the question popover, whose questions are about the selected tab's page: the composer with the question and that tab.
-    func continueAsAgentTask(_ question: String, from source: AgentHandoffSource, excerpt: AgentReaderExcerpt?, settings: AISettingsStore? = nil) {
-        let settings = settings ?? AIService.shared.settings
+    func continueAsAgentTask(_ question: String, from source: AgentHandoffSource, excerpt: AgentReaderExcerpt?) {
+        let settings = AIService.shared.settings
         guard !isSelectedPageCovered, let tab = selectedTab, tab.id == source.tabID, tab.documentID == source.documentID,
               let url = tab.url, url == source.url, settings.allowsAI(on: url) else { return }
         if let id = source.questionID {

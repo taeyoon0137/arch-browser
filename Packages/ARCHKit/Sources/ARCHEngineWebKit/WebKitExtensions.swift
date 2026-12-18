@@ -15,8 +15,6 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
     /// The windows of the last `setWindows(_:focusedWindowID:)` call, in the app's order, each with the profile's tabs only.
     private var windows: [WebKitExtensionWindow] = []
     private var focusedWindow: WebKitExtensionWindow?
-    /// Where `setWindows(_:focusedWindowID:)` reports what changed: the controller, or a test's recorder.
-    lazy var windowEvents: any WebKitExtensionWindowEvents = controller
     /// The web contents that opened at a page of an extension the profile has not loaded, as restored tabs do before the app loads the extensions, until the extension loads or they navigate elsewhere.
     private let waitingPages = NSHashTable<WebKitWebContents>.weakObjects()
     /// Whether the profile keeps its website data in memory only, as a private window's does: its extensions then get access to private data (`WKWebExtensionContext.hasAccessToPrivateData`), and its windows tell them they are private. WebKit's headers ask that private web views use a non-persistent `WKWebsiteDataStore` and a `WKUserContentController` of their own, which every web view of such a profile has, since each starts from a configuration of its own.
@@ -191,33 +189,33 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
         }
         let isReplaced = { (tab: WebKitExtensionTab) in replacedTabs.values.contains { $0 === tab } }
         for window in windows where !previousWindows.contains(where: { $0 === window }) {
-            windowEvents.didOpenWindow(window)
+            controller.didOpenWindow(window)
         }
         for (key, place) in previousPlaces where places[key] == nil && windows.contains(where: { $0 === place.window }) && !isReplaced(place.tab) {
-            windowEvents.didCloseTab(place.tab, windowIsClosing: false)
+            controller.didCloseTab(place.tab, windowIsClosing: false)
         }
         for (key, place) in places {
             guard let previous = previousPlaces[key] else {
                 if let replaced = replacedTabs[key] {
-                    windowEvents.didReplaceTab(replaced, with: place.tab)
+                    controller.didReplaceTab(replaced, with: place.tab)
                 } else {
-                    windowEvents.didOpenTab(place.tab)
+                    controller.didOpenTab(place.tab)
                 }
                 continue
             }
-            if previous.window !== place.window { windowEvents.didMoveTab(place.tab, from: previous.index, in: previous.window) }
+            if previous.window !== place.window { controller.didMoveTab(place.tab, from: previous.index, in: previous.window) }
         }
         // A window closes after its tabs that moved to another window have left it.
         for window in previousWindows where !windows.contains(where: { $0 === window }) {
-            for tab in window.tabs where places[ObjectIdentifier(tab)] == nil && !isReplaced(tab) { windowEvents.didCloseTab(tab, windowIsClosing: true) }
-            windowEvents.didCloseWindow(window)
+            for tab in window.tabs where places[ObjectIdentifier(tab)] == nil && !isReplaced(tab) { controller.didCloseTab(tab, windowIsClosing: true) }
+            controller.didCloseWindow(window)
         }
         for window in windows {
             guard let active = window.activeTab, let previous = previousActiveTabs[window.id], previous !== active,
                   replacedTabs[ObjectIdentifier(active)] !== previous else { continue }
-            windowEvents.didActivateTab(active, previousActiveTab: previous)
+            controller.didActivateTab(active, previousActiveTab: previous)
         }
-        if focusedWindow !== previousFocus { windowEvents.didFocusWindow(focusedWindow) }
+        if focusedWindow !== previousFocus { controller.didFocusWindow(focusedWindow) }
     }
 
     /// Where the windows list each tab, by the tab's object.
@@ -341,22 +339,6 @@ final class WebKitExtensions: NSObject, EngineExtensions, WKWebExtensionControll
         }
     }
 }
-
-/// The controller's calls through which `setWindows(_:focusedWindowID:)` tells the extensions what changed, so that a test can record them in the controller's place.
-@available(macOS 15.4, *) @MainActor
-protocol WebKitExtensionWindowEvents: AnyObject {
-    func didOpenWindow(_ newWindow: any WKWebExtensionWindow)
-    func didCloseWindow(_ closedWindow: any WKWebExtensionWindow)
-    func didFocusWindow(_ focusedWindow: (any WKWebExtensionWindow)?)
-    func didOpenTab(_ newTab: any WKWebExtensionTab)
-    func didCloseTab(_ closedTab: any WKWebExtensionTab, windowIsClosing: Bool)
-    func didActivateTab(_ activatedTab: any WKWebExtensionTab, previousActiveTab previousTab: (any WKWebExtensionTab)?)
-    func didMoveTab(_ movedTab: any WKWebExtensionTab, from index: Int, in oldWindow: (any WKWebExtensionWindow)?)
-    func didReplaceTab(_ oldTab: any WKWebExtensionTab, with newTab: any WKWebExtensionTab)
-}
-
-@available(macOS 15.4, *)
-extension WKWebExtensionController: WebKitExtensionWindowEvents {}
 
 /// Where the last report listed a tab.
 @available(macOS 15.4, *)

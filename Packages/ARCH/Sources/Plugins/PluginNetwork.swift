@@ -91,9 +91,9 @@ final class PluginNetworkFetch: @unchecked Sendable {
     /// The most redirects the request follows, or nil for no limit.
     let redirectLimit: Int?
 
-    init(hosts: [PluginNetworkHost], redirectLimit: Int? = PluginRedirectSetting.limit) {
+    init(hosts: [PluginNetworkHost]) {
         self.hosts = hosts
-        self.redirectLimit = redirectLimit
+        self.redirectLimit = PluginRedirectSetting.limit
     }
 
     func run(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -128,8 +128,9 @@ final class PluginNetworkFetch: @unchecked Sendable {
     }
 
     /// When the whole request ends: its `timeoutInterval` from now when that is finite and above 0, and otherwise never.
-    static func deadline(of request: URLRequest, from now: Date = Date()) -> Date? {
-        request.timeoutInterval.isFinite && request.timeoutInterval > 0 ? now.addingTimeInterval(request.timeoutInterval) : nil
+    static func deadline(of request: URLRequest) -> Date? {
+        let now: Date = Date()
+        return request.timeoutInterval.isFinite && request.timeoutInterval > 0 ? now.addingTimeInterval(request.timeoutInterval) : nil
     }
 
     /// Sends the message to the first of the addresses that connects.

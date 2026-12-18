@@ -16,11 +16,6 @@ extension InstalledPlugin {
         browserPermissionSummaries + includedSummaries + grant.sites.map(\.accessSummary) + grant.siteAccessSummaries
     }
 
-    public var browserAccessBrief: [String]? {
-        guard let sitesBrief else { return nil }
-        return browserPermissionSummaries + includedSummaries + [sitesBrief] + grant.siteAccessSummaries
-    }
-
     private var browserPermissionSummaries: [String] {
         PluginPermission.allCases.filter(grant.permissions.contains).map(browserSummary(of:))
     }

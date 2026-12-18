@@ -25,9 +25,9 @@ public enum AppLocale {
         return Locale(components: components)
     }
 
-    /// `date` as `Date.formatted(date:time:)` writes it, in `locale`.
-    public static func string(from date: Date, date dateStyle: Date.FormatStyle.DateStyle, time timeStyle: Date.FormatStyle.TimeStyle, locale: Locale = current) -> String {
-        date.formatted(Date.FormatStyle(date: dateStyle, time: timeStyle).locale(locale))
+    /// `date` as `Date.formatted(date:time:)` writes it, in `current`.
+    public static func string(from date: Date, date dateStyle: Date.FormatStyle.DateStyle, time timeStyle: Date.FormatStyle.TimeStyle) -> String {
+        date.formatted(Date.FormatStyle(date: dateStyle, time: timeStyle).locale(current))
     }
 
     /// `items` joined as a list, such as "A, B, and C", in `locale`.

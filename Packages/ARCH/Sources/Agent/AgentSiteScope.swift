@@ -27,18 +27,16 @@ public enum AgentSite {
 /// The search engine's results page with only the search terms set (`SearchEngine.resultsURL` and its `q`), which is in every session's scope as an address, not as a site, so the engine's redirect endpoints are not.
 public struct AgentSearchResultsAddress: Equatable, Sendable {
     public var base: URL
-    public var termsParameter: String
 
-    public init(base: URL, termsParameter: String = "q") {
+    public init(base: URL) {
         self.base = base
-        self.termsParameter = termsParameter
     }
 
-    /// The same scheme, host, port, and path as `base`, and a query with the terms parameter alone, without a fragment.
+    /// The same scheme, host, port, and path as `base`, and a query with the `q` parameter alone, without a fragment.
     func matches(_ url: URL) -> Bool {
         guard let address = AgentSeenAddress(url), let results = AgentSeenAddress(base), address.origin == results.origin, address.path == results.path,
               url.fragment == nil, let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return false }
-        return items.count == 1 && items[0].name == termsParameter
+        return items.count == 1 && items[0].name == "q"
     }
 }
 

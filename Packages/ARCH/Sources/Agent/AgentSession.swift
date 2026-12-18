@@ -732,8 +732,8 @@ extension AgentAPISession: AgentSessionRunning {
     // MARK: Ending
 
     /// Ends the session: its calls stop waiting, and its CLI processes and folder go, with Codex's copy of the thread unless `keepingThread`.
-    func end(keepingThread: Bool, because reason: String = "The session was deleted.") async {
-        guard endAccess(because: reason) else { return }
+    func end(keepingThread: Bool) async {
+        guard endAccess(because: "The session was deleted.") else { return }
         await finishEnding(keepingThread: keepingThread)
     }
 

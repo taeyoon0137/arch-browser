@@ -70,9 +70,4 @@ import Foundation
             holder.browser.removeHTTPSignIns {}
         }
     }
-
-    /// Whether the agent has an answer kept, for tests.
-    func hasCredentials(of owner: UUID) -> Bool {
-        credentials[owner] != nil
-    }
 }

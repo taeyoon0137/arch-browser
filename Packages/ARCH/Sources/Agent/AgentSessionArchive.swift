@@ -142,7 +142,7 @@ final class AgentSessionArchive {
         queue.async { try? FileManager.default.removeItem(at: file) }
     }
 
-    /// Waits for queued writes, as tests and quitting need.
+    /// Waits for queued writes, as quitting needs.
     func finishWrites() {
         queue.sync {}
     }

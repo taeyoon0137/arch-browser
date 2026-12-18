@@ -122,7 +122,8 @@ extension BrowserSession {
 
     /// Opens a fresh local tab only while the remote row still belongs to an existing local space.
     @discardableResult
-    public func openRemoteTab(_ tab: RemoteTab, from group: RemoteTabGroup, select: Bool = true, now: Date = Date()) -> Tab? {
+    public func openRemoteTab(_ tab: RemoteTab, from group: RemoteTabGroup, select: Bool = true) -> Tab? {
+        let now = Date()
         guard let space = spaces.first(where: { $0.id == group.spaceID }),
               remoteTabs(in: space, now: now).contains(where: { $0.id == group.id && $0.tabs.contains(tab) }),
               let url = RemoteTab.address(tab.url) else { return nil }

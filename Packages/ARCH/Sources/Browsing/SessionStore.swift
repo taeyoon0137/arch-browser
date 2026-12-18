@@ -376,10 +376,9 @@ final class SessionStore {
         var version: Int?
     }
 
-    /// Runs the newest `snapshot` closure on the main thread half a second after the last call, or five seconds after the first call since the last capture while calls continue, and writes nothing when it returns nil. The file is written on `writeQueue`. `now` and `enqueue` let tests supply the clock and the main queue.
-    func scheduleSave(at now: DispatchTime = .now(),
-                      enqueue: (DispatchTime, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: $0, execute: $1) },
-                      _ snapshot: @escaping () -> SessionSnapshot?) {
+    /// Runs the newest `snapshot` closure on the main thread half a second after the last call, or five seconds after the first call since the last capture while calls continue, and writes nothing when it returns nil. The file is written on `writeQueue`.
+    func scheduleSave(_ snapshot: @escaping () -> SessionSnapshot?) {
+        let now: DispatchTime = .now()
         latestSnapshot = snapshot
         let limit = pendingSave?.limit ?? now + 5
         // A due capture or one already scheduled at the limit keeps its place on the main queue and uses the newest closure.
@@ -398,7 +397,7 @@ final class SessionStore {
             }
         }
         pendingSave = (work, deadline, limit)
-        enqueue(deadline, work)
+        DispatchQueue.main.asyncAfter(deadline: deadline, execute: work)
     }
 
     /// Saves in place of a scheduled write and waits for all earlier writes. Quitting checks the result.

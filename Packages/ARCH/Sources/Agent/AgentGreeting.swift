@@ -26,27 +26,18 @@ public final class AgentGreeting {
         var fastModels: () -> [AIModelRef]
     }
 
-    private let clock: () -> Date
     private var source: Source?
     /// The last greeting received and when its request started.
-    private(set) var latest: (text: String, date: Date)?
+    private var latest: (text: String, date: Date)?
     /// When the last request started, which spaces requests apart whether it succeeded or failed.
     private var lastAttempt: Date?
     /// The one request in flight.
-    private(set) var inFlight: Task<Void, Never>?
-    /// When the one-shot timer set at the last request fires.
-    private(set) var nextRefresh: Date?
-    private(set) var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var inFlight: Task<Void, Never>?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var settingsChange: AnyCancellable?
     private var timer: Timer?
-    /// Sets the one-shot timer; nil uses a run-loop timer.
-    typealias Schedule = (Date, @escaping @MainActor () -> Void) -> Void
-    private let schedule: Schedule?
 
-    init(clock: @escaping () -> Date = Date.init, schedule: Schedule? = nil) {
-        self.clock = clock
-        self.schedule = schedule
-    }
+    init() {}
 
     /// Starts the background refresh once the app has its agent service: a request now if a model is ready, then 14 minutes after each request, and on waking from sleep, on activation, or on a change to the AI settings once the last request is 14 minutes old.
     public func start(service: AgentService) {
@@ -68,12 +59,12 @@ public final class AgentGreeting {
         self.source = source
         // A model that appears later, such as a command-line catalog read after launch, starts the first request. Settings announce a change before making it, so the check runs on the next pass.
         settingsChange = settingsChanges.receive(on: DispatchQueue.main).sink { [weak self] in
-            MainActor.assumeIsolated { _ = self?.refreshIfDue() }
+            MainActor.assumeIsolated { self?.refreshIfDue() }
         }
         // The timer may be held back while the Mac sleeps or the app is suspended.
         for (center, name) in [(workspace, NSWorkspace.didWakeNotification), (app, NSApplication.didBecomeActiveNotification)] {
             let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { _ = self?.refreshIfDue() }
+                MainActor.assumeIsolated { self?.refreshIfDue() }
             }
             observers.append((center, token))
         }
@@ -81,16 +72,16 @@ public final class AgentGreeting {
     }
 
     /// The greeting a draft opening now shows and keeps: the received one while it is under 15 minutes old, or else the local one for the time of day while a request starts if one is due.
-    public func textForNewDraft(calendar: Calendar = .current) -> String {
-        let now = clock()
+    public func textForNewDraft() -> String {
+        let now = Date()
         if let latest, case let age = now.timeIntervalSince(latest.date), age >= 0, age < Self.lifetime { return latest.text }
         refreshIfDue()
-        return Self.localText(at: now, calendar: calendar)
+        return Self.localText(at: now)
     }
 
     /// The local greeting for the time of day.
-    static func localText(at date: Date, calendar: Calendar) -> String {
-        switch calendar.component(.hour, from: date) {
+    static func localText(at date: Date) -> String {
+        switch Calendar.current.component(.hour, from: date) {
         case 5..<12: localized("Good morning")
         case 12..<18: localized("Good afternoon")
         case 18..<22: localized("Good evening")
@@ -99,13 +90,13 @@ public final class AgentGreeting {
     }
 
     /// Starts one request when none is in flight, the last request is at least 14 minutes old, the feature is on, and a model is ready, and sets the timer for the next. A failure keeps the previous greeting.
-    @discardableResult
-    func refreshIfDue(locale: Locale = .current) -> Task<Void, Never>? {
-        let now = clock()
-        guard inFlight == nil, let source else { return nil }
-        if let lastAttempt, case let elapsed = now.timeIntervalSince(lastAttempt), elapsed >= 0, elapsed < Self.refreshInterval { return nil }
+    func refreshIfDue() {
+        let locale = Locale.current
+        let now = Date()
+        guard inFlight == nil, let source else { return }
+        if let lastAttempt, case let elapsed = now.timeIntervalSince(lastAttempt), elapsed >= 0, elapsed < Self.refreshInterval { return }
         guard source.isEnabled(), let client = source.client(),
-              let model = Self.model(for: source.selectedModel(), providers: source.providers(), fastModels: source.fastModels()) else { return nil }
+              let model = Self.model(for: source.selectedModel(), providers: source.providers(), fastModels: source.fastModels()) else { return }
         lastAttempt = now
         scheduleRefresh(at: now.addingTimeInterval(Self.refreshInterval))
         let task = Task { [weak self] in
@@ -115,13 +106,10 @@ public final class AgentGreeting {
             inFlight = nil
         }
         inFlight = task
-        return task
     }
 
     private func scheduleRefresh(at date: Date) {
-        nextRefresh = date
-        let fire: @MainActor () -> Void = { [weak self] in _ = self?.refreshIfDue() }
-        if let schedule { return schedule(date, fire) }
+        let fire: @MainActor () -> Void = { [weak self] in self?.refreshIfDue() }
         timer?.invalidate()
         let timer = Timer(fire: date, interval: 0, repeats: false) { _ in
             MainActor.assumeIsolated { fire() }

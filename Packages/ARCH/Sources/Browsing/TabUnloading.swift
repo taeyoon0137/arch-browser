@@ -1,6 +1,6 @@
 // Unloading implements bookmark rules 4 and 5 (`docs/bookmarks.md`, Unloading).
 // It decides what each close does, when unseen tabs unload, and which stand-in replaces an unloaded page.
-// It tracks typed input through a page script and reacts to memory pressure. `BrowserSession.swift` applies the parts; tests can drive them without a session.
+// It tracks typed input through a page script and reacts to memory pressure. `BrowserSession.swift` applies the parts.
 import Agent
 import AppKit
 import ARCHEngine
@@ -75,7 +75,7 @@ extension Tab {
     }
 }
 
-/// A loaded tab that no window shows, as automatic unloading weighs it: its ID, its kind, when a window last showed it, and what keeps it loaded. The session makes these, so tests can drive `TabUnloading.tabsToUnload` without one.
+/// A loaded tab that no window shows, as automatic unloading weighs it: its ID, its kind, when a window last showed it, and what keeps it loaded. The session makes these.
 struct UnloadCandidate {
     /// The sidebar list that contains a candidate tab.
     enum Kind {
@@ -99,9 +99,10 @@ public enum TabUnloading {
     /// The hours while nothing is saved under `unloadAfterHoursKey`.
     public static let unloadAfterHoursByDefault = 12
 
-    /// The hours saved in `defaults` under `unloadAfterHoursKey`, 0 for a negative number, or `unloadAfterHoursByDefault` while none are.
-    static func unloadAfterHours(in defaults: UserDefaults = .standard) -> Int {
-        defaults.object(forKey: unloadAfterHoursKey) == nil ? unloadAfterHoursByDefault : max(0, defaults.integer(forKey: unloadAfterHoursKey))
+    /// The hours saved in the standard defaults under `unloadAfterHoursKey`, 0 for a negative number, or `unloadAfterHoursByDefault` while none are.
+    static func unloadAfterHours() -> Int {
+        let defaults: UserDefaults = .standard
+        return defaults.object(forKey: unloadAfterHoursKey) == nil ? unloadAfterHoursByDefault : max(0, defaults.integer(forKey: unloadAfterHoursKey))
     }
 
     /// How long a tab must have gone unshown to unload at a memory pressure warning.

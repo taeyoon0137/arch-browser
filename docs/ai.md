@@ -60,7 +60,7 @@ public struct AIRequest: Sendable {
     public var recordsContent: Bool
 
     public init(feature: AIFeatureID, instructions: String? = nil, messages: [AIMessage],
-                tools: [AITool] = [], output: AIOutputFormat = .text, maxOutputTokens: Int? = nil, pinnedModel: AIModelRef? = nil,
+                output: AIOutputFormat = .text, maxOutputTokens: Int? = nil, pinnedModel: AIModelRef? = nil,
                 route: AIRouteChoice? = nil, recordsContent: Bool = true)
 }
 
@@ -129,7 +129,6 @@ public struct AIDownloadInfo: Sendable {
     public var sourceURL: URL?
     /// The page that started the download.
     public var pageURL: URL?
-    public var pageTitle: String?
 }
 ```
 
@@ -587,6 +586,7 @@ public final class AISettingsStore: ObservableObject {
 
 - A feature without an entry in `routes` uses the defaults in the table above. Removing a provider removes its models from every route, the tiers' among them; a route left empty falls back as described, and a tier left empty fails.
 - A field missing from the file takes its default, and so do these fields of a provider or route written by hand: a provider's `models` (none) and `limits` (those of its kind), an HTTP provider's `headers` (none) and `hasKey` (false), a route's `models` (none) and `isEnabled` (its feature's default in the table above, so a hook stays off), and `automaticRequestsPerDay` in `limits` (300). A provider still needs its `id`, `name`, and `kind`.
+- A file whose `version` is newer than this build's first leaves a copy, `ai-v<version>.json` beside it, whether or not the rest decodes, because the next save writes only the fields this build knows, at the latest when Arch quits. The copy replaces an older one of that name. A copy that cannot be written is not retried.
 - Arch renames a file that does not decode to `ai.json.unreadable`, replaces it with defaults, and reports this in Settings ▸ AI.
 
 ## Page access
@@ -724,12 +724,8 @@ public struct AIDownloadFinish: Sendable {
 public struct AIHookRegistration: Sendable {
     public var feature: AIFeatureID
     public var events: Set<AIHookEventKind>
-    /// Lower runs earlier, and hooks of equal priority run in the order of their feature IDs. Built-in hooks use 100.
-    public var priority: Int
     /// How long after the event the hook runs. A newer event for the same subject during the wait replaces this one.
     public var delay: Duration
-    /// A caller-supplied time limit; nil, the default, leaves the hook's duration unrestricted.
-    public var timeout: Duration?
     /// The kinds of action the center passes on to the host; it drops the others.
     public var allowedActions: Set<AIHookActionKind>
     public var handler: @Sendable (AIHookEvent, AIHookContext) async throws -> AIHookResult
@@ -782,15 +778,11 @@ public final class AIHookCenter: ObservableObject {
 public final class AIHookSubscription {
     public func cancel()
 }
-
-public enum AIHookError: Error, Sendable {
-    case timedOut
-}
 ```
 
 ### Ordering
 
-- Hooks for one event run one at a time in ascending `priority`, with ties broken by feature ID. This lets later hooks see earlier actions and keeps one page load from starting several requests at once. Plugin hooks join the same chain at 200 and the hook registry's hooks at 1,000 and above, in the registry's order.
+- The center's hooks for one event run one at a time at order 100, in the order of their feature IDs. This lets later hooks see earlier actions and keeps one page load from starting several requests at once. Plugin hooks join the same chain at 200 and the hook registry's hooks at 1,000 and above, in the registry's order.
 - Each hook's actions apply as soon as it returns, before the next hook runs. Actions of kinds the registration does not allow never reach the host, and only actions the host applied appear in `appliedActions`.
 - Events for different subjects run independently within the providers' rate limits.
 - The scheduler skips the center's hooks without sending a request, after each hook's delay, when their feature is not a registered automatic feature, is switched off, has no usable model of its own, or is paused, and when it has reached the daily limit for automatic requests or the monthly spending limit, which the center keeps as the feature's last error. It checks the event's site when the center posts the event and again after each delay.
@@ -804,10 +796,9 @@ The center cancels a running hook and its request when:
 - the event's tab commits another document, ignoring the fragment, which would make its actions stale;
 - the user switches the feature off or changes its route;
 - the subscription is canceled, which ends its feature's hooks;
-- a configured timeout passes, which leaves `AIHookError.timedOut` as the feature's last error;
 - the app quits.
 
-A canceled hook's chain waits for the hook to stop, so the next event's hooks start after it. A caller-supplied timeout bounds that wait; built-in naming hooks have no fixed time limit. The center discards canceled hooks' actions, even those returned after cancellation, and the actions of a hook that returns after its timeout. Page reads through `AIPageSource` end at once when their task is canceled, and the engine's late answer is dropped. Hook errors never show a sheet. The feature's row in Settings ▸ AI shows the last error. A reply clears it, a request or hook failure replaces it, and a route change clears it. Repeated authentication or provider failures do not pause the owner or prevent later events from running. A hook that sends no request leaves the previous request error unchanged.
+A canceled hook's chain waits for the hook to stop, so the next event's hooks start after it. The center's hooks have no time limit. The center discards canceled hooks' actions, even those returned after cancellation. Page reads through `AIPageSource` end at once when their task is canceled, and the engine's late answer is dropped. Hook errors never show a sheet. The feature's row in Settings ▸ AI shows the last error. A reply clears it, a request or hook failure replaces it, and a route change clears it. Repeated authentication or provider failures do not pause the owner or prevent later events from running. A hook that sends no request leaves the previous request error unchanged.
 
 ### Actions
 

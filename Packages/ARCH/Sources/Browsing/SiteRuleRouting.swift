@@ -54,13 +54,6 @@ extension BrowserSession {
         return SiteRuleDestination(rule: rule, space: space, originSpaceID: origin.id, originPersonaID: origin.resolvedPersonaID)
     }
 
-    /// Only outside links use this entry point. Bookmarks, restored tabs and code keep `openTab`.
-    @discardableResult public func openExternalTab(url: URL) -> Tab {
-        let source = sidebarTarget()
-        guard let destination = destination(forOpening: source.currentSpace, url: url) else { return openTab(url: url) }
-        return openRoutedTab(url: url, destination: destination, source: source, background: false)
-    }
-
     @discardableResult func openRoutedTab(url: URL, destination: SiteRuleDestination, source: BrowserWindowModel?, background: Bool,
                                         engine: EngineKind? = nil) -> Tab {
         let tab = openTab(url: url, in: destination.space.id, select: false, engine: engine ?? defaultEngine)
@@ -98,7 +91,8 @@ extension BrowserSession {
         if let target, target !== source { target.showSiteRuleToast(toast) }
     }
 
-    func undoSiteRuleOpening(_ toast: SiteRuleToast, from window: BrowserWindowModel, now: Date = Date()) {
+    func undoSiteRuleOpening(_ toast: SiteRuleToast, from window: BrowserWindowModel) {
+        let now = Date()
         guard !window.isPrivate else { return }
         for other in windows where other.siteRuleToast?.id == toast.id { other.siteRuleToast = nil }
         guard now < toast.expiresAt,

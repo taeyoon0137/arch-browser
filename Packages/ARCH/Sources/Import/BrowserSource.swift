@@ -1,4 +1,4 @@
-// The browsers File ▸ Import from Browser… reads, where each keeps its data, and the checks that find them. As `AGENTS.md` allows, only this file names browser products in code: other code and the tests read names, identifiers, and locations from these definitions.
+// The browsers File ▸ Import from Browser… reads, where each keeps its data, and the checks that find them. As `AGENTS.md` allows, only this file names browser products in code: other code reads names, identifiers, and locations from these definitions.
 import Foundation
 
 /// A browser Arch imports from, with the places and formats of its data, and the folders where native app vendors install host manifests for other browsers.
@@ -86,9 +86,9 @@ public struct BrowserSource: Hashable, Identifiable, Sendable {
         return all.map { ($0.name, found.contains($0.id)) }
     }
 
-    /// The sources among `sources` that keep data on this Mac, each with its key file's access. A source without its data folder lacks the key file as well, so one check covers both.
-    static func detected(among sources: [BrowserSource] = all) -> [(source: BrowserSource, access: FileAccess)] {
-        sources.compactMap { source in
+    /// The sources among `all` that keep data on this Mac, each with its key file's access. A source without its data folder lacks the key file as well, so one check covers both.
+    static func detected() -> [(source: BrowserSource, access: FileAccess)] {
+        all.compactMap { source in
             let access = FileAccess(source.keyFile)
             return access == .missing ? nil : (source, access)
         }

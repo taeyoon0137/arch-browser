@@ -4,9 +4,9 @@ import Foundation
 public struct EnginePreferences: Hashable, Codable, Sendable {
     public var downloadFilePath: URL?
     public var promptForDownloadPath: Bool
-    public init(downloadFilePath: URL? = nil, promptForDownloadPath: Bool = false) {
-        self.downloadFilePath = downloadFilePath
-        self.promptForDownloadPath = promptForDownloadPath
+    public init() {
+        self.downloadFilePath = nil
+        self.promptForDownloadPath = false
     }
 }
 

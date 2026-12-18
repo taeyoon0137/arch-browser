@@ -33,12 +33,6 @@ public final class WebKitEngine: Engine {
         }
     }
 
-    /// Marks a key down sent by trusted input (`EngineWebContents.input`). WebKit can return an unhandled key to `NSApplication.sendEvent(_:)` after the page answers, even seconds later.
-    /// The application would pass it to local monitors in unspecified order, menus, and the window and view then in focus, perhaps the address field. Its `sendEvent(_:)` drops this key first.
-    @MainActor public static func isTrustedInputKey(_ event: NSEvent) -> Bool {
-        event.type == .keyDown && WebKitSentKeys.contains(event)
-    }
-
     /// Ends a key down that trusted input sent and WebKit handed back unhandled: a key with Command first runs the editing command the Edit or Format menu gives it, Select All, Copy, Cut, Paste, Undo, Redo, Bold, Italic, or Underline, in the web view it went to, once. Returns whether the event was such a key, which the application then drops.
     @MainActor public static func endTrustedInputKey(_ event: NSEvent) -> Bool {
         event.type == .keyDown && WebKitSentKeys.end(event)

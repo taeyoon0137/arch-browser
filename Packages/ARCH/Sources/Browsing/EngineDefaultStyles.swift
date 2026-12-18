@@ -120,12 +120,13 @@ public enum EngineDefaultsCompatibility {
     }
 
     /// Whether the site of `url` is in compatibility mode.
-    public static func isOn(for url: URL?, in defaults: UserDefaults = .standard) -> Bool {
-        host(of: url).map(hosts(in: defaults).contains) ?? false
+    public static func isOn(for url: URL?) -> Bool {
+        host(of: url).map(hosts(in: UserDefaults.standard).contains) ?? false
     }
 
     /// Turns compatibility mode on or off for the site of `url`.
-    static func set(_ isOn: Bool, for url: URL, in defaults: UserDefaults = .standard) {
+    static func set(_ isOn: Bool, for url: URL) {
+        let defaults: UserDefaults = .standard
         guard let host = host(of: url) else { return }
         var hosts = hosts(in: defaults)
         if isOn { hosts.insert(host) } else { hosts.remove(host) }

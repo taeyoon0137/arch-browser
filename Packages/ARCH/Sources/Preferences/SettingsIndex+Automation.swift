@@ -67,7 +67,7 @@ extension SettingsIndex {
                  detail: localized("Without page text, typed text, address paths, or screenshots.")),
         ]
         // Each automation by its name, which opens its row.
-        // The window searches on the main thread; a read from elsewhere, as in a test, lists none.
+        // The window searches on the main thread; a read from elsewhere lists none.
         let hooks: [(id: UUID, name: String)] = Thread.isMainThread ? MainActor.assumeIsolated { (PreferencesWindowController.hooks?.hooks ?? []).map { ($0.id, $0.name) } } : []
         for hook in hooks {
             items.append(item("automation.hook.\(hook.id.uuidString)", hook.name, [list], keywords: ["automation", "hook", "자동화"]))

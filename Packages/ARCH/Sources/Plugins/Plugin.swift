@@ -98,7 +98,7 @@ public protocol PluginContext: AnyObject {
     func renameTab(_ id: PluginTab.ID, to name: String?) throws -> Bool
     /// Needs `ai`. The AI interface under the plugin's own feature, `plugin.<id>`, whose requests carry text only: each request goes out under that feature and its route, whatever feature, route, or model it names. The client belongs to the plugin's hook step that runs at this call, if any, and a script plugin's panel's to none: its requests count toward the scheduler's pause, end with `cancelled` when the scheduler stops the step, and end at once after that, so a plugin asks for a client for each request. Every request stops when the instance stops.
     func ai() throws -> any AIClient
-    /// Runs the script once in the main frame of the tab's page, in the world of the plugin's page scripts, as the body of a function with the world's channel as `arch`, and returns what the body returns at once as JSON: null for `undefined`, a function, or a symbol. A script that has to wait sends its result with `arch.send`. The tab must be one the plugin reaches, its document one the granted sites cover, and for a plugin that reaches its sites `whenInvoked` on the host where the user ran one of its commands in the tab, and for a plugin with `ai` neither the document nor the address the tab shows on a site excluded from AI; the script runs only while the granted sites cover the document, and its value comes back only while the tab still shows that document. Throws `PluginError.notGranted` for another tab, `siteNotGranted` for a page outside the sites, `noPage` for a tab without a page to run in or whose page changed meanwhile, `invalidPageScript` for a script the plugin may not run, `pageScriptFailed` with what the script threw, `pageRunUnavailable` where the tab's engine could run the script only with the user's gesture, as a WebKit tab while the flags switch plugins' page runs off, `timedOut` for a run that the page leaves unanswered for the hang limit where one is set, or that Chromium's engine gives up on after its 10-second wait, and `stopped` for one that the instance's stop ends.
+    /// Runs the script once in the main frame of the tab's page, in the world of the plugin's page scripts, as the body of a function with the world's channel as `arch`, and returns what the body returns at once as JSON: null for `undefined`, a function, or a symbol. A script that has to wait sends its result with `arch.send`. The tab must be one the plugin reaches, its document one the granted sites cover, and for a plugin that reaches its sites `whenInvoked` on the host where the user ran one of its commands in the tab, and for a plugin with `ai` neither the document nor the address the tab shows on a site excluded from AI; the script runs only while the granted sites cover the document, and its value comes back only while the tab still shows that document. Throws `PluginError.notGranted` for another tab, `siteNotGranted` for a page outside the sites, `noPage` for a tab without a page to run in or whose page changed meanwhile, `invalidPageScript` for a script the plugin may not run, `pageScriptFailed` with what the script threw, `pageRunUnavailable` where the tab's engine could run the script only with the user's gesture, as a WebKit tab while the flags switch plugins' page runs off, `timedOut` for a run that Chromium's engine gives up on after its 10-second wait, and `stopped` for one that the instance's stop ends.
     func runPageScript(_ script: PluginScript, in tab: PluginTab.ID) async throws -> PluginValue
     /// Delivers the value to the `arch.onMessage` listeners of the plugin's page scripts in the main frame of the tab's page, under the rules of `runPageScript(_:in:)` for the tab and its page, without the user's gesture: where the tab's engine could deliver it only with the gesture, as a WebKit tab while the flags switch plugins' page runs off, it throws `PluginError.pageRunUnavailable`. Nothing happens where no page script listens.
     func postMessage(_ message: PluginValue, toTab tab: PluginTab.ID) throws
@@ -284,10 +284,10 @@ public struct PluginOpenTabOptions: Hashable, Sendable {
     /// nil for the default engine.
     public var engine: EngineKind?
 
-    public init(spaceID: UUID? = nil, select: Bool = true, engine: EngineKind? = nil) {
-        self.spaceID = spaceID
-        self.select = select
-        self.engine = engine
+    public init() {
+        self.spaceID = nil
+        self.select = true
+        self.engine = nil
     }
 }
 
@@ -494,7 +494,7 @@ public enum PluginError: Error, Hashable, Sendable {
     case invalidPackage(String)
     /// The package targets a plugin API newer than `PluginManifest.apiVersion`.
     case unsupportedAPIVersion(Int)
-    /// A script plugin's background script left its start, a command, or a page script value unanswered past the hang limit, or a page left a page call's run unanswered for as long.
+    /// A script plugin's background script left its start, a command, or a page script value unanswered past the hang limit, or Chromium's engine gave up on a page call's run after its 10-second wait.
     case timedOut
     /// Two plugins cannot become, or stop being, versions of one plugin, for the reason the text gives as a sentence.
     case invalidVersions(String)

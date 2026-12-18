@@ -43,11 +43,11 @@ public struct AIPrice: Codable, Sendable, Equatable {
     /// nil uses `inputPerMillion`.
     public var cachedInputPerMillion: Decimal?
 
-    public init(currency: String, inputPerMillion: Decimal, outputPerMillion: Decimal, cachedInputPerMillion: Decimal? = nil) {
+    public init(currency: String, inputPerMillion: Decimal, outputPerMillion: Decimal) {
         self.currency = currency
         self.inputPerMillion = inputPerMillion
         self.outputPerMillion = outputPerMillion
-        self.cachedInputPerMillion = cachedInputPerMillion
+        self.cachedInputPerMillion = nil
     }
 
     /// The estimated cost of `usage` in `currency`.
@@ -68,9 +68,9 @@ public struct AILimits: Codable, Sendable, Equatable {
     /// nil means no limit.
     public var monthlySpendingLimit: AIMoney?
 
-    public init(automaticRequestsPerDay: Int = AILimits.defaultAutomaticRequestsPerDay, monthlySpendingLimit: AIMoney? = nil) {
-        self.automaticRequestsPerDay = automaticRequestsPerDay
-        self.monthlySpendingLimit = monthlySpendingLimit
+    public init() {
+        self.automaticRequestsPerDay = AILimits.defaultAutomaticRequestsPerDay
+        self.monthlySpendingLimit = nil
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -129,13 +129,11 @@ public final class AIUsageStore: ObservableObject {
     private var automaticRequests: [String: Int] = [:]
     private var agentRuns: [String: Int] = [:]
     let fileURL: URL
-    private let now: () -> Date
     private var pendingSave: DispatchWorkItem?
 
     /// Loads usage totals, merging repeated months and setting unreadable data aside.
-    init(fileURL: URL, now: @escaping () -> Date = Date.init) {
+    init(fileURL: URL) {
         self.fileURL = fileURL
-        self.now = now
         if let data = try? Data(contentsOf: fileURL) {
             if let file = try? JSONDecoder().decode(File.self, from: data) {
                 months = Self.oneEntryPerMonth(file.months)
@@ -182,13 +180,13 @@ public final class AIUsageStore: ObservableObject {
 
     /// The totals `monthsAgo` months before the current one; empty when none were recorded.
     public func totals(monthsAgo: Int) -> [Total] {
-        let key = Self.monthKey(Calendar.current.date(byAdding: .month, value: -monthsAgo, to: now()) ?? now())
+        let key = Self.monthKey(Calendar.current.date(byAdding: .month, value: -monthsAgo, to: Date()) ?? Date())
         return months.first(where: { $0.month == key })?.totals ?? []
     }
 
     /// Adds one request to the totals of its feature and model. A failed request counts as an error and adds the tokens the provider reported before it failed.
     func record(feature: AIFeature, provider: AIProviderConfiguration, model: AIModelConfiguration, usage: AIUsage?, isError: Bool) {
-        let key = Self.monthKey(now())
+        let key = Self.monthKey(Date())
         if !months.contains(where: { $0.month == key }) {
             // A clock or time zone that went back past the start of a month finds that month again, so each month has one entry and the months stay in order.
             months.insert(Month(month: key, totals: []), at: months.firstIndex(where: { $0.month > key }) ?? months.endIndex)
@@ -218,7 +216,7 @@ public final class AIUsageStore: ObservableObject {
 
     /// Automatic requests the feature made today.
     func automaticRequestCount(for feature: AIFeatureID) -> Int {
-        day == Self.dayKey(now()) ? automaticRequests[feature.rawValue] ?? 0 : 0
+        day == Self.dayKey(Date()) ? automaticRequests[feature.rawValue] ?? 0 : 0
     }
 
     /// Counts another automatic request toward today's limit for the feature.
@@ -240,7 +238,7 @@ public final class AIUsageStore: ObservableObject {
 
     /// Resets daily request and agent run counts when the calendar day changes.
     private func beginToday() {
-        let today = Self.dayKey(now())
+        let today = Self.dayKey(Date())
         if day != today {
             day = today
             automaticRequests.removeAll()
@@ -250,7 +248,7 @@ public final class AIUsageStore: ObservableObject {
 
     /// The current month's estimated cost in `currency`, whatever the case of the codes the costs were counted under.
     func estimatedCost(in currency: String) -> Decimal {
-        let key = Self.monthKey(now())
+        let key = Self.monthKey(Date())
         let currency = AIMoney.normalizedCurrency(currency)
         guard let month = months.first(where: { $0.month == key }) else { return 0 }
         return month.totals.reduce(0) { sum, total in

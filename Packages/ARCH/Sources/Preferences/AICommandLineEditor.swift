@@ -75,12 +75,12 @@ struct AICommandLineDraft: Identifiable {
         limits = provider.limits
     }
 
-    /// A Claude Code or Codex preset with the tool found in the login shell's PATH, or in `searchPath` when given, its default model, and two concurrent requests. Without a match, the executable holds the tool's name for Find.
-    static func preset(_ kind: AIAgentKind, searchPath: String? = nil) async -> AICommandLineDraft {
+    /// A Claude Code or Codex preset with the tool found in the login shell's PATH, its default model, and two concurrent requests. Without a match, the executable holds the tool's name for Find.
+    static func preset(_ kind: AIAgentKind) async -> AICommandLineDraft {
         var draft = AICommandLineDraft()
         draft.name = kind.title
         draft.agent = kind
-        draft.executable = await kind.locateExecutable(searchPath: searchPath)?.path ?? kind.executableName
+        draft.executable = await kind.locateExecutable()?.path ?? kind.executableName
         draft.limits = .agentPreset
         return draft
     }

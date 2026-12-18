@@ -1,5 +1,5 @@
 // Tests the policy as a table (docs/agents.md, Modes; Rules).
-// Each rule in the table has one row, decided in Read Only, Ask Before Acting, and Act in Agent Tabs for in-app sessions and outside clients, which only P13 tells apart. Always Allow and the client kind `run` have no cells.
+// Each rule in the table has one row, decided in Read Only, Ask Before Acting, and Act in Agent Tabs for in-app sessions and outside clients, which only P13 tells apart. Always Allow has no cells.
 import AgentControl
 import Foundation
 import Testing

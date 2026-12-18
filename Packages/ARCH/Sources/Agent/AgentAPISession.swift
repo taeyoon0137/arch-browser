@@ -43,7 +43,6 @@ extension AgentSessionTools {
 
     private let client: any AIClient
     private let tools: any AgentSessionTools
-    private let feature: AIFeatureID
     private let instructions: String
     /// Whether the session runs in a private window, whose conversation stays out of the AI interface's Activity content (`AIRequest.recordsContent`).
     private let isPrivate: Bool
@@ -56,14 +55,13 @@ extension AgentSessionTools {
     /// The model the user chose for the next request (`changeModel(to:)`).
     private var nextModel: AIModelRef?
 
-    /// `client` is the app's `AIService`. With `model` nil, the first round takes the feature's route, whose later models serve only when the earlier fail before any output, and command-line tools never serve, since the requests carry tools.
-    public init(client: any AIClient, tools: any AgentSessionTools, feature: AIFeatureID = .agent, model: AIModelRef? = nil,
+    /// `client` is the app's `AIService`. With `model` nil, the first round takes the agent feature's route, whose later models serve only when the earlier fail before any output, and command-line tools never serve, since the requests carry tools.
+    public init(client: any AIClient, tools: any AgentSessionTools, model: AIModelRef? = nil,
                 instructions: String = AgentHarness.sessionInstructions, id: UUID = UUID(), isPrivate: Bool = false) {
         (events, continuation) = AsyncThrowingStream.makeStream()
         self.isPrivate = isPrivate
         self.client = client
         self.tools = tools
-        self.feature = feature
         self.model = model
         self.instructions = instructions
         self.id = id
@@ -128,7 +126,7 @@ extension AgentSessionTools {
         }
         turnUsage = nil
         let number = turn
-        let request = AIRequest(feature: feature, instructions: instructions, messages: conversation, maxOutputTokens: Self.outputTokensPerRound, pinnedModel: model,
+        let request = AIRequest(feature: .agent, instructions: instructions, messages: conversation, maxOutputTokens: Self.outputTokensPerRound, pinnedModel: model,
                                 recordsContent: !isPrivate)
         let handlers = tools.tools.map { handler(for: $0, turn: number) }
         turnTask = Task { await runTurn(number, request, handlers) }

@@ -139,11 +139,6 @@ public final class AIHookScheduler: ObservableObject {
         }
     }
 
-    /// Waits until every chain has run its last step, the chains that start meanwhile included, so that a test waits for the runs instead of for a time to pass. A step that waits for its delay or for its run keeps the wait going.
-    public func waitUntilIdle() async {
-        while let task = chains.values.lazy.compactMap(\.task).first { await task.value }
-    }
-
     /// The subject went away: cancels its chains, except the chain of `event`, the close's own.
     public func cancel(subject: UUID, except event: UUID? = nil) {
         for (key, chain) in chains where key.subject == subject && !(event.map(chain.events.contains) ?? false) {

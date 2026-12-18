@@ -229,9 +229,9 @@ extension AgentToolHost {
             if let refusal = await approvePluginMutation("rename_tab", arguments: arguments, tab: tab, client: client, box: box) { return refusal }
         }
         let tabAccess = access(to: tab, client, state: state)
-        let decision = AgentPolicy.renameDecision(client: client.kind, tab: tabAccess,
+        let decision = AgentPolicy.renameDecision(tab: tabAccess,
                                                   allowedOnce: client.pluginLevel != nil || state.handles.renamingSharedTabIDs.contains(id), mode: client.level)
-        if case .refuse(let rule, let sentence) = decision { return refused(rule?.rawValue ?? (client.level == .readOnly ? AgentPolicy.readOnlyCode : AgentPolicy.wouldAskCode), sentence) }
+        if case .refuse(let rule, let sentence) = decision { return refused(rule?.rawValue ?? AgentPolicy.readOnlyCode, sentence) }
         guard let naming = host as? AgentTabNaming else { return Self.notAvailable("This build of Arch cannot name tabs.") }
         // A name belongs to the document the tab has committed, which a tab that loads another address is leaving.
         guard let url = naming.committedAddress(ofTab: id), AgentRunner.sameDocument(tab.url, url) else {
@@ -256,8 +256,7 @@ extension AgentToolHost {
             card.displayAction = AgentCardText.rename(named, clears: name.isEmpty, site: site)
             // The page count groups the card with the tab's other cards of its page, as theirs do (`stepCard`). The user's tab reports no pages, so the card is about its document, whose end withdraws it.
             card.documentID = tab.documentID
-            let kind = client.kind
-            card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(client: kind, tab: tabAccess, allowedOnce: false, mode: $0)) }
+            card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(tab: tabAccess, allowedOnce: false, mode: $0)) }
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if answer == .withdrawn {

@@ -19,19 +19,19 @@ final class HookScriptContext: PluginAgentContext {
     private var run: HookInvocation?
     private var actions: [AgentRunAction] = []
     private var hasEnded = false
-    private let callAgent: HookScriptRunner.AgentCall?
+    private let callAgent: HookScriptRunner.AgentCall
     let permitsAgentRuns: Bool
     private var pending: [UUID: Task<AgentRunResult, Never>] = [:]
     private var agentUse: HookAgentUse?
     private var failure: HookRunOutcome?
 
-    init(hook: Hook, personaID: PersonaID, host: any PluginBrowserHost, runAgent: HookScriptRunner.AgentCall? = nil) {
+    init(hook: Hook, personaID: PersonaID, host: any PluginBrowserHost, runAgent: @escaping HookScriptRunner.AgentCall) {
         pluginID = HookScriptContext.pluginID(of: hook.id)
         self.personaID = personaID
         grant = PluginGrant(permissions: HookScriptContext.permissions(of: hook.grant), sites: [])
         callAgent = runAgent
         // A program's hook runs its agent within the caps its grant holds: the event's tab, titles and addresses only, and no reply.
-        permitsAgentRuns = hook.usesAgent && hook.grant.agent != nil && hook.agent != nil && runAgent != nil
+        permitsAgentRuns = hook.usesAgent && hook.grant.agent != nil && hook.agent != nil
         self.host = host
     }
 
@@ -84,7 +84,7 @@ final class HookScriptContext: PluginAgentContext {
 
     func runAgent(_ value: PluginValue) async throws -> PluginValue {
         let invocation = try currentRun()
-        guard permitsAgentRuns, let callAgent, let grant = invocation.hook.grant.agent, let configured = invocation.hook.agent,
+        guard permitsAgentRuns, let grant = invocation.hook.grant.agent, let configured = invocation.hook.agent,
               case .object(var fields) = value else { throw PluginError.stopped }
         let tabsValue = fields.removeValue(forKey: "tabs")
         fields["tools"] = fields["tools"] ?? .array(grant.tools.sorted().map(PluginValue.string))
@@ -110,7 +110,8 @@ final class HookScriptContext: PluginAgentContext {
                                       promptSource: Self.promptSource(of: invocation.hook), feature: .agentHook(invocation.hook.id), grant: grant)
         request.programCapsApply = invocation.programCapsApply
         let id = UUID()
-        let task = Task { await callAgent(request, invocation) }
+        let agentCall = callAgent
+        let task = Task { await agentCall(request, invocation) }
         pending[id] = task
         defer { pending[id] = nil }
         var result = await task.value

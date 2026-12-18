@@ -73,19 +73,20 @@ public actor LoginShell {
         return AICommandLineConfiguration.locate(name, searchPath: searchPath)
     }
 
-    /// The environment the read starts the shell with: `baseEnvironment`, and those of `inheritedVariableNames` that `inherited`, this app's environment, holds. Command-line tools still run in `baseEnvironment` with the login shell's PATH.
-    static func readingEnvironment(inherited: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
-        inheritedVariableNames.reduce(into: baseEnvironment) { environment, name in
+    /// The environment the read starts the shell with: `baseEnvironment`, and those of `inheritedVariableNames` that this app's environment holds. Command-line tools still run in `baseEnvironment` with the login shell's PATH.
+    static func readingEnvironment() -> [String: String] {
+        let inherited = ProcessInfo.processInfo.environment
+        return inheritedVariableNames.reduce(into: baseEnvironment) { environment, name in
             if let value = inherited[name] { environment[name] = value }
         }
     }
 
-    /// Runs `shell -l -i -c` in `start`, `readingEnvironment()` unless a test names another, with a command that prints a marker line, the exported environment with each entry ended by NUL (`env -0`), and an end marker line, since a profile may print text of its own first. `env` reads only exported variables, as the tools see them, and prints them the same way in every shell, a value that holds a line break included. Reading stops as soon as the end marker's line is complete, because a process the profile starts in the background, or a shell that lingers, can keep the output open; the shell and that process then end. Gives up after 10 seconds.
-    static func readEnvironment(shell: URL, environment start: [String: String] = LoginShell.readingEnvironment()) async -> [String: String]? {
+    /// Runs `shell -l -i -c` in `readingEnvironment()`, with a command that prints a marker line, the exported environment with each entry ended by NUL (`env -0`), and an end marker line, since a profile may print text of its own first. `env` reads only exported variables, as the tools see them, and prints them the same way in every shell, a value that holds a line break included. Reading stops as soon as the end marker's line is complete, because a process the profile starts in the background, or a shell that lingers, can keep the output open; the shell and that process then end. Gives up after 10 seconds.
+    static func readEnvironment(shell: URL) async -> [String: String]? {
         let process: CommandLineProcess
         do {
             process = try CommandLineProcess(executable: shell, arguments: ["-l", "-i", "-c", "echo \(marker); /usr/bin/env -0; echo \(endMarker)"],
-                                             environment: start, directory: URL(fileURLWithPath: NSHomeDirectory()), input: Data())
+                                             environment: LoginShell.readingEnvironment(), directory: URL(fileURLWithPath: NSHomeDirectory()), input: Data())
         } catch {
             return nil
         }

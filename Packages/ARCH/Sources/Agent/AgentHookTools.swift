@@ -59,47 +59,41 @@ public struct AgentHookInfo: Equatable, Sendable {
     /// Provider destinations its runs wait for the user to allow.
     public var providersForReview: [String]
 
-    public init(id: UUID, name: String, position: Int, event: BrowserEventKind, situation: String, loads: String? = nil, includesRestoredTabs: Bool = false,
-                addressChanges: String? = nil, titleSources: [String] = [], closeReasons: [String] = [], personaChangesOnly: Bool = false,
-                filter: BrowserEventFilter = .everything, scriptKind: String = "javaScript", isGenerated: Bool = false, script: String? = nil, scriptMatches: Bool = true,
-                shellSource: String? = nil, interpreter: String? = nil, permissions: [String] = [], agent: AgentRunOptions? = nil, agentReadsPages: Bool = false,
-                record: AgentRunRecord = .activity, delay: Double = 0, timeout: Double = 30, runsPerDay: Int? = nil, isActive: Bool = true,
-                pauseReason: String? = nil, pauseSentence: String? = nil, origin: String = "user", originName: String? = nil,
-                runsToday: Int = 0, failuresToday: Int = 0, lastRun: AgentHookLastRun? = nil, providersForReview: [String] = []) {
+    public init(id: UUID, name: String, position: Int, event: BrowserEventKind, situation: String) {
         self.id = id
         self.name = name
         self.position = position
         self.event = event
         self.situation = situation
-        self.loads = loads
-        self.includesRestoredTabs = includesRestoredTabs
-        self.addressChanges = addressChanges
-        self.titleSources = titleSources
-        self.closeReasons = closeReasons
-        self.personaChangesOnly = personaChangesOnly
-        self.filter = filter
-        self.scriptKind = scriptKind
-        self.isGenerated = isGenerated
-        self.script = script
-        self.scriptMatches = scriptMatches
-        self.shellSource = shellSource
-        self.interpreter = interpreter
-        self.permissions = permissions
-        self.agent = agent
-        self.agentReadsPages = agentReadsPages
-        self.record = record
-        self.delay = delay
-        self.timeout = timeout
-        self.runsPerDay = runsPerDay
-        self.isActive = isActive
-        self.pauseReason = pauseReason
-        self.pauseSentence = pauseSentence
-        self.origin = origin
-        self.originName = originName
-        self.runsToday = runsToday
-        self.failuresToday = failuresToday
-        self.lastRun = lastRun
-        self.providersForReview = providersForReview
+        self.loads = nil
+        self.includesRestoredTabs = false
+        self.addressChanges = nil
+        self.titleSources = []
+        self.closeReasons = []
+        self.personaChangesOnly = false
+        self.filter = .everything
+        self.scriptKind = "javaScript"
+        self.isGenerated = false
+        self.script = nil
+        self.scriptMatches = true
+        self.shellSource = nil
+        self.interpreter = nil
+        self.permissions = []
+        self.agent = nil
+        self.agentReadsPages = false
+        self.record = .activity
+        self.delay = 0
+        self.timeout = 30
+        self.runsPerDay = nil
+        self.isActive = true
+        self.pauseReason = nil
+        self.pauseSentence = nil
+        self.origin = "user"
+        self.originName = nil
+        self.runsToday = 0
+        self.failuresToday = 0
+        self.lastRun = nil
+        self.providersForReview = []
     }
 }
 

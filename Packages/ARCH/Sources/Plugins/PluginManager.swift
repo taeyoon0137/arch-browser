@@ -77,29 +77,14 @@ public struct InstalledPlugin: Identifiable, Hashable, Sendable {
         versionEngines(among: running).first { engineChecks[$0] != nil && !engines.contains($0) && !dismissedVersionNotes.contains($0) }
     }
 
-    /// What the plugin may do, one sentence each, as Settings states it in the install sheet's order: the grant's permissions, the data kinds that come with `ai` and the API permissions that come with a web extension, then the grant's sites and, for `whenInvoked`, its site access.
-    public var accessSummaries: [String] {
-        permissionSummaries + includedSummaries + grant.sites.map(\.accessSummary) + grant.siteAccessSummaries
-    }
-
-    /// The sentence of each permission of the grant, in a fixed order.
-    private var permissionSummaries: [String] {
-        PluginPermission.allCases.filter(grant.permissions.contains).map { $0 == .network ? grant.networkSummary : $0.summary }
-    }
-
     /// The permissions of the grant that Settings offers to revoke, in the order of their sentences: each one except `tabs.rename` while `tabs.manage`, which covers renaming, is granted, since revoking it alone would change nothing.
     public var revocablePermissions: [PluginPermission] {
         PluginPermission.allCases.filter { grant.permissions.contains($0) && !($0 == .renameTabs && grant.permissions.contains(.manageTabs)) }
     }
 
-    /// The sentence of the grant's permission, as `accessSummaries` states it.
+    /// The sentence of the grant's permission, as Settings states it.
     public func summary(of permission: PluginPermission) -> String {
         permission == .network ? grant.networkSummary : permission.summary
-    }
-
-    /// The sentence for the grant's sites that `accessBrief` gives in place of theirs, or nil with no more than `listedSiteLimit` sites.
-    public var sitesBrief: String? {
-        grant.sites.count > Self.listedSiteLimit ? MatchPattern.briefAccessSummary(of: grant.sites) : nil
     }
 
     /// The sentences of what comes with the grant: the data kinds that its AI requests carry and a web extension's other API permissions.
@@ -107,14 +92,8 @@ public struct InstalledPlugin: Identifiable, Hashable, Sendable {
         [grant.permissions.contains(.ai) ? manifest.aiDataSummary : nil, manifest.extensionPermissionsSummary].compactMap { $0 }
     }
 
-    /// The most sites whose sentences Settings lists among `accessSummaries`; with more, it states them in one (`accessBrief`).
+    /// The most sites whose sentences Settings lists one by one; with more, it states them in one (`MatchPattern.briefAccessSummary(of:)`).
     public static let listedSiteLimit = 3
-
-    /// `accessSummaries` as Settings states them while the grant has more than `listedSiteLimit` sites, with every site's sentence behind a disclosure, or nil with fewer: each permission's sentence and those that come with the grant, which are few and stay in view, such as the one for exchanging messages with apps on this Mac, and in place of the sites' sentences one that names them by the broadest (`MatchPattern.briefAccessSummary(of:)`), such as "Run scripts on pages from every .com website and 3 more", followed by the site access's sentence for `whenInvoked`.
-    public var accessBrief: [String]? {
-        guard grant.sites.count > Self.listedSiteLimit, let sites = MatchPattern.briefAccessSummary(of: grant.sites) else { return nil }
-        return permissionSummaries + includedSummaries + [sites] + grant.siteAccessSummaries
-    }
 }
 
 /// The proof gate on native apps, which the app supplies for web extensions (`docs/password-managers.md`, Proof gate): a version of an extension reaches a native app through one of Arch's links to another browser's host manifest only when Arch has proof of its identifier, since a package can copy another extension's public key and the native app trusts the identifier that the browser passes it.
@@ -194,8 +173,7 @@ public final class PluginManager: ObservableObject {
     public var onSyncChange: (() -> Void)?
     private var applyingSync = false
     private let secretStore: any PluginSecretStore
-    private let scriptLimits: ScriptPluginLimits
-    /// The SHA-256 digest of the key whose proof in a `.crx` file shows that the Web Store published it: the store's, or a test's own.
+    /// The SHA-256 digest of the key whose proof in a `.crx` file shows that the Web Store published it: the store's.
     private let publisherKeyDigest: Data
     /// Plugins whose code has started. Each starts at its first command, panel, or page script value and runs until it stops: when the user switches it off, updates it, removes it, or deletes the Persona, or the app quits, and a script plugin also when it stops on its own.
     private var running: [PluginID: RunningPlugin] = [:]
@@ -211,10 +189,6 @@ public final class PluginManager: ObservableObject {
     private let browserHost: (any PluginBrowserHost)?
     /// The Persona's events on the session's bus, which reach the plugins whose manifests list their kinds.
     private var events: BrowserEventSubscription?
-    /// Sends a plugin's checked request to the granted hosts: `PluginNetworkFetch`, or a test's own transport.
-    var networkTransport: (URLRequest, [PluginNetworkHost]) async throws -> (Data, HTTPURLResponse) = { request, hosts in
-        try await PluginNetworkFetch(hosts: hosts).run(request)
-    }
     /// The AI interface that the plugins with `ai` send their requests through, whose hook scheduler runs their hooks; without one, they get no AI and their events arrive as for other plugins.
     private let ai: AIService?
     /// The features this manager registered in `ai`, those of its enabled plugins with `ai`, by identifier.
@@ -272,9 +246,8 @@ public final class PluginManager: ObservableObject {
         self.init(persona: persona, directory: directory, builtIns: builtIns, runtimes: runtimes, secretStore: secrets.keychain, events: events, browserHost: browserHost, ai: ai)
     }
 
-    /// Restores plugin state with the supplied secret store and script limits.
+    /// Restores plugin state with the supplied secret store.
     init(persona: PersonaID, directory: URL, builtIns: [any BuiltInPlugin.Type], runtimes: [any PluginRuntime] = [], secretStore: any PluginSecretStore,
-         scriptLimits: ScriptPluginLimits = .standard, publisherKeyDigest: Data = CRXArchive.webStorePublisherKeyDigest,
          events: BrowserEventBus? = nil, browserHost: (any PluginBrowserHost)? = nil, ai: AIService? = nil) {
         self.persona = persona
         tabScope = persona
@@ -285,8 +258,7 @@ public final class PluginManager: ObservableObject {
         dataDirectory = directory
         self.runtimes = Dictionary(runtimes.map { ($0.kind, $0) }) { first, _ in first }
         self.secretStore = secretStore
-        self.scriptLimits = scriptLimits
-        self.publisherKeyDigest = publisherKeyDigest
+        self.publisherKeyDigest = CRXArchive.webStorePublisherKeyDigest
         let list = PluginFile.read(PluginListFile.self, at: self.directory.appendingPathComponent(PluginListFile.name))
         let choices = list?.choices ?? []
         let installs = list?.installed ?? []
@@ -350,7 +322,6 @@ public final class PluginManager: ObservableObject {
         dataDirectory = origin.dataDirectory
         self.runtimes = Dictionary(runtimes.map { ($0.kind, $0) }) { first, _ in first }
         secretStore = origin.secretStore
-        scriptLimits = origin.scriptLimits
         publisherKeyDigest = origin.publisherKeyDigest
         builtIns = origin.builtIns
         packages = origin.packages
@@ -1994,11 +1965,6 @@ public final class PluginManager: ObservableObject {
         try secrets(for: id).containsSecret(forKey: setting.key)
     }
 
-    /// The keys of the plugin's secrets in the Persona: its secret settings' and the ones it keeps itself. It reads only the items' attributes, so macOS does not ask for the keychain password; the agent's keychain tools list them.
-    public func secretKeys(for id: PluginID) throws -> [String] {
-        try secrets(for: id).keys()
-    }
-
     /// A secret's value as the Keychain keeps it, nil for none, read as the plugin's own context reads it; the agent's keychain tools read it here.
     public func secret(forKey key: String, for id: PluginID) async throws -> String? {
         try await secrets(for: id).secret(forKey: key)
@@ -2090,7 +2056,7 @@ public final class PluginManager: ObservableObject {
         if let type = builtIns[id] { return type.init() }
         guard let package = packages[id] else { return nil }
         guard package.kind == .script else { return runtimes[package.kind]?.makePlugin(installed) }
-        let plugin = ScriptPlugin(package: package, limits: scriptLimits)
+        let plugin = ScriptPlugin(package: package, limits: .standard)
         plugin.onStop = { [weak self, weak plugin] reason in
             guard let self, let plugin, running[id]?.plugin === plugin else { return }
             stop(id)
@@ -2167,11 +2133,6 @@ public final class PluginManager: ObservableObject {
         guard reaches(document, in: tab, of: plugin, grant: grant), !excludesAI(tab, for: grant) else { throw PluginError.siteNotGranted }
         guard let contents = browserHost?.webContents(forTab: id) else { throw PluginError.noPage }
         return (tab, contents)
-    }
-
-    /// How long a page call's run waits for the page's reply: the hang limit where one is set, and otherwise as long as the engine waits. WebKit waits as long as the page runs; Chromium's engine gives up after `engineReplyWait`, a limit of the engine's bridge.
-    fileprivate var pageRunLimit: Duration? {
-        scriptLimits.hang.map { AIClock.duration(seconds: $0) }
     }
 
     /// How long Chromium's engine waits for a page script's reply before it fails the run, so that an engine failure that late counts as a timeout rather than a missing page.
@@ -2593,8 +2554,8 @@ final class ScopedPluginContext: PluginPanelContext {
         guard let manager else { throw PluginError.stopped }
         try manager.allowNetwork(pluginID, request: request, grant: grant)
         let id = UUID()
-        let (transport, hosts) = (manager.networkTransport, grant.network)
-        let task = Task { try await transport(request, hosts) }
+        let hosts = grant.network
+        let task = Task { try await PluginNetworkFetch(hosts: hosts).run(request) }
         networkRuns[id] = task
         defer { networkRuns[id] = nil }
         let response: (Data, HTTPURLResponse)
@@ -2705,7 +2666,7 @@ final class ScopedPluginContext: PluginPanelContext {
                                                         within: grant.siteAccess == .whenInvoked ? manager.accessSites(of: pluginID, inTab: id) : nil)
         guard !hasEnded else { throw PluginError.stopped }
         let page = try manager.page(of: id, for: grant, of: pluginID)
-        let reply = try await run(function, in: page.contents, waitingAtMost: manager.pageRunLimit)
+        let reply = try await run(function, in: page.contents)
         guard !hasEnded else { throw PluginError.stopped }
         guard let shown = manager.personaTabs().first(where: { $0.id == id }), shown.documentID == page.tab.documentID else { throw PluginError.noPage }
         // What the script returned or threw can hold the page's text.
@@ -2717,8 +2678,8 @@ final class ScopedPluginContext: PluginPanelContext {
         }
     }
 
-    /// Runs the function in the page's main frame without the user's gesture, or throws `PluginError.pageRunUnavailable` where the engine would give it one, and waits for its reply at most for `limit` where one is set, and otherwise until the engine answers: WebKit waits as long as the page runs, also while a script loops in it. A run still unanswered at `limit`, or one that the engine fails that late or, without a limit, after `PluginManager.engineReplyWait`, as Chromium's does once it has waited as long, throws `PluginError.timedOut`; one that the engine fails sooner, as when the tab's page has no document to run in, as a tab that no window has shown yet, throws `noPage`. The wait ends with `stopped` as the context ends.
-    private func run(_ function: String, in contents: any EngineWebContents, waitingAtMost limit: Duration?) async throws -> String? {
+    /// Runs the function in the page's main frame without the user's gesture, or throws `PluginError.pageRunUnavailable` where the engine would give it one, and waits for its reply until the engine answers: WebKit waits as long as the page runs, also while a script loops in it; Chromium's engine gives up after `PluginManager.engineReplyWait`, a limit of the engine's bridge. A run that the engine fails that late throws `PluginError.timedOut`; one that the engine fails sooner, as when the tab's page has no document to run in, as a tab that no window has shown yet, throws `noPage`. The wait ends with `stopped` as the context ends.
+    private func run(_ function: String, in contents: any EngineWebContents) async throws -> String? {
         let number = nextPageRun
         nextPageRun += 1
         let started = ContinuousClock.now
@@ -2727,14 +2688,9 @@ final class ScopedPluginContext: PluginPanelContext {
             contents.executeJavaScriptWithoutUserGesture(function, inWorld: pluginID.pageScriptWorld) { [weak self] result in
                 let settled = result.mapError { error -> PluginError in
                     if error is EngineUserGestureError { return .pageRunUnavailable }
-                    return ContinuousClock.now - started < (limit ?? PluginManager.engineReplyWait) ? .noPage : .timedOut
+                    return ContinuousClock.now - started < PluginManager.engineReplyWait ? .noPage : .timedOut
                 }
                 Task { @MainActor [weak self] in self?.pageRuns.removeValue(forKey: number)?.resume(with: settled) }
-            }
-            guard let limit else { return }
-            Task { [weak self] in
-                try? await AIClock.sleep(until: started + limit)
-                self?.pageRuns.removeValue(forKey: number)?.resume(throwing: PluginError.timedOut)
             }
         }
     }

@@ -177,7 +177,7 @@ components:
 
 **Icons and marks.** Use SF Symbols for actions, matching the apparent size and weight of neighboring controls. A provider mark or favicon identifies an entity. Use a verified asset with its intended rendering. Do not draw a substitute or use an unrelated symbol as a brand mark. Give icon-only actions accessible names and help. Keep decorative images out of the focus order.
 
-**Keyboard and pointer.** Selection identifies the current item. Focus identifies the recipient of the next key. Hover identifies the pointer target. Show each without moving content. Shared buttons and fields in this release use a 2.5-point focus stroke at 75% opacity with 2 points of outward expansion under Full Keyboard Access. Invalid fields use the error ring independently. Leave room for the ring. Preserve native text composition, keyboard navigation, Escape, and focus return on dismissal. A disabled or hidden control must not consume another action's input.
+**Keyboard and pointer.** Selection identifies the current item. Focus identifies the recipient of the next key. Hover identifies the pointer target. Show each without moving content. Shared buttons and fields in this release use a 2.5-point focus stroke at 75% opacity with 2 points of outward expansion under Full Keyboard Access. Leave room for the ring. Preserve native text composition, keyboard navigation, Escape, and focus return on dismissal. A disabled or hidden control must not consume another action's input.
 
 ## Do's and Don'ts
 

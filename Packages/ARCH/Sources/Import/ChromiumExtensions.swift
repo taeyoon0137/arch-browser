@@ -17,8 +17,9 @@ extension ChromiumExtension {
     /// `DISABLE_EXTERNAL_EXTENSION`: another app placed the extension and the user never turned it on.
     static let externalExtensionReason = 1 << 13
 
-    /// The user-installed extensions that the profile at `folder` lists, by name and then identifier, or nil when it lists none. Built-in, default, and manufacturer extensions, policy installs, apps, themes, extensions another app placed that the user never turned on, and entries without a manifest are left out; a turned-off extension the user installed stays. `Secure Preferences` wins over `Preferences` for an identifier both list. `languages` orders the locales tried for a localized name, before the extension's default locale. Throws `ImportError.blockedByPrivacy` or `.notPermitted` for a file macOS or its permissions keep closed, and `ImportError.unreadableFile` for one that does not parse.
-    static func extensions(inProfile folder: URL, languages: [String] = Locale.preferredLanguages) throws -> [ChromiumExtension]? {
+    /// The user-installed extensions that the profile at `folder` lists, by name and then identifier, or nil when it lists none. Built-in, default, and manufacturer extensions, policy installs, apps, themes, extensions another app placed that the user never turned on, and entries without a manifest are left out; a turned-off extension the user installed stays. `Secure Preferences` wins over `Preferences` for an identifier both list. The user's preferred languages order the locales tried for a localized name, before the extension's default locale. Throws `ImportError.blockedByPrivacy` or `.notPermitted` for a file macOS or its permissions keep closed, and `ImportError.unreadableFile` for one that does not parse.
+    static func extensions(inProfile folder: URL) throws -> [ChromiumExtension]? {
+        let languages: [String] = Locale.preferredLanguages
         var settings: [String: Any] = [:]
         for name in ["Preferences", "Secure Preferences"] {
             let listed = try FileAccess.parse(folder.appendingPathComponent(name)) { data -> [String: Any]? in

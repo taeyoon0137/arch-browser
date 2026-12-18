@@ -81,22 +81,16 @@ public final class WebStoreClient: Sendable {
     /// The Chromium version that the requests give as `prodversion`, without which the store offers nothing; empty when the client has none.
     let productVersion: String
     private let session: URLSession
-    private let packageSizeLimit: Int
 
     /// `productVersion` is the Chromium version in the CEF version of Arch's engine (`chromiumVersion(inCEFVersion:)`), such as 156.0.8078.48.
-    public convenience init(productVersion: String) {
-        self.init(productVersion: productVersion, session: Self.makeSession(), packageSizeLimit: Self.maximumPackageSize)
-    }
-
-    /// Tests pass a session whose configuration comes from `makeSession(configuration:)` with a protocol that answers for the endpoint, and a smaller package limit.
-    init(productVersion: String, session: URLSession, packageSizeLimit: Int = maximumPackageSize) {
+    public init(productVersion: String) {
         self.productVersion = productVersion
-        self.session = session
-        self.packageSizeLimit = packageSizeLimit
+        self.session = WebStoreClient.makeSession()
     }
 
     /// No cookies, cache, or stored credentials, as for the AI providers' requests and site icons.
-    static func makeSession(configuration: URLSessionConfiguration = .ephemeral) -> URLSession {
+    static func makeSession() -> URLSession {
+        let configuration: URLSessionConfiguration = .ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.httpCookieAcceptPolicy = .never
@@ -218,7 +212,7 @@ public final class WebStoreClient: Sendable {
     /// Writes the release's package to `file`, which must not exist, from its HTTPS address only, following redirects only to HTTPS addresses, and stopping once it passes the package limit, which a size the answer gives above the limit refuses before any request. A package whose size or SHA-256 digest differs from the answer's throws `damagedDownload`. Any failure, cancelling the task among them, deletes the file; cancelling throws `CancellationError`.
     func download(_ release: WebStoreRelease, to file: URL) async throws {
         guard release.package.scheme?.lowercased() == "https" else { throw WebStoreError.insecurePackage }
-        guard (release.size ?? 0) <= packageSizeLimit else { throw WebStoreError.packageTooLarge }
+        guard (release.size ?? 0) <= Self.maximumPackageSize else { throw WebStoreError.packageTooLarge }
         try Data().write(to: file, options: .withoutOverwriting)
         var isComplete = false
         defer { if !isComplete { try? FileManager.default.removeItem(at: file) } }
@@ -227,7 +221,7 @@ public final class WebStoreClient: Sendable {
         request.setValue("", forHTTPHeaderField: "Accept-Language")
         let received: (digest: Data, size: Int)
         do {
-            received = try await PackageDownload(handle: handle, limit: packageSizeLimit).run(session.dataTask(with: request))
+            received = try await PackageDownload(handle: handle, limit: Self.maximumPackageSize).run(session.dataTask(with: request))
             try handle.close()
         } catch {
             try? handle.close()

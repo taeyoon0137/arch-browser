@@ -122,11 +122,6 @@ public struct AgentProviderLogo: View {
         self.provider = provider
     }
 
-    /// Whether the provider has a mark of its own, rather than the agents mark.
-    public static func hasMark(_ provider: AIProviderConfiguration?) -> Bool {
-        AgentModelPresentation.logo(for: AgentModelPresentation.providerBrand(for: provider)) != nil
-    }
-
     /// One provider for each mark the providers show, in their order: connections of one brand share a mark, and so do those without one.
     public static func distinctMarks(_ providers: [AIProviderConfiguration?]) -> [AIProviderConfiguration?] {
         var brands: [AgentModelPresentation.ProviderBrand] = []

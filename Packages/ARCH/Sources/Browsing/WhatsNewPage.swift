@@ -111,8 +111,8 @@ public struct WhatsNewRecord {
 
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    public init() {
+        self.defaults = .standard
     }
 
     /// Whether to open the page at this launch. Either answer marks the notes as seen.

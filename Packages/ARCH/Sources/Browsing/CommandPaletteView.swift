@@ -567,16 +567,16 @@ struct PaletteWebStoreRows: Equatable {
     /// Install from the Web Store, below the primary row: another extension that the text names, as a store page's address or a bare identifier.
     var typedExtension: String?
 
-    init(pageExtension: String? = nil, typedExtension: String? = nil) {
-        self.pageExtension = pageExtension
-        self.typedExtension = typedExtension
+    init() {
+        self.pageExtension = nil
+        self.typedExtension = nil
     }
 
     /// The rows for the typed text and the address of the selected tab's page, nil while no tab shows a page.
-    init(text: String, pageURL: URL?, reader: WebStoreReader = .store) {
-        let typed = reader.text(text)
+    init(text: String, pageURL: URL?) {
+        let typed = WebStore.extensionID(from: text)
         let words = text.lowercased().split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        if let page = pageURL.flatMap(reader.page), typed == page || (!words.isEmpty && (Self.pageTitle.lowercased().hasPrefix(words) || "install extension from this page".hasPrefix(words))) {
+        if let page = pageURL.flatMap(WebStore.extensionID(in:)), typed == page || (!words.isEmpty && (Self.pageTitle.lowercased().hasPrefix(words) || "install extension from this page".hasPrefix(words))) {
             pageExtension = page
         }
         typedExtension = typed == pageExtension ? nil : typed

@@ -941,20 +941,6 @@ private struct AgentCardField: ViewModifier {
     }
 }
 
-/// Answers as buttons, wrapping to more rows when they do not fit.
-private struct FlowButtons: View {
-    let titles: [String]
-    let action: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(titles, id: \.self) { title in
-                AgentPointerButton(title: title, requiresPointer: false) { action(title) }
-            }
-        }
-    }
-}
-
 /// A button that never takes keyboard focus. With `requiresPointer`, it accepts only its tracked pointer click, or tracked Return when explicitly given `.keyboardShortcut(.defaultAction)`, after checking the event's source (`AgentPointerCheck`).
 struct AgentPointerButton: NSViewRepresentable {
     let title: String
@@ -1182,29 +1168,29 @@ enum AgentPointerCheck {
     }
 
     /// Whether `down` is a left mouse-down in the button's window and within its bounds, and neither it nor the mouse-up that ends it came from another program.
-    static func isPointerClick(down: NSEvent?, up: NSEvent?, in button: NSView, read: (pid_t) -> Source? = readSource) -> Bool {
+    static func isPointerClick(down: NSEvent?, up: NSEvent?, in button: NSView) -> Bool {
         guard let down, down.type == .leftMouseDown, let window = button.window, down.window === window,
               button.bounds.contains(button.convert(down.locationInWindow, from: nil)) else { return false }
         for event in [down, up].compactMap({ $0 }) where event.type == .leftMouseDown || event.type == .leftMouseUp {
             guard let source = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) else { continue }
-            if isPostedByAnotherProgram(source: pid_t(truncatingIfNeeded: source), read: read) { return false }
+            if isPostedByAnotherProgram(source: pid_t(truncatingIfNeeded: source)) { return false }
         }
         return true
     }
 
     /// Return can approve only in the button's window, with the same source rules as a pointer click.
-    static func isReturnKey(_ event: NSEvent?, in button: NSView, read: (pid_t) -> Source? = readSource) -> Bool {
+    static func isReturnKey(_ event: NSEvent?, in button: NSView) -> Bool {
         guard let event, event.type == .keyDown, event.keyCode == 36, event.charactersIgnoringModifiers == "\r",
               event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
               let window = button.window, event.window === window else { return false }
         guard let source = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) else { return true }
-        return !isPostedByAnotherProgram(source: pid_t(truncatingIfNeeded: source), read: read)
+        return !isPostedByAnotherProgram(source: pid_t(truncatingIfNeeded: source))
     }
 
     /// Whether an input event's source is a program whose posted input Arch refuses.
-    static func isPostedByAnotherProgram(source: pid_t, read: (pid_t) -> Source? = readSource) -> Bool {
+    static func isPostedByAnotherProgram(source: pid_t) -> Bool {
         guard source > 0, source != getpid() else { return false }
-        guard let process = read(source) else { return true }
+        guard let process = readSource(source) else { return true }
         guard process.userID == getuid() else { return false }
         return !(process.appleIdentifier.map(systemPointerPrograms.contains) ?? false)
     }

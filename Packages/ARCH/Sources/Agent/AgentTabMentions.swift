@@ -2,7 +2,7 @@
 import Foundation
 
 @MainActor extension AgentService {
-    func mentionCandidates(for draft: AgentComposerContext, excluding tabIDs: Set<UUID> = []) -> [AgentTabInfo] {
+    func mentionCandidates(for draft: AgentComposerContext) -> [AgentTabInfo] {
         // The legacy Agents Persona start deliberately drops attachments from the source Persona.
         guard !draft.usesAgentsPersona else { return [] }
         let tabs: [AgentTabInfo]
@@ -15,12 +15,12 @@ import Foundation
             let personas = range == .allPersonas ? host.personas.map(\.id) : [draft.personaID]
             tabs = personas.flatMap { host.userTabs(in: $0) }.filter { range != .space || $0.spaceID == draft.spaceID }
         }
-        return orderedMentionCandidates(tabs, currentTabID: draft.tab?.id, excluding: tabIDs)
+        return orderedMentionCandidates(tabs, currentTabID: draft.tab?.id)
     }
 
-    func mentionCandidates(for session: AgentSession, currentTabID: UUID? = nil, excluding tabIDs: Set<UUID> = []) -> [AgentTabInfo] {
+    func mentionCandidates(for session: AgentSession) -> [AgentTabInfo] {
         guard canEditAttachments(of: session), session.privateSessionID.map(host.hasPrivateSession) ?? true else { return [] }
-        return orderedMentionCandidates(userTabsInRange(of: session), currentTabID: currentTabID, excluding: tabIDs)
+        return orderedMentionCandidates(userTabsInRange(of: session), currentTabID: nil)
     }
 
     /// A changed document, closed tab, or changed scope invalidates the entire selection.
@@ -38,8 +38,8 @@ import Foundation
         return true
     }
 
-    private func orderedMentionCandidates(_ tabs: [AgentTabInfo], currentTabID: UUID?, excluding tabIDs: Set<UUID>) -> [AgentTabInfo] {
-        var seen = tabIDs
+    private func orderedMentionCandidates(_ tabs: [AgentTabInfo], currentTabID: UUID?) -> [AgentTabInfo] {
+        var seen: Set<UUID> = []
         var result = tabs.filter { $0.canShareWithAgent && seen.insert($0.id).inserted }
         if let index = result.firstIndex(where: { $0.id == currentTabID }), index != 0 {
             result.insert(result.remove(at: index), at: 0)

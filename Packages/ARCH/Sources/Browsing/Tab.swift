@@ -84,7 +84,6 @@ import Foundation
         audio.update(isAudible: webContents.isAudible, isMuted: webContents.isAudioMuted, holdsAudio: webContents.isCapturingMedia)
     }
 
-    public func toggleAudioMuted() { setAudioMuted(!isAudioMuted) }
     /// Whether the user typed into the page since its main frame's document loaded, as `TabUnloading.inputScript` reports, which keeps the tab loaded (bookmark rule 5). A main document's commit clears it, and another web contents starts without.
     private(set) var hasTypedInput = false
     /// Set by the session while an automatic unload asks the page to leave, until the page answers, the user asks it to leave, or another web contents takes its place: a Chromium page's leave-page question then gets Stay without a card, which keeps the page (bookmark rule 5).
@@ -228,8 +227,6 @@ import Foundation
             reportDialog(.dialogEnded(old.dialog.kind), to: old.owner)
         }
     }
-    /// How long a confirm, prompt, or leave-page question waits for the agent where its mode answers without a card, before Arch gives the default answer.
-    var agentDialogWait = AgentWaitingDialog.defaultAnswerSeconds
     /// The session sets this callback to end the tab's own prompts of the kinds that match.
     var dismissPromptKinds: ((@escaping (PromptKind) -> Bool) -> Void)?
     /// Called after the page reports a new icon, which the session stores for its site (`SiteIconStore`).
@@ -393,7 +390,8 @@ import Foundation
     }
 
     /// A download chosen in the page's context menu flies from the click that opened the menu, however long the menu stayed open: that click counts as made now. A menu opened from the keyboard has no such click, and its download starts at the middle of the page.
-    func renewPageClickForMenuDownload(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    func renewPageClickForMenuDownload() {
+        let now: TimeInterval = ProcessInfo.processInfo.systemUptime
         guard let click = lastPageClick, click.opensMenu else { return }
         lastPageClick = PageClick(location: click.location, time: now, windowNumber: click.windowNumber, opensMenu: true)
     }
@@ -723,7 +721,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
                         refused: true, value: { $0.accepts }, cardValue: TabPromptContent.leavePageResult, completion: completion)
     }
 
-    /// A confirm, prompt, or leave-page question under the mode of the agent that decides the page's dialogs (rule P9). Read Only closes it without a card as `refused`. Act in Agent Tabs and Always Allow show no card: the question waits for the agent's `answer_dialog` for `agentDialogWait` seconds, then takes the default answer, accept or the prompt's default text, and the agent hears what was answered. Ask Before Acting shows the user's card as for any tab, and the agent may answer too, once the user allows its answer on a card in the panel. The first answer counts and ends the card. A later mode decides the question again (`agentModeDidChange(owner:)`): Read Only closes it, a mode that answers without a card starts the wait for the default answer of a question Ask Before Acting showed, its card staying until the first answer, and another mode leaves it waiting. Without an agent, the user's card shows.
+    /// A confirm, prompt, or leave-page question under the mode of the agent that decides the page's dialogs (rule P9). Read Only closes it without a card as `refused`. Act in Agent Tabs and Always Allow show no card: the question waits for the agent's `answer_dialog` for `AgentWaitingDialog.defaultAnswerSeconds` seconds, then takes the default answer, accept or the prompt's default text, and the agent hears what was answered. Ask Before Acting shows the user's card as for any tab, and the agent may answer too, once the user allows its answer on a card in the panel. The first answer counts and ends the card. A later mode decides the question again (`agentModeDidChange(owner:)`): Read Only closes it, a mode that answers without a card starts the wait for the default answer of a question Ask Before Acting showed, its card staying until the first answer, and another mode leaves it waiting. Without an agent, the user's card shows.
     private func askPageQuestion<Value>(_ dialog: AgentWaitingDialog, card: PromptContent, kind: PromptKind, in webContents: any EngineWebContents, refused: Value,
                                         value: @escaping (AgentDialogAnswer) -> Value, cardValue: @escaping (PromptResponse) -> Value, completion: @escaping (Value) -> Void) {
         let owner = dialogOwnerID
@@ -745,7 +743,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         let startTimer = { [weak self, weak webContents] in
             guard let self, !timerStarted, let owner else { return }
             timerStarted = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + self.agentDialogWait) { [weak self, weak webContents] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + AgentWaitingDialog.defaultAnswerSeconds) { [weak self, weak webContents] in
                 guard let self, self.agentDialog?.token == token else { return }
                 let now = self.dialogDecision(of: owner)
                 if now == .allow {
@@ -768,7 +766,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             }
             // Ask Before Acting raised to a mode that answers without a card: the question now takes the default answer at the wait's end unless the agent, or the user on the card that shows, answers first.
             if decision == .allow, !timerStarted, let owner, var current = self.agentDialog, current.token == token {
-                waiting.defaultAfter = self.agentDialogWait
+                waiting.defaultAfter = AgentWaitingDialog.defaultAnswerSeconds
                 current.dialog = waiting
                 self.agentDialog = current
                 self.reportDialog(.dialogForAgent(waiting), to: owner)
@@ -780,7 +778,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
             reportDialog(.dialogWaiting(dialog.kind, message: dialog.message, frame: dialog.frame), to: owner)
             return showCard()
         }
-        if decision == .allow { waiting.defaultAfter = agentDialogWait }
+        if decision == .allow { waiting.defaultAfter = AgentWaitingDialog.defaultAnswerSeconds }
         agentDialog = (token, owner, waiting, { [weak self, weak webContents] reply in
             self?.reportDialog(.dialogAnswered(waiting, reply, byAgent: true), to: owner)
             answer(value(reply))

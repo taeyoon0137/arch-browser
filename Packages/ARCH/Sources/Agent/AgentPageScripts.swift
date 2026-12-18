@@ -57,26 +57,26 @@ public struct AgentElementFacts: Codable, Equatable, Sendable {
     public var submitterValue: String?
     public var box: AgentBox?
 
-    public init(tag: String, role: String, name: String, inputType: String? = nil, autocomplete: String? = nil, valueClass: AgentValueClass? = nil, value: String? = nil,
-                isEditable: Bool = false, isFileInput: Bool = false, isSelect: Bool = false, submitsForm: Bool = false, formKey: String? = nil, formFields: [AgentFormFieldKind] = [],
-                formActionHost: String? = nil, submitterName: String? = nil, submitterValue: String? = nil, box: AgentBox? = nil) {
+    public init(tag: String, role: String, name: String, inputType: String? = nil, valueClass: AgentValueClass? = nil,
+                isEditable: Bool = false, isFileInput: Bool = false, submitsForm: Bool = false, formKey: String? = nil, formFields: [AgentFormFieldKind] = [],
+                formActionHost: String? = nil) {
         self.tag = tag
         self.role = role
         self.name = name
         self.inputType = inputType
-        self.autocomplete = autocomplete
+        self.autocomplete = nil
         self.valueClass = valueClass
-        self.value = value
+        self.value = nil
         self.isEditable = isEditable
         self.isFileInput = isFileInput
-        self.isSelect = isSelect
+        self.isSelect = false
         self.submitsForm = submitsForm
         self.formKey = formKey
         self.formFields = formFields
         self.formActionHost = formActionHost
-        self.submitterName = submitterName
-        self.submitterValue = submitterValue
-        self.box = box
+        self.submitterName = nil
+        self.submitterValue = nil
+        self.box = nil
     }
 }
 

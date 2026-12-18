@@ -109,13 +109,10 @@ public enum WebStore {
     public static func extensionID(from text: String) -> String?
     /// The update endpoint.
     static let updateEndpoint: URL
-    /// The hosts of store pages, the current one first, from which the tests build their addresses.
+    /// The hosts of store pages, the current one first.
     static let pageHosts: [String]
     /// The path before the slug and identifier on each page host, in the same order: `detail`, and `webstore/detail` on the older host.
     static let pagePaths: [[String]]
-    /// The readers with page hosts that the tests choose.
-    static func extensionID(in url: URL, pageHosts: [String]) -> String?
-    static func extensionID(from text: String, pageHosts: [String]) -> String?
     /// The text in lowercase when it is 32 letters from `a` to `p` in any case.
     static func identifier(_ text: some StringProtocol) -> String?
 }
@@ -148,10 +145,8 @@ public enum WebStoreError: Error, Equatable, Sendable {
 
 public final class WebStoreClient: Sendable {
     /// `productVersion` is the Chromium version in the CEF version of Arch's engine, such as 156.0.8078.48; requests go through an ephemeral session without cookies, cache, or stored credentials.
-    public convenience init(productVersion: String)
-    /// Tests pass a session from `makeSession(configuration:)` whose `URLProtocol` answers instead of the network, and a smaller limit.
-    init(productVersion: String, session: URLSession, packageSizeLimit: Int = maximumPackageSize)
-    static func makeSession(configuration: URLSessionConfiguration = .ephemeral) -> URLSession
+    public init(productVersion: String)
+    static func makeSession() -> URLSession
     /// The version after `+chromium-` in a CEF version, four dot-separated numbers.
     public static func chromiumVersion(inCEFVersion cefVersion: String) -> String?
     /// The requests for the queries, 25 identifiers to each, with an empty `Accept-Language`.
@@ -208,7 +203,7 @@ public let proof: PluginProof?
 public func proofWarning(updating installed: InstalledPlugin) -> String?
 // PluginManager: stages a downloaded `.crx` file with the origin `file` or `webStore`, refusing a store package without the store's proof, with another identifier, or for a theme; the file stays for the caller to delete.
 public func stage(_ file: URL, origin: PluginOrigin) async throws -> PluginPackage
-// CRXArchive, internal: the publisher key's digest, which `PluginManager`'s internal initializer takes as `publisherKeyDigest` for tests.
+// CRXArchive, internal: the publisher key's digest, which `PluginManager` checks a package's proof against; `CRXArchive`'s initializer takes another as `publisherKeyDigest` for tests.
 static let webStorePublisherKeyDigest: Data
 
 // ARCHEngine, EngineExtensionPrompt.Kind, built in IV.19
@@ -216,8 +211,6 @@ case install
 
 // Extensions, WebExtensionHost, built in IV.19: `tab` gives the review its space.
 func installFromWebStore(_ id: String, persona: PersonaID, tab: any EngineWebContents)
-// WebExtensionRuntime, internal: reads store pages, on hosts that stand in for the store's in the tests.
-var storePageReader: (URL) -> String?
 
 // Browsing, BrowserSession, built in IV.17: the app shell passes `ChromiumEngine.extensionRuntimeVersion`, the CEF version, read without starting CEF, and for the native app links and their gate `BrowserSource.nativeMessagingHostFolders` and `ChromiumEngine.systemNativeMessagingHosts` (`docs/password-managers.md`, Host discovery and Proof gate).
 public let webStore: WebStoreInstaller
@@ -231,17 +224,16 @@ func deletePersona(_ id: Persona.ID)
 /// Public for Settings ▸ Extensions' reviews.
 public static func displayedPlace(ofPersona id: Persona.ID, space: Space?, among personas: [Persona]) -> String?
 
-// Browsing, built in IV.18: what the entry points in tabs and the palette offer, from `WebStore`'s readers or, in tests, readers with hosts that stand in for the store's.
-struct WebStoreReader { var page: (URL) -> String?; var text: (String) -> String?; static let store: WebStoreReader }
+// Browsing, built in IV.18: what the entry points in tabs and the palette offer, from `WebStore`'s readers.
 /// The popover's row on a store page, nil on another page.
 enum WebStorePageRow: Equatable {
     case install(String), installed(String)
-    init?(pageURL: URL?, installedName: (String) -> String?, reader: WebStoreReader = .store)
+    init?(pageURL: URL?, installedName: (String) -> String?)
     var title: String
 }
 /// The palette's rows: `pageExtension` for Install Extension from This Page…, `typedExtension` for Install from the Web Store….
 struct PaletteWebStoreRows: Equatable {
-    init(text: String, pageURL: URL?, reader: WebStoreReader = .store)
+    init(text: String, pageURL: URL?)
 }
 
 // Preferences, built in IV.18: the store sheet, the first step of `PluginInstallSheet`, which starts with `.review(_:)` or `.webStore(_:)` and names the Persona in its review. IV.20 adds `update`, the plugin of Review Update…, for which the sheet has no field and calls `stageUpdate(of:in:)`.

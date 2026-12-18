@@ -179,7 +179,7 @@ final class WebKitDownloadItem: NSObject, EngineDownloadItem, WKDownloadDelegate
     }
 }
 
-/// The decisions of one download's pause, resume, and cancel, apart from WebKit's objects, so that tests can meet them with WebKit's reports in any order. Each method takes a request of the user or a report of WebKit and returns what the item asks of WebKit.
+/// The decisions of one download's pause, resume, and cancel, apart from WebKit's objects, whatever order WebKit's reports come in. Each method takes a request of the user or a report of WebKit and returns what the item asks of WebKit.
 struct WebKitDownloadLifecycle {
     /// How WebKit starts the download again.
     enum Restart: Equatable {
@@ -189,7 +189,7 @@ struct WebKitDownloadLifecycle {
 
     private let canRestartFromBeginning: Bool
 
-    init(canRestartFromBeginning: Bool = true) {
+    init(canRestartFromBeginning: Bool) {
         self.canRestartFromBeginning = canRestartFromBeginning
     }
 

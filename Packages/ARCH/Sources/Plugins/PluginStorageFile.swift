@@ -11,7 +11,7 @@ final class PluginStorageFile: PluginStorage {
 
     private let fileURL: URL
     private var entries: [String: PluginValue] = [:]
-    /// How long a change waits for more before the file is written, and the longest a change waits while more keep coming, so that a stream of changes still reaches the file before a crash could lose it. The tests give their own.
+    /// How long a change waits for more before the file is written, and the longest a change waits while more keep coming, so that a stream of changes still reaches the file before a crash could lose it.
     private let saveDelay: TimeInterval
     private let longestSaveDelay: TimeInterval
     private var pendingSave: DispatchWorkItem?
@@ -20,10 +20,10 @@ final class PluginStorageFile: PluginStorage {
     /// Whether changes stay in memory and never reach the file, as for a private window's copy of the plugin, which starts from what the file holds.
     private let keepsChangesInMemory: Bool
 
-    init(fileURL: URL, saveDelay: TimeInterval = 0.5, longestSaveDelay: TimeInterval = 5, keepsChangesInMemory: Bool = false) {
+    init(fileURL: URL, keepsChangesInMemory: Bool = false) {
         self.fileURL = fileURL
-        self.saveDelay = saveDelay
-        self.longestSaveDelay = longestSaveDelay
+        self.saveDelay = 0.5
+        self.longestSaveDelay = 5
         self.keepsChangesInMemory = keepsChangesInMemory
         entries = PluginFile.read([String: PluginValue].self, at: fileURL) ?? [:]
         // A change made just before quitting still reaches the file. NotificationCenter drops the observer when the storage goes.

@@ -107,10 +107,10 @@ public struct AgentPeerCheck: Sendable {
         return peer
     }
 
-    /// The same check of a peer already read, with the running code's hash from `runningCodeHash`, so that a test can give the peer another user.
-    public func verify(_ peer: AgentPeer, runningCodeHash: (audit_token_t) throws -> Data = AgentCodeIdentity.uniqueHash(ofProcessWith:)) throws {
+    /// The same check of a peer already read.
+    public func verify(_ peer: AgentPeer) throws {
         guard let expectedHash else { throw AgentPeerCheckFailure.noExpectedCode }
         guard peer.userID == geteuid() else { throw AgentPeerCheckFailure.otherUser(peer.userID) }
-        guard try runningCodeHash(peer.auditToken) == expectedHash else { throw AgentPeerCheckFailure.otherCode }
+        guard try AgentCodeIdentity.uniqueHash(ofProcessWith: peer.auditToken) == expectedHash else { throw AgentPeerCheckFailure.otherCode }
     }
 }

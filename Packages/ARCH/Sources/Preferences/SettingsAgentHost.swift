@@ -19,9 +19,9 @@ import Sync
     /// The language Arch runs in, which Relaunch changes once the choice differs.
     private let launchLanguage = LanguageSetting().chosen
 
-    public init(shortcuts: ShortcutSettings? = nil, ai: AIService? = nil) {
-        self.shortcuts = shortcuts ?? .shared
-        self.ai = ai ?? .shared
+    public init() {
+        self.shortcuts = .shared
+        self.ai = .shared
     }
 
     private var session: BrowserSession? { PreferencesWindowController.session }

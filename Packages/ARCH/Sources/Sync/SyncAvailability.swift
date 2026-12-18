@@ -32,34 +32,18 @@ public struct SyncAvailability: Sendable {
         }
     }
 
-    /// Reads an entitlement of the app's own process: a list of strings or a string. Nil when the app lacks it or its value is neither.
-    typealias EntitlementReader = @Sendable (_ key: String) -> (any Sendable)?
-    /// Asks the container with this identifier for the status of the Mac's iCloud account.
-    typealias AccountStatusProvider = @Sendable (_ containerIdentifier: String) async throws -> CKAccountStatus
-
     static let servicesKey = "com.apple.developer.icloud-services"
     static let containersKey = "com.apple.developer.icloud-container-identifiers"
     static let environmentKey = "com.apple.developer.icloud-container-environment"
 
-    private let readEntitlement: EntitlementReader
-    private let accountStatus: AccountStatusProvider
-
     /// Reads this process's entitlements and asks CloudKit for the account status.
-    public init() {
-        self.init(readEntitlement: Self.ownEntitlement, accountStatus: Self.containerAccountStatus)
-    }
-
-    /// Reads entitlements and account status through the given calls, which tests replace.
-    init(readEntitlement: @escaping EntitlementReader, accountStatus: @escaping AccountStatusProvider) {
-        self.readEntitlement = readEntitlement
-        self.accountStatus = accountStatus
-    }
+    public init() {}
 
     /// Whether sync can run now. It asks for the account status only when the entitlements name a container.
     public func check() async -> Status {
         guard let database = entitledDatabase() else { return .unavailable(.notSignedForICloud) }
         do {
-            return Self.status(of: try await accountStatus(database.containerIdentifier), database: database)
+            return Self.status(of: try await Self.containerAccountStatus(database.containerIdentifier), database: database)
         } catch {
             return .unavailable(Self.reason(for: error))
         }
@@ -67,9 +51,9 @@ public struct SyncAvailability: Sendable {
 
     /// The database sync opens: the first entry of the container identifiers entitlement, when the iCloud services entitlement lists CloudKit (sync decision 13), with the container environment entitlement's value, nil when it is missing or not a string (sync decision 6). Nil without a container, including for an empty first entry.
     func entitledDatabase() -> SyncDatabase? {
-        guard (readEntitlement(Self.servicesKey) as? [String])?.contains("CloudKit") == true,
-              let first = (readEntitlement(Self.containersKey) as? [String])?.first, !first.isEmpty else { return nil }
-        return SyncDatabase(containerIdentifier: first, environment: readEntitlement(Self.environmentKey) as? String)
+        guard (Self.ownEntitlement(Self.servicesKey) as? [String])?.contains("CloudKit") == true,
+              let first = (Self.ownEntitlement(Self.containersKey) as? [String])?.first, !first.isEmpty else { return nil }
+        return SyncDatabase(containerIdentifier: first, environment: Self.ownEntitlement(Self.environmentKey) as? String)
     }
 
     /// The status for an account status that CloudKit reported for the database's container.
@@ -91,15 +75,16 @@ public struct SyncAvailability: Sendable {
         }
     }
 
-    /// Reads the entitlement from this process's code signature.
-    static let ownEntitlement: EntitlementReader = { key in
+    /// Reads an entitlement of the app's own process from its code signature: a list of strings or a string. Nil when the app lacks it or its value is neither.
+    static func ownEntitlement(_ key: String) -> (any Sendable)? {
         guard let task = SecTaskCreateFromSelf(nil) else { return nil }
         let value = SecTaskCopyValueForEntitlement(task, key as CFString, nil)
         if let list = value as? [String] { return list }
         return value as? String
     }
 
-    private static let containerAccountStatus: AccountStatusProvider = { containerIdentifier in
+    /// Asks the container with this identifier for the status of the Mac's iCloud account.
+    private static func containerAccountStatus(_ containerIdentifier: String) async throws -> CKAccountStatus {
         try await CKContainer(identifier: containerIdentifier).accountStatus()
     }
 }

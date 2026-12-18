@@ -36,8 +36,6 @@ public struct HookInterpreterResolution: Equatable, Sendable {
 
 /// The rules for a shell hook's file and interpreter, which the trust sheet and the runner share.
 public enum HookShellScript {
-    /// The script's whole environment.
-    public static let environmentNames = ["PATH", "HOME", "LANG", "TMPDIR", "ARCH_HOOK_ID", "ARCH_HOOK_EVENT", "ARCH_HOOK_TICKET"]
     /// What the trust sheet says about the commands the script runs.
     public static let pathSentence = localized("Commands this script runs by name come from your PATH, and each of them gets this hook's access to Arch.")
     /// What the trust sheet says the script receives.
@@ -115,8 +113,8 @@ public enum HookShellScript {
     }
 
     /// The PATH the script gets: the bundle's `Contents/Helpers`, where `arch-cli` is, then the login shell's PATH. Without the login shell's, neither the trust sheet nor a run goes on, since the script's commands and a `/usr/bin/env` interpreter would then come from other folders.
-    public static func searchPath(helpers: URL?, loginPath: String) -> String {
-        ([helpers?.path].compactMap { $0 } + [loginPath]).joined(separator: ":")
+    public static func searchPath(helpers: URL, loginPath: String) -> String {
+        helpers.path + ":" + loginPath
     }
 
     /// What a run that could not read the login shell's PATH fails with, and what the trust sheet says then.
@@ -155,12 +153,6 @@ public enum HookShellScript {
         guard let line = interpreterLine(of: script) else { return .failure(HookShellScriptProblem(firstLineSentence)) }
         guard case .success(let resolution) = resolve(line, searchPath: searchPath), resolution.interpreter == recorded else { return .failure(HookShellScriptProblem(changedSentence)) }
         return .success(resolution.named)
-    }
-
-    /// Why the script's first line no longer resolves to the recorded interpreter, or nil when it still does.
-    static func interpreterProblem(_ recorded: HookInterpreter, script: Data, searchPath: String) -> String? {
-        if case .failure(let problem) = checkInterpreter(recorded, script: script, searchPath: searchPath) { return problem.sentence }
-        return nil
     }
 
     /// The lines of `new` that `old` does not hold in the same order, by index, and how many lines of `old` are gone, for Update from File.
@@ -273,25 +265,20 @@ public final class ShellHookRunner: HookScriptRunning {
     public static let errorOutputLimit = 4 * 1024
 
     private let host: any PluginBrowserHost
-    private let channel: (any AgentHookRunChannel)?
-    private let helpers: URL?
-    private let temporaryFolder: URL
-    private let loginPath: @Sendable () async -> String?
+    private let channel: any AgentHookRunChannel
+    private let helpers: URL
     /// Runs the agent runs a script starts with `arch-cli agent run`, as the JavaScript runner's `arch.agent.run` does.
-    private let runAgent: HookScriptRunner.AgentCall?
+    private let runAgent: HookScriptRunner.AgentCall
     private var running: [UUID: Running] = [:]
     private var errorOutputs: [UUID: String] = [:]
 
-    /// `host` reaches the tabs, and `channel` binds `arch-cli`'s tickets; `helpers` is the bundle's `Contents/Helpers`, which leads the script's PATH. Tests give their own folder and PATH.
-    public init(host: any PluginBrowserHost, channel: (any AgentHookRunChannel)?, helpers: URL?,
-                temporaryFolder: URL = FileManager.default.temporaryDirectory, loginPath: @escaping @Sendable () async -> String? = { await AILoginShell.path() },
-                runAgent: HookScriptRunner.AgentCall? = nil) {
+    /// `host` reaches the tabs, and `channel` binds `arch-cli`'s tickets; `helpers` is the bundle's `Contents/Helpers`, which leads the script's PATH.
+    public init(host: any PluginBrowserHost, channel: any AgentHookRunChannel, helpers: URL,
+                runAgent: @escaping HookScriptRunner.AgentCall) {
         self.runAgent = runAgent
         self.host = host
         self.channel = channel
         self.helpers = helpers
-        self.temporaryFolder = temporaryFolder
-        self.loginPath = loginPath
     }
 
     /// Checks the interpreter, starts the script with a bounded environment and ticket, and returns its outcome.
@@ -301,7 +288,7 @@ public final class ShellHookRunner: HookScriptRunning {
         let state = Running()
         running[invocation.run] = state
         defer { running[invocation.run] = nil }
-        let login = await loginPath()
+        let login = await AILoginShell.path()
         if state.isCancelled { return .cancelled }
         if ContinuousClock.now >= invocation.deadline { return .timedOut }
         // A failure that pauses nothing; the next run reads the login shell again.
@@ -318,7 +305,7 @@ public final class ShellHookRunner: HookScriptRunning {
         case .failure(let problem): return .failed(code: "scriptChanged", message: problem.sentence)
         }
 
-        let folder = temporaryFolder.appendingPathComponent("Arch-Hook-\(invocation.run.uuidString)", isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Arch-Hook-\(invocation.run.uuidString)", isDirectory: true)
         guard mkdir(folder.path, 0o700) == 0 else { return .failed(code: "notStarted", message: localized("Arch could not make the run's folder: \(String(cString: strerror(errno))).")) }
         defer { try? FileManager.default.removeItem(at: folder) }
         state.folder = folder
@@ -327,18 +314,14 @@ public final class ShellHookRunner: HookScriptRunning {
         if tools.permitsAgentRuns {
             agentRun = { @MainActor fields in await tools.runAgent(fields) }
         }
-        var ticket = ""
-        if let channel {
-            // Without a ticket, every arch-cli call of the script would fail as not granted, so the run does not start.
-            guard let opened = channel.openHookRun(invocation.run, tools: tools.names, handles: tools.handles, call: { call in tools.call(call) }, agentRun: agentRun) else {
-                tools.end()
-                return .failed(code: "notStarted", message: HookShellScript.noTicketSentence)
-            }
-            ticket = opened
+        // Without a ticket, every arch-cli call of the script would fail as not granted, so the run does not start.
+        guard let ticket = channel.openHookRun(invocation.run, tools: tools.names, handles: tools.handles, call: { call in tools.call(call) }, agentRun: agentRun) else {
+            tools.end()
+            return .failed(code: "notStarted", message: HookShellScript.noTicketSentence)
         }
         state.accessEnd = { [channel] in
             tools.end()
-            channel?.closeHookRun(invocation.run)
+            channel.closeHookRun(invocation.run)
         }
         defer { state.endAccess() }
         let environment = Self.environment(of: invocation, searchPath: searchPath, folder: folder, ticket: ticket)
@@ -351,7 +334,7 @@ public final class ShellHookRunner: HookScriptRunning {
             return .failed(code: "notStarted", message: localized("Arch could not start \(recorded.path): \(error.localizedDescription)"))
         }
         // Before any message of the script's `arch-cli` can arrive, which the main actor delivers after this.
-        channel?.hookRun(invocation.run, didStart: process.id)
+        channel.hookRun(invocation.run, didStart: process.id)
         state.process = process
         if state.isCancelled { state.end() }
         Task.detached { for await _ in process.output {} }
@@ -391,18 +374,18 @@ public final class ShellHookRunner: HookScriptRunning {
     /// Seconds that quit gives the scripts' process groups after SIGTERM before SIGKILL.
     public nonisolated static let quitGrace: TimeInterval = 0.5
 
-    /// Ends every running script at quit: their access to Arch, then SIGTERM to each process group and, after at most `grace` seconds, SIGKILL to whatever of them still runs, and removes the runs' folders. It waits here, on the main thread, since the timer that would send SIGKILL and the runs' own cleanup end with Arch.
-    public func endAll(grace: TimeInterval = ShellHookRunner.quitGrace) {
+    /// Ends every running script at quit: their access to Arch, then SIGTERM to each process group and, after at most `quitGrace` seconds, SIGKILL to whatever of them still runs, and removes the runs' folders. It waits here, on the main thread, since the timer that would send SIGKILL and the runs' own cleanup end with Arch.
+    public func endAll() {
         let states = Array(running.values)
         states.forEach { $0.cancel() }
         let groups = states.compactMap { $0.process?.id }
-        let deadline = Date().addingTimeInterval(grace)
+        let deadline = Date().addingTimeInterval(ShellHookRunner.quitGrace)
         while groups.contains(where: { kill(-$0, 0) == 0 }), Date() < deadline { usleep(20_000) }
         for group in groups { kill(-group, SIGKILL) }
         for folder in states.compactMap(\.folder) { try? FileManager.default.removeItem(at: folder) }
     }
 
-    /// The script's whole environment (`HookShellScript.environmentNames`): PATH, the account's home folder, the app's language, the run's folder as TMPDIR, and the hook, the event's kind, and the run's ticket.
+    /// The script's whole environment: PATH, the account's home folder, the app's language, the run's folder as TMPDIR, and the hook, the event's kind, and the run's ticket.
     static func environment(of invocation: HookInvocation, searchPath: String, folder: URL, ticket: String) -> [String: String] {
         [
             "PATH": searchPath,
@@ -475,11 +458,11 @@ final class ShellHookRunTools {
     /// The model and usage of the agent runs the script started.
     private(set) var agentUse: HookAgentUse?
     private let host: any PluginBrowserHost
-    private let callAgent: HookScriptRunner.AgentCall?
+    private let callAgent: HookScriptRunner.AgentCall
     private var hasEnded = false
     private var pendingRuns: [UUID: Task<AgentRunResult, Never>] = [:]
 
-    init(invocation: HookInvocation, host: any PluginBrowserHost, runAgent: HookScriptRunner.AgentCall? = nil) {
+    init(invocation: HookInvocation, host: any PluginBrowserHost, runAgent: @escaping HookScriptRunner.AgentCall) {
         self.invocation = invocation
         self.host = host
         callAgent = runAgent
@@ -506,14 +489,14 @@ final class ShellHookRunTools {
 
     /// Whether the script may start agent runs: a hook with `agent` and its agent grant, which a program's hook, never a shell hook, could lack.
     var permitsAgentRuns: Bool {
-        callAgent != nil && invocation.hook.usesAgent && invocation.hook.grant.agent != nil
+        invocation.hook.usesAgent && invocation.hook.grant.agent != nil
     }
 
     /// `arch-cli agent run` inside the run (`docs/hooks.md`, arch-cli agent run and rename): the hook's grant and feature, the run's tabs by their handles with `t1` the event's tab and the event's tab when none is named, the model the hook saved when the options name none, the grant's tools and tab access when they name none, Keep Activity Only, and only reports in a test. The run's end cancels it.
     func runAgent(_ given: [String: AgentJSON]) async -> AgentRunResult {
         func refused(_ code: String, _ message: String) -> AgentRunResult { AgentRunResult(status: .refused, code: code, message: message) }
         guard !hasEnded else { return refused("runEnded", "This hook's run has ended.") }
-        guard permitsAgentRuns, let callAgent, let grant = invocation.hook.grant.agent else { return refused("notGranted", "This hook may not start agent runs.") }
+        guard permitsAgentRuns, let grant = invocation.hook.grant.agent else { return refused("notGranted", "This hook may not start agent runs.") }
         var fields = given
         var tabs: [UUID] = invocation.eventTab.flatMap { handles[$0] == nil ? nil : [$0] } ?? []
         if let value = fields.removeValue(forKey: "tabs") {
@@ -541,7 +524,8 @@ final class ShellHookRunTools {
                                       origin: invocation.isTest ? .test(hook: invocation.hook.id, run: invocation.run) : .hook(invocation.hook.id, run: invocation.run),
                                       promptSource: .user, feature: .agentHook(invocation.hook.id), grant: grant)
         let id = UUID()
-        let task = Task { await callAgent(request, invocation) }
+        let agentCall = callAgent
+        let task = Task { await agentCall(request, invocation) }
         pendingRuns[id] = task
         defer { pendingRuns[id] = nil }
         var result = await task.value

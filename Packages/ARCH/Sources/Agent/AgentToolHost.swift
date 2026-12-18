@@ -25,9 +25,9 @@ import Foundation
     let host: any AgentBrowserHost
     var now: () -> Date = Date.init
     /// How long `navigate` and `open_tab` wait for the document (docs/agents.md, Tools ▸ Limits).
-    var loadWait = TimeInterval(AgentLimits.toolWaitSeconds)
+    let loadWait = TimeInterval(AgentLimits.toolWaitSeconds)
     /// How long the page may take to answer a read or a script before the call says it does not respond.
-    var scriptWait: TimeInterval = 10
+    let scriptWait: TimeInterval = 10
     /// Installs a plugin folder in a Persona, as the app does for install_plugin.
     var pluginInstaller: ((_ folder: URL, _ personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>)?
     /// The settings tools' side of the app (`AgentSettingsTools.swift`), which the app shell gives the service; a host that conforms itself serves when none is given.
@@ -45,15 +45,13 @@ import Foundation
     var approvalWindow = TimeInterval(AgentLimits.outsideApprovalDefaultMinutes * 60)
     /// When an in-app session's call stops waiting for the user, from its arrival: its cards and its wait while the session is taken over share this time, which stays below the tool timeout of the user's CLI (docs/agents.md, Tools ▸ Limits).
     var callDeadline: Date?
-    /// The length of one of a watch's interval seconds, which `hand_to_user`'s page checks also count in; the service passes its own, and tests shorten it.
-    var watchSecond: Duration = .seconds(1)
     /// Where `hand_to_user` shows a page the agent opened (`AgentSettings.handOffPlace`).
     var handOffPlace = AgentHandOffPlace.agentPanel
     /// After an action, how long the host waits for a load it started, and the pause after it.
-    var settleWait: TimeInterval = 3
-    var settlePause: TimeInterval = 0.3
+    let settleWait: TimeInterval = 3
+    let settlePause: TimeInterval = 0.3
     /// How long trusted input's first event may take to reach the target check before the action is `stale` and the tab acts through DOM events (docs/agents.md, Actions).
-    var inputCheckWait: TimeInterval = 2
+    let inputCheckWait: TimeInterval = 2
     /// The connection the call came on, which its cards name so that they end when the client leaves.
     var connectionID: UUID?
     /// The call's request ID on its connection, which a client's `tools/cancel` names.

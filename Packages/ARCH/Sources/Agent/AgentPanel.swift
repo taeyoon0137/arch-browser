@@ -846,12 +846,6 @@ private struct AgentTranscriptRow: View {
         }
     }
 
-    /// A footer item's text, which a finished turn's work line shows.
-    static func footerText(of item: AgentTranscriptItem, settings: AISettingsStore) -> String? {
-        guard case .turnFooter(let model, let usage) = item.kind else { return nil }
-        return footer(model: model, usage: usage, settings: settings)
-    }
-
     private func noticeText(_ text: String) -> some View {
         Text(text)
             .font(.caption)

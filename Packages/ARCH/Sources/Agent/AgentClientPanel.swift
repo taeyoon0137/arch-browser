@@ -21,9 +21,9 @@ public struct AgentStepRecord: Identifiable, Equatable {
     /// The tool, which picks the step's icon.
     public var tool: String
 
-    public init(id: UUID = UUID(), date: Date, sentence: String, tabID: UUID? = nil, tabHandle: String? = nil, status: AgentResultStatus, addressesAgents: Bool = false, tool: String = "") {
+    public init(date: Date, sentence: String, tabID: UUID? = nil, tabHandle: String? = nil, status: AgentResultStatus, addressesAgents: Bool = false, tool: String = "") {
         self.tool = tool
-        self.id = id
+        self.id = UUID()
         self.date = date
         self.sentence = sentence
         self.tabID = tabID
@@ -80,9 +80,6 @@ public struct AgentPanelOwner: Equatable {
     public func owner(ofTab tabID: UUID) -> UUID? {
         approvals.pending.first { $0.tabID == tabID }?.ownerID ?? steps.first { $0.value.contains { $0.tabID == tabID } }?.key
     }
-
-    /// The client whose card waited first, which a window opening the panel shows.
-    public var firstWaitingOwner: UUID? { approvals.pending.first?.ownerID }
 }
 
 /// Says only that an agent waits, since notifications show on the lock screen. A bare build has no notification center.
@@ -244,15 +241,6 @@ public struct AgentPanel: View {
 
     private var owner: AgentPanelOwner? { model.owners[ownerID] }
 
-    /// The first hand-off card of each tab, in the order the panel shows the cards: the one that shows the tab's page.
-    static func firstHandOffs(in cards: [AgentApproval]) -> Set<UUID> {
-        var tabs: Set<UUID> = [], firsts: Set<UUID> = []
-        for card in cards {
-            guard case .handToUser = card.kind, let tabID = card.tabID, tabs.insert(tabID).inserted else { continue }
-            firsts.insert(card.id)
-        }
-        return firsts
-    }
     private var steps: [AgentStepRecord] { model.steps[ownerID] ?? [] }
 
     public var body: some View {

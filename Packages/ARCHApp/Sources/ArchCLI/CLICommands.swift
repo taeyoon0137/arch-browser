@@ -118,7 +118,7 @@ enum CLICommands {
     /// Connects, checks that the socket is Arch's, says `hello`, and runs `body` on the connection with Arch's answer. Inside a shell hook's run, `hello` presents the run's ticket from `ARCH_HOOK_TICKET`, which binds the connection to the run or is refused, never falling back to a grant. Client errors print their sentence and exit with their code.
     private static func withConnection(_ body: (AgentControlConnection, AgentHelloAnswer) throws -> AgentExitCode) -> AgentExitCode {
         do {
-            guard let location = AgentSocketLocation.forClient() else { throw AgentClientError.noSocketLocation }
+            guard let location = AgentSocketLocation.current() else { throw AgentClientError.noSocketLocation }
             let connection = try AgentControlConnection(location: location, check: AgentControlConnection.archCheck())
             let ticket = ProcessInfo.processInfo.environment[AgentControlProtocol.hookTicketVariable].flatMap { $0.isEmpty ? nil : $0 }
             let answer = try connection.hello(AgentHello(client: .cli, version: clientVersion, ticket: ticket))

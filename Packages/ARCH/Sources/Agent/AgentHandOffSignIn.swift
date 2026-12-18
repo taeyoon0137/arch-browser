@@ -67,7 +67,7 @@ extension AgentToolHost {
         var quiet = self
         quiet.actingOwnerID = nil
         let reader = quiet
-        let retry = watchSecond * AgentLimits.watchDefaultIntervalSeconds
+        let retry = Duration.seconds(AgentLimits.watchDefaultIntervalSeconds)
         let signal = AgentPageSignal(host: host, tabID: tabID)
         // The first check reads the page the tab shows as the card opens.
         signal.wake()

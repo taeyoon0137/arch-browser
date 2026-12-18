@@ -34,7 +34,7 @@ public final class CommandLineProcess: @unchecked Sendable {
     private let lock = NSLock()
     private var isTerminating = false
 
-    /// Starts the process. Throws a `POSIXError` when it cannot start, for example because the executable does not exist. `input` goes to standard input, which then closes, or with `keepsInputOpen` stays open for `write(_:)` until `closeInput()` or the process ends. `script`, when given, goes to a pipe at descriptor 3, which closes once it is written or the process ends, so that an interpreter started with `/dev/fd/3` runs exactly these bytes. `argumentZero` is the name the process gets as its first argument, the executable's path when nil.
+    /// Starts the process. Throws a `POSIXError` when it cannot start, for example because the executable does not exist. `input` goes to standard input, which then closes, or with `keepsInputOpen` stays open for `write(_:)` until the process ends. `script`, when given, goes to a pipe at descriptor 3, which closes once it is written or the process ends, so that an interpreter started with `/dev/fd/3` runs exactly these bytes. `argumentZero` is the name the process gets as its first argument, the executable's path when nil.
     public init(executable: URL, arguments: [String], environment: [String: String], directory: URL, input: Data, keepsInputOpen: Bool = false, script: Data? = nil,
                 argumentZero: String? = nil) throws {
         let pipes = try Self.makePipes()
@@ -133,16 +133,6 @@ public final class CommandLineProcess: @unchecked Sendable {
     /// Writes more to standard input, after what was written before. Does nothing once standard input has closed.
     func write(_ data: Data) {
         input.write(data)
-    }
-
-    /// Closes standard input, after what was written before.
-    func closeInput() {
-        input.close()
-    }
-
-    /// Whether the script's pipe at descriptor 3 has closed, or there is none.
-    var isScriptClosed: Bool {
-        scriptInput?.isClosed ?? true
     }
 
     /// Sends SIGTERM to the process group, then SIGKILL two seconds later to whatever of the group still runs. Calls after the first do nothing.
@@ -280,9 +270,6 @@ private final class InputPipe: @unchecked Sendable {
 /// The writing end of a shell hook's script pipe at descriptor 3. Every process the interpreter starts inherits that descriptor, and one that keeps it open without reading would block a plain write for good once the interpreter has exited, so the bytes go out without blocking, as the pipe takes them, and the pipe closes once they are all written, the reader is gone, or the process ends.
 private final class ScriptPipe: @unchecked Sendable {
     private let source: DispatchSourceWrite
-    private let lock = NSLock()
-    /// Set by the source's cancel handler; read under `lock`.
-    private var hasClosed = false
 
     /// Streams script bytes through descriptor 3 without blocking a thread.
     init(descriptor: Int32, script: Data) {
@@ -298,19 +285,8 @@ private final class ScriptPipe: @unchecked Sendable {
             if written > 0 { offset += written }
             if offset >= script.count || (written < 0 && errno != EAGAIN && errno != EINTR) { source.cancel() }
         }
-        source.setCancelHandler { [self] in
-            Darwin.close(descriptor)
-            lock.lock()
-            hasClosed = true
-            lock.unlock()
-        }
+        source.setCancelHandler { Darwin.close(descriptor) }
         source.resume()
-    }
-
-    var isClosed: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return hasClosed
     }
 
     func close() {

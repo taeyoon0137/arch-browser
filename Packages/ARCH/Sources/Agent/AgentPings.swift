@@ -4,11 +4,14 @@ import AgentControl
 import AI
 import Foundation
 
+/// The calendar that pings follow: the user's, as the system settings change it.
+private var pingCalendar: Calendar { .autoupdatingCurrent }
+
 /// The unit of a ping that repeats at an interval.
 public enum AgentPingUnit: String, Codable, CaseIterable, Sendable {
     case minutes, hours, days
 
-    /// The unit's length in seconds; a day counts by the calendar instead (`AgentPingSchedule.nextRun(after:calendar:)`).
+    /// The unit's length in seconds; a day counts by the calendar instead (`AgentPingSchedule.nextRun(after:)`).
     var seconds: TimeInterval {
         switch self {
         case .minutes: return 60
@@ -39,16 +42,16 @@ public enum AgentPingSchedule: Codable, Equatable, Sendable {
     }
 
     /// The first run after `date`, or nil when the schedule has none. A local time that a daylight saving change skips runs at the next time that exists, and one that it repeats runs the first time.
-    public func nextRun(after date: Date, calendar: Calendar) -> Date? {
+    public func nextRun(after date: Date) -> Date? {
         switch self {
         case .once(let at):
             return at > date ? at : nil
         case .interval(let every, let unit, let from):
             guard every > 0 else { return nil }
             if unit == .days {
-                let elapsed = calendar.dateComponents([.day], from: from, to: date).day ?? 0
+                let elapsed = pingCalendar.dateComponents([.day], from: from, to: date).day ?? 0
                 var steps = max(1, elapsed / every)
-                while let candidate = calendar.date(byAdding: .day, value: steps * every, to: from) {
+                while let candidate = pingCalendar.date(byAdding: .day, value: steps * every, to: from) {
                     if candidate > date { return candidate }
                     steps += 1
                 }
@@ -63,19 +66,19 @@ public enum AgentPingSchedule: Codable, Equatable, Sendable {
             }
             return candidate
         case .daily(let hour, let minute):
-            return calendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: minute, second: 0), matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
+            return pingCalendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: minute, second: 0), matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
         case .weekly(let weekdays, let hour, let minute):
             return weekdays.compactMap {
-                calendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: $0), matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
+                pingCalendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: minute, second: 0, weekday: $0), matchingPolicy: .nextTime, repeatedTimePolicy: .first, direction: .forward)
             }.min()
         }
     }
 
     /// The schedule in English, for the agent: "once at 2026-12-20T14:00:00+09:00", "every 30 minutes", "every day at 09:00", "every Monday and Friday at 09:00".
-    func sentence(calendar: Calendar) -> String {
+    func sentence() -> String {
         switch self {
         case .once(let at):
-            return "once at \(AgentPingSchedule.agentDate(at, calendar: calendar))"
+            return "once at \(AgentPingSchedule.agentDate(at))"
         case .interval(let every, let unit, _):
             let name = every == 1 ? String(unit.rawValue.dropLast()) : unit.rawValue
             return every == 1 ? "every \(name)" : "every \(every) \(name)"
@@ -84,20 +87,21 @@ public enum AgentPingSchedule: Codable, Equatable, Sendable {
         case .weekly(let weekdays, let hour, let minute):
             var english = Calendar(identifier: .gregorian)
             english.locale = Locale(identifier: "en_US")
-            let names = Self.ordered(weekdays, calendar: calendar).map { english.weekdaySymbols[$0 - 1] }
+            let names = Self.ordered(weekdays).map { english.weekdaySymbols[$0 - 1] }
             return "every \(AppLocale.list(names, locale: Locale(identifier: "en_US"))) at \(Self.clock(hour, minute))"
         }
     }
 
     /// The schedule in plain words in the language Arch runs in, as the list of scheduled pings shows it: "Every day at 9:00", "Once on Dec 20 at 14:00".
-    public func userSentence(calendar: Calendar = .autoupdatingCurrent, locale: Locale = AppLocale.current) -> String {
+    public func userSentence() -> String {
+        let locale: Locale = AppLocale.current
         switch self {
         case .once(let at):
-            let sameYear = calendar.component(.year, from: at) == calendar.component(.year, from: Date())
-            var dayStyle = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
+            let sameYear = pingCalendar.component(.year, from: at) == pingCalendar.component(.year, from: Date())
+            var dayStyle = Date.FormatStyle(date: .omitted, time: .omitted, locale: locale, calendar: pingCalendar, timeZone: pingCalendar.timeZone).month(.abbreviated).day()
             if !sameYear { dayStyle = dayStyle.year() }
             let day = at.formatted(dayStyle)
-            let time = Self.userTime(at, calendar: calendar, locale: locale)
+            let time = Self.userTime(at, locale: locale)
             return localized("Once on \(day) at \(time)")
         case .interval(let every, let unit, _):
             switch (unit, every) {
@@ -108,14 +112,14 @@ public enum AgentPingSchedule: Codable, Equatable, Sendable {
             case (.days, _): return localized("Every \(every) days")
             }
         case .daily(let hour, let minute):
-            let time = Self.userTime(hour: hour, minute: minute, calendar: calendar, locale: locale)
+            let time = Self.userTime(hour: hour, minute: minute, locale: locale)
             return localized("Every day at \(time)")
         case .weekly(let weekdays, let hour, let minute):
-            var named = calendar
+            var named = pingCalendar
             named.locale = locale
-            let names = Self.ordered(weekdays, calendar: calendar).map { named.weekdaySymbols[$0 - 1] }
+            let names = Self.ordered(weekdays).map { named.weekdaySymbols[$0 - 1] }
             let days = AppLocale.list(names, locale: locale)
-            let time = Self.userTime(hour: hour, minute: minute, calendar: calendar, locale: locale)
+            let time = Self.userTime(hour: hour, minute: minute, locale: locale)
             // Monday to Friday, and Saturday with Sunday, read as one word each, so the line fits the sidebar.
             switch Set(weekdays) {
             case [2, 3, 4, 5, 6]: return localized("Every weekday at \(time)")
@@ -125,9 +129,9 @@ public enum AgentPingSchedule: Codable, Equatable, Sendable {
         }
     }
 
-    /// Weekday numbers from the calendar's first weekday on, as a week reads.
-    static func ordered(_ weekdays: [Int], calendar: Calendar) -> [Int] {
-        Set(weekdays).filter { (1...7).contains($0) }.sorted { ($0 - calendar.firstWeekday + 7) % 7 < ($1 - calendar.firstWeekday + 7) % 7 }
+    /// Weekday numbers from the user's calendar's first weekday on, as a week reads.
+    static func ordered(_ weekdays: [Int]) -> [Int] {
+        Set(weekdays).filter { (1...7).contains($0) }.sorted { ($0 - pingCalendar.firstWeekday + 7) % 7 < ($1 - pingCalendar.firstWeekday + 7) % 7 }
     }
 
     static func clock(_ hour: Int, _ minute: Int) -> String {
@@ -135,19 +139,19 @@ public enum AgentPingSchedule: Codable, Equatable, Sendable {
     }
 
     /// A time of day in the user's clock style.
-    static func userTime(hour: Int, minute: Int, calendar: Calendar, locale: Locale) -> String {
-        let date = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) ?? Date()
-        return userTime(date, calendar: calendar, locale: locale)
+    static func userTime(hour: Int, minute: Int, locale: Locale) -> String {
+        let date = pingCalendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) ?? Date()
+        return userTime(date, locale: locale)
     }
 
-    static func userTime(_ date: Date, calendar: Calendar, locale: Locale) -> String {
-        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone))
+    static func userTime(_ date: Date, locale: Locale) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: pingCalendar, timeZone: pingCalendar.timeZone))
     }
 
     /// A moment as results give it to the agent: ISO 8601 with the Mac's time zone offset.
-    static func agentDate(_ date: Date, calendar: Calendar) -> String {
+    static func agentDate(_ date: Date) -> String {
         let formatter = ISO8601DateFormatter()
-        formatter.timeZone = calendar.timeZone
+        formatter.timeZone = pingCalendar.timeZone
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.string(from: date)
     }
@@ -183,31 +187,31 @@ public struct AgentPing: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// After a run at `date`: one run fewer, and the next run after `date`, so that runs missed while Arch was not running or the Mac slept run once, not one by one. False once the ping has no run left. `keepsNextRun` keeps the next run, as Run Now does.
-    mutating func advance(ranAt date: Date, keepsNextRun: Bool = false, calendar: Calendar) -> Bool {
+    mutating func advance(ranAt date: Date, keepsNextRun: Bool = false) -> Bool {
         lastRun = date
         if let left = remainingRuns {
             remainingRuns = left - 1
             if left <= 1 { return false }
         }
         if keepsNextRun, nextRun > date { return true }
-        guard let next = schedule.nextRun(after: date, calendar: calendar) else { return false }
+        guard let next = schedule.nextRun(after: date) else { return false }
         if let until, next > until { return false }
         nextRun = next
         return true
     }
 
     /// The ping as `list_pings` and `schedule_ping` give it to the agent.
-    func row(calendar: Calendar) -> AgentJSON {
-        var row: [String: AgentJSON] = ["ping": .string(handle), "message": .string(message), "schedule": .string(schedule.sentence(calendar: calendar)),
-                                        "next": .string(AgentPingSchedule.agentDate(nextRun, calendar: calendar)), "paused": .bool(isPaused)]
-        if let until { row["until"] = .string(AgentPingSchedule.agentDate(until, calendar: calendar)) }
+    func row() -> AgentJSON {
+        var row: [String: AgentJSON] = ["ping": .string(handle), "message": .string(message), "schedule": .string(schedule.sentence()),
+                                        "next": .string(AgentPingSchedule.agentDate(nextRun)), "paused": .bool(isPaused)]
+        if let until { row["until"] = .string(AgentPingSchedule.agentDate(until)) }
         if let remainingRuns { row["runsLeft"] = .number(Double(remainingRuns)) }
         return .object(row)
     }
 
-    func line(calendar: Calendar) -> String {
-        var parts = ["\(handle): \(schedule.sentence(calendar: calendar))", "next \(AgentPingSchedule.agentDate(nextRun, calendar: calendar))"]
-        if let until { parts.append("until \(AgentPingSchedule.agentDate(until, calendar: calendar))") }
+    func line() -> String {
+        var parts = ["\(handle): \(schedule.sentence())", "next \(AgentPingSchedule.agentDate(nextRun))"]
+        if let until { parts.append("until \(AgentPingSchedule.agentDate(until))") }
         if let remainingRuns { parts.append("\(remainingRuns) \(remainingRuns == 1 ? "run" : "runs") left") }
         if isPaused { parts.append("paused by the user") }
         return parts.joined(separator: ", ") + ". Message: \(message)"
@@ -232,7 +236,7 @@ struct AgentPingPlan: Equatable {
     static let weekdayNames = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
 
     /// `schedule_ping`'s arguments as a plan, or the problem that the result names. A date and time without an offset is in the Mac's time zone.
-    static func parse(_ arguments: [String: AgentJSON], now: Date, calendar: Calendar) throws -> AgentPingPlan {
+    static func parse(_ arguments: [String: AgentJSON], now: Date) throws -> AgentPingPlan {
         let message = (arguments["message"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let given = ["at", "every", "time"].filter { arguments[$0] != nil }
         guard given.count == 1 else { throw Problem(message: "schedule_ping takes one of at (once), every with unit (an interval), or time (daily, or weekly with weekdays).") }
@@ -241,7 +245,7 @@ struct AgentPingPlan: Equatable {
         let schedule: AgentPingSchedule
         switch given[0] {
         case "at":
-            guard let text = arguments["at"]?.stringValue, let at = date(text, calendar: calendar) else {
+            guard let text = arguments["at"]?.stringValue, let at = date(text) else {
                 throw Problem(message: "at must be an ISO 8601 date and time, such as 2026-12-20T14:00 in the Mac's time zone or 2026-12-20T14:00:00+09:00.")
             }
             schedule = .once(at: at)
@@ -262,30 +266,30 @@ struct AgentPingPlan: Equatable {
                     }
                     days.append(index + 1)
                 }
-                schedule = .weekly(weekdays: AgentPingSchedule.ordered(days, calendar: calendar), hour: hour, minute: minute)
+                schedule = .weekly(weekdays: AgentPingSchedule.ordered(days), hour: hour, minute: minute)
             } else {
                 schedule = .daily(hour: hour, minute: minute)
             }
         }
         var until: Date?
         if let text = arguments["until"]?.stringValue {
-            guard let date = date(text, calendar: calendar) else { throw Problem(message: "until must be an ISO 8601 date and time, such as 2026-12-31T23:59.") }
+            guard let date = Self.date(text) else { throw Problem(message: "until must be an ISO 8601 date and time, such as 2026-12-31T23:59.") }
             until = date
         }
         let count = arguments["count"].flatMap(wholeNumber)
         if arguments["count"] != nil, count == nil { throw Problem(message: "count must be a whole number.") }
-        return try check(message: message, schedule: schedule, until: until, count: count, now: now, calendar: calendar)
+        return try check(message: message, schedule: schedule, until: until, count: count, now: now)
     }
 
     /// Checks a ping's parts, as `schedule_ping` and the edit sheet give them: a message, a time after now, an interval of at least the minimum, and limits that leave a run.
-    static func check(message: String, schedule: AgentPingSchedule, until: Date?, count: Int?, now: Date, calendar: Calendar) throws -> AgentPingPlan {
+    static func check(message: String, schedule: AgentPingSchedule, until: Date?, count: Int?, now: Date) throws -> AgentPingPlan {
         let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty else { throw Problem(message: "message needs a text: what you want to receive when the ping runs.") }
         guard message.count <= maximumMessageCharacters else { throw Problem(message: "message is longer than \(maximumMessageCharacters.formatted(.number.locale(Locale(identifier: "en_US")))) characters.") }
         switch schedule {
         case .once(let at):
             guard at > now else {
-                throw Problem(message: "\(AgentPingSchedule.agentDate(at, calendar: calendar)) is not after now, \(AgentPingSchedule.agentDate(now, calendar: calendar)). Give a time in the future.")
+                throw Problem(message: "\(AgentPingSchedule.agentDate(at)) is not after now, \(AgentPingSchedule.agentDate(now)). Give a time in the future.")
             }
             if until != nil || count != nil { throw Problem(message: "until and count apply to a repeating ping; a ping with at runs once.") }
         case .interval(let every, let unit, _):
@@ -304,18 +308,18 @@ struct AgentPingPlan: Equatable {
             guard !weekdays.isEmpty, weekdays.allSatisfy({ (1...7).contains($0) }) else { throw Problem(message: "weekdays needs at least one day, such as monday.") }
         }
         if let count, count < 1 { throw Problem(message: "count must be at least 1.") }
-        guard let first = schedule.nextRun(after: now, calendar: calendar) else { throw Problem(message: "This schedule has no run after now.") }
+        guard let first = schedule.nextRun(after: now) else { throw Problem(message: "This schedule has no run after now.") }
         if let until {
-            guard until > now else { throw Problem(message: "until, \(AgentPingSchedule.agentDate(until, calendar: calendar)), is not after now.") }
+            guard until > now else { throw Problem(message: "until, \(AgentPingSchedule.agentDate(until)), is not after now.") }
             guard first <= until else {
-                throw Problem(message: "until, \(AgentPingSchedule.agentDate(until, calendar: calendar)), comes before the first run at \(AgentPingSchedule.agentDate(first, calendar: calendar)).")
+                throw Problem(message: "until, \(AgentPingSchedule.agentDate(until)), comes before the first run at \(AgentPingSchedule.agentDate(first)).")
             }
         }
         return AgentPingPlan(message: message, schedule: schedule, until: until, count: count, firstRun: first)
     }
 
-    /// An ISO 8601 date and time: with Z or an offset, or without one in the calendar's time zone; with or without seconds, and with a space or T between the date and the time.
-    static func date(_ text: String, calendar: Calendar) -> Date? {
+    /// An ISO 8601 date and time: with Z or an offset, or without one in the Mac's time zone; with or without seconds, and with a space or T between the date and the time.
+    static func date(_ text: String) -> Date? {
         let text = text.trimmingCharacters(in: .whitespaces)
         let withOffset = ISO8601DateFormatter()
         for options: ISO8601DateFormatter.Options in [[.withInternetDateTime], [.withInternetDateTime, .withFractionalSeconds]] {
@@ -325,7 +329,7 @@ struct AgentPingPlan: Equatable {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = calendar.timeZone
+        formatter.timeZone = pingCalendar.timeZone
         formatter.isLenient = false
         for format in ["yyyy-MM-dd'T'HH:mmXXXXX", "yyyy-MM-dd HH:mmXXXXX", "yyyy-MM-dd HH:mm:ssXXXXX", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
             formatter.dateFormat = format
@@ -365,13 +369,13 @@ public struct AgentPingDraft: Equatable, Sendable {
     public var weekdays: Set<Int>
 
     /// A draft of `ping`, with the other kinds' fields at their defaults.
-    public init(_ ping: AgentPing, calendar: Calendar = .autoupdatingCurrent) {
+    public init(_ ping: AgentPing) {
         message = ping.message
-        let nextHour = calendar.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? Date()
+        let nextHour = pingCalendar.nextDate(after: Date(), matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? Date()
         date = nextHour
         every = 1
         unit = .hours
-        time = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: 9, minute: 0)) ?? Date()
+        time = pingCalendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: 9, minute: 0)) ?? Date()
         weekdays = [2]
         switch ping.schedule {
         case .once(let at):
@@ -383,20 +387,20 @@ public struct AgentPingDraft: Equatable, Sendable {
             self.unit = unit
         case .daily(let hour, let minute):
             kind = .daily
-            time = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) ?? time
+            time = pingCalendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) ?? time
         case .weekly(let days, let hour, let minute):
             kind = .weekly
             weekdays = Set(days)
-            time = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) ?? time
+            time = pingCalendar.date(from: DateComponents(year: 2001, month: 1, day: 1, hour: hour, minute: minute)) ?? time
         }
     }
 
     /// Why Save cannot keep the draft for `ping`, in the language Arch runs in, or nil when it can. A schedule the user did not change needs no new check.
-    public func problem(for ping: AgentPing, now: Date, calendar: Calendar = .autoupdatingCurrent) -> String? {
+    public func problem(for ping: AgentPing, now: Date) -> String? {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return localized("Write the message the session receives.") }
         if text.count > AgentPingPlan.maximumMessageCharacters { return localized("The message is too long.") }
-        let schedule = schedule(now: now, calendar: calendar)
+        let schedule = self.schedule(now: now)
         if case .interval(let every, let unit, _) = schedule, case .interval(every, unit, _) = ping.schedule { return nil }
         if schedule == ping.schedule { return nil }
         switch schedule {
@@ -411,23 +415,23 @@ public struct AgentPingDraft: Equatable, Sendable {
         case .daily:
             break
         }
-        if let until = ping.until, schedule.repeats, let first = schedule.nextRun(after: now, calendar: calendar), first > until {
+        if let until = ping.until, schedule.repeats, let first = schedule.nextRun(after: now), first > until {
             return localized("The ping\u{2019}s end comes before its first run.")
         }
         return nil
     }
 
     /// The schedule the draft names; an interval counts from `now`.
-    public func schedule(now: Date, calendar: Calendar = .autoupdatingCurrent) -> AgentPingSchedule {
-        let parts = calendar.dateComponents([.hour, .minute], from: time)
+    public func schedule(now: Date) -> AgentPingSchedule {
+        let parts = pingCalendar.dateComponents([.hour, .minute], from: time)
         let hour = parts.hour ?? 9, minute = parts.minute ?? 0
         switch kind {
         case .once:
-            let whole = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
-            return .once(at: calendar.date(from: whole) ?? date)
+            let whole = pingCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
+            return .once(at: pingCalendar.date(from: whole) ?? date)
         case .interval: return .interval(every: every, unit: unit, from: now)
         case .daily: return .daily(hour: hour, minute: minute)
-        case .weekly: return .weekly(weekdays: AgentPingSchedule.ordered(Array(weekdays), calendar: calendar), hour: hour, minute: minute)
+        case .weekly: return .weekly(weekdays: AgentPingSchedule.ordered(Array(weekdays)), hour: hour, minute: minute)
         }
     }
 }
@@ -474,7 +478,7 @@ final class AgentPingStore {
         }
     }
 
-    /// Waits for queued writes, as tests and quitting need.
+    /// Waits for queued writes, as quitting needs.
     func finishWrites() {
         queue.sync {}
     }

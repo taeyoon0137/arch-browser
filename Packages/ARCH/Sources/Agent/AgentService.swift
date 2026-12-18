@@ -60,7 +60,7 @@ import Foundation
     public var settingsHost: (any AgentSettingsHost)?
     private var runObserver: AnyCancellable?
     private var runWorkObserver: AnyCancellable?
-    /// The agent runner, made at first use; tests give their own, over a scripted model.
+    /// The agent runner, made at first use.
     var runService: AgentRunner? {
         didSet {
             let browser = host
@@ -131,13 +131,12 @@ import Foundation
         var agentModels: @MainActor () -> [AIModelRef]
         var subscriptionToolName: @MainActor (AIProviderID) -> String?
         var providerMessage: @MainActor (AIError) -> String = { $0.localizedDescription }
-        /// How long a call waits for the user before it answers `approvalPending`, and how long an outside client's card stays open; nil follows Settings ▸ AI ▸ Agent Tasks and Settings ▸ Automation ▸ Other Programs, and tests shorten them.
+        /// How long a call waits for the user before it answers `approvalPending`; nil follows Settings ▸ AI ▸ Agent Tasks, and tests shorten it.
         var answerWait: TimeInterval?
-        var approvalWindow: TimeInterval?
         /// Called when a card opens, for the notification without content while Arch is in the background.
         var attention: (UUID) -> Void = AgentAttention.notify
         var withdrawAttention: (UUID) -> Void = AgentAttention.withdraw
-        /// Plays the sound effect for a session's or client's moment (`AgentSounds`) in the app; tests record the moments or stay silent. It has no default, so that no test plays a real sound.
+        /// Plays the sound effect for a session's or client's moment (`AgentSounds`) in the app; tests stay silent. It has no default, so that no test plays a real sound.
         var sound: @MainActor (AgentSoundMoment, UUID) -> Void
         /// The power assertion that keeps the Mac awake: the system's in the app, none elsewhere, so that a test never holds one.
         var powerAssertions = AgentPowerAssertions.none
@@ -169,23 +168,11 @@ import Foundation
     private var expiryTimer: Timer?
     /// The write that Settings' agent runs a day waits to make.
     private var runsPerDaySave: Task<Void, Never>?
-    /// How long a session's call waits for the model's first output, and while the user has taken the session over; tests shorten them.
-    var sessionReadyWait = AgentSession.readyWait
-    private var takeOverWaitOverride: Duration?
-    private var questionWindowOverride: TimeInterval?
-    /// How long a session's call waits while the user holds the session, and how long its cards stay open: Settings' in-app approval window unless a test sets it.
-    var sessionTakeOverWait: Duration {
-        get { takeOverWaitOverride ?? AIClock.duration(seconds: Double(settings.inAppApprovalMinutes) * 60) }
-        set { takeOverWaitOverride = newValue }
-    }
-    var sessionQuestionWindow: TimeInterval {
-        get { questionWindowOverride ?? TimeInterval(settings.inAppApprovalMinutes) * 60 }
-        set { questionWindowOverride = newValue }
-    }
+    /// How long a session's call waits while the user holds the session, and how long its cards stay open: Settings' in-app approval window.
+    var sessionTakeOverWait: Duration { AIClock.duration(seconds: Double(settings.inAppApprovalMinutes) * 60) }
+    var sessionQuestionWindow: TimeInterval { TimeInterval(settings.inAppApprovalMinutes) * 60 }
     /// How long an outside client's card and the grant and hook sheets stay open: Settings' outside approval window.
-    public var outsideApprovalWindow: TimeInterval {
-        dependencies.approvalWindow ?? TimeInterval(settings.outsideApprovalMinutes * 60)
-    }
+    public var outsideApprovalWindow: TimeInterval { TimeInterval(settings.outsideApprovalMinutes * 60) }
     /// Republish each session's turn starting and ending, which the bottom bar's indicator reads, and its waiting for the user starting and ending, which the bar's space symbols read.
     private var sessionObservers: [UUID: AnyCancellable] = [:]
     private var restartingSessions: Set<UUID> = []
@@ -200,7 +187,7 @@ import Foundation
         // Folders a session of an earlier run left, as after a crash, go before any session starts.
         AIAgentSession.removeLeftoverFolders()
         let toolHash = try? AgentCodeIdentity.uniqueHash(ofFileAt: AgentBundleLayout(bundleURL: Bundle.main.bundleURL).cliExecutableURL)
-        let identifier = AgentClientIdentifier(inspector: AgentSystemProcessInspector(), archProcessID: getpid(), toolHash: toolHash, passedOverPaths: AgentClientIdentifier.systemPassedOverPaths())
+        let identifier = AgentClientIdentifier(archProcessID: getpid(), toolHash: toolHash, passedOverPaths: AgentClientIdentifier.systemPassedOverPaths())
         let check = AgentPeerCheck(expectedHash: toolHash)
         var dependencies = Dependencies(
             location: AgentSocketLocation.current(),
@@ -915,7 +902,7 @@ import Foundation
             spaces = available
             scope = choice.persona == .existing(personaID) || choice.persona == .agents ? nil : AgentGrantScope(personaIDs: personaIDs, spaceIDs: nil)
         }
-        guard let destination = spaces.first(where: { $0.id == choice.spaceID }) ?? spaces.first,
+        guard let destination = spaces.first,
               let destinationPersona = personas.first(where: { host.spaces(in: $0.id).contains(where: { $0.id == destination.id }) }) else { return nil }
         let now = dependencies.now()
         let grant = AgentGrant(client: identity, personaID: destinationPersona.id, spaceID: destination.id, level: choice.level, scopes: choice.scopes,
@@ -1047,14 +1034,10 @@ import Foundation
     /// The one timer that wakes at the next due ping, and the system notices that set it again: wake from sleep, a clock change, and a time zone change.
     var pingTimer: Timer?
     var pingObservers: [(NotificationCenter, NSObjectProtocol)] = []
-    /// The calendar that daily and weekly pings follow; tests fix its time zone.
-    var pingCalendar: Calendar = .autoupdatingCurrent
     /// Set by the app: stages, checks, grants, installs, and enables a plugin folder in a Persona (`AgentPluginInstall.swift`), with the installed plugin or Arch's refusal.
     public var installPlugin: ((_ folder: URL, _ personaID: UUID) async -> Result<AgentInstalledPlugin, AgentPluginRefusal>)?
     /// The composer's model-written suggestions by page address, for this launch (`AgentTaskSuggestions.swift`).
     var suggestionCache: [String: [String]] = [:]
-    /// The length of one of a watch's interval seconds; tests shorten it.
-    var watchSecond: Duration = .seconds(1)
 
     /// The tool host for a call on a connection, or for what agent tabs report, with the service's cards and waits.
     func toolHost(connectionID: UUID? = nil, callID: Int? = nil) -> AgentToolHost {
@@ -1071,7 +1054,6 @@ import Foundation
         tools.approvals = approvals
         tools.answerWait = dependencies.answerWait ?? TimeInterval(settings.callAnswerSeconds)
         tools.approvalWindow = outsideApprovalWindow
-        tools.watchSecond = watchSecond
         tools.handOffPlace = settings.handOffPlace
         tools.connectionID = connectionID
         tools.callID = callID
@@ -1196,17 +1178,10 @@ import Foundation
         self.session(withID: session.id) === session && session.origin == .app && !session.hasEnded
     }
 
-    /// The composer may offer its detached tab again only while the originally reviewed document is eligible.
-    func canReattach(_ choice: AgentTabInfo, in personaID: UUID) -> Bool {
-        host.userTabs(in: personaID).contains {
-            $0.showsSameDocument(as: choice) && $0.canShareWithAgent
-        }
-    }
-
-    /// Recheck the choice against the live tab and document when the user picks it from the panel.
-    @discardableResult func share(_ choice: AgentTabInfo, with session: AgentSession, acting: Bool = true) -> Bool {
+    /// Recheck the choice against the live tab and document when the user picks it from the panel. A tab the user shares is shared for acting.
+    @discardableResult func share(_ choice: AgentTabInfo, with session: AgentSession) -> Bool {
         guard let current = shareableTabs(for: session).first(where: { $0.showsSameDocument(as: choice) }) else { return false }
-        _ = session.share(tabID: current.id, url: current.url, acting: acting)
+        _ = session.share(tabID: current.id, url: current.url, acting: true)
         return true
     }
 
@@ -1603,8 +1578,8 @@ import Foundation
         Set(sessions.filter { !$0.hasEnded && $0.state == .waitingForUser }.map(\.spaceID))
     }
 
-    /// At quit, before the endpoint stops: every session ends, with its folder and Codex's thread, within `limit`; whatever is left ends its processes at `stop()`.
-    public func endSessionsForQuit(within limit: Duration = .seconds(5)) async {
+    /// At quit, before the endpoint stops: every session ends, with its folder and Codex's thread, within five seconds; whatever is left ends its processes at `stop()`.
+    public func endSessionsForQuit() async {
         // A turn that runs at quit keeps what it reached.
         sessions.forEach(keep)
         archive.finishWrites()
@@ -1626,7 +1601,7 @@ import Foundation
                 once.resume()
             }
             Task {
-                try? await Task.sleep(for: limit)
+                try? await Task.sleep(for: Duration.seconds(5))
                 once.resume()
                 ending.cancel()
             }
@@ -2016,7 +1991,7 @@ import Foundation
                         persisted: !session.isPrivate)
     }
 
-    /// The tool host bound to a session, as an HTTP session's loop runs it; tests run a CLI session's calls through it too.
+    /// The tool host bound to a session, as an HTTP session's loop runs it.
     func sessionTools(for session: AgentSession) -> any AgentSessionTools {
         SessionTools(service: self, session: session)
     }
@@ -2114,7 +2089,7 @@ import Foundation
                                isConnected: () -> Bool = { true }) async -> AgentToolHost.Outcome {
         // The call's waits for the user, while the session is taken over and on its cards, share the user's chosen approval window from its arrival.
         let deadline = dependencies.now().addingTimeInterval(sessionQuestionWindow)
-        guard await session.ready.wait(timeout: sessionReadyWait) else {
+        guard await session.ready.wait(timeout: AgentSession.readyWait) else {
             if Task.isCancelled { return AgentToolHost.ended }
             if let stale = session.staleCallResult(arrivedAt: epoch) { return AgentToolHost.Outcome(result: stale) }
             return AgentToolHost.Outcome(result: AgentToolResult(status: .refused, code: "notReady", text: "Arch did not see the session's tool start as it asked, so it runs none of this session's tool calls."))
@@ -2803,23 +2778,13 @@ extension AIFeature {
 /// A shell hook run's access to Arch through `arch-cli` (`docs/hooks.md`, Shell scripts ▸ Acting): the run's ticket, which the script's environment carries as `ARCH_HOOK_TICKET`, binds a connection only from the run's script process or its descendants, and only while the run lasts. The socket listens meanwhile, as for an in-app session on a CLI. `Hooks` runs the scripts and answers their calls; `AgentService` keeps the tickets and binds the connections.
 @MainActor
 public protocol AgentHookRunChannel: AnyObject {
-    /// Opens the run's access and returns its ticket: its connections list `tools`, and `call` answers each of their calls to one of them. Nil when Arch could not make a ticket; the run then does not start.
-    func openHookRun(_ run: UUID, tools: [String], call: @escaping @MainActor (AgentToolCall) async -> AgentToolResult) -> String?
-    /// The same, with `agentRun` answering the connections' `agent/run` under the hook's grant, feature, and run tabs (`docs/hooks.md`, arch-cli agent run and rename), whose answer names each renamed tab by its handle in `handles`, the run tabs' handles; without `agentRun`, `agent/run` is refused.
+    /// Opens the run's access and returns its ticket: its connections list `tools`, `call` answers each of their calls to one of them, and `agentRun` answers their `agent/run` under the hook's grant, feature, and run tabs (`docs/hooks.md`, arch-cli agent run and rename), whose answer names each renamed tab by its handle in `handles`, the run tabs' handles; without `agentRun`, `agent/run` is refused. Nil when Arch could not make a ticket; the run then does not start.
     func openHookRun(_ run: UUID, tools: [String], handles: [UUID: String], call: @escaping @MainActor (AgentToolCall) async -> AgentToolResult,
                      agentRun: (@MainActor ([String: AgentJSON]) async -> AgentRunResult)?) -> String?
     /// The run's script process started; connections bind only from it and its descendants.
     func hookRun(_ run: UUID, didStart processID: pid_t)
     /// The run ended: its ticket binds nothing more, and its connections close.
     func closeHookRun(_ run: UUID)
-}
-
-extension AgentHookRunChannel {
-    /// A channel that serves no `agent/run` opens the run's access without it.
-    public func openHookRun(_ run: UUID, tools: [String], handles: [UUID: String], call: @escaping @MainActor (AgentToolCall) async -> AgentToolResult,
-                            agentRun: (@MainActor ([String: AgentJSON]) async -> AgentRunResult)?) -> String? {
-        openHookRun(run, tools: tools, call: call)
-    }
 }
 
 /// A shell hook run as the service keeps it.
@@ -2856,10 +2821,6 @@ extension AgentService {
 }
 
 extension AgentService: AgentHookRunChannel {
-    public func openHookRun(_ run: UUID, tools: [String], call: @escaping @MainActor (AgentToolCall) async -> AgentToolResult) -> String? {
-        openHookRun(run, tools: tools, handles: [:], call: call, agentRun: nil)
-    }
-
     public func openHookRun(_ run: UUID, tools: [String], handles: [UUID: String], call: @escaping @MainActor (AgentToolCall) async -> AgentToolResult,
                             agentRun: (@MainActor ([String: AgentJSON]) async -> AgentRunResult)?) -> String? {
         guard let access = ShellHookRunAccess(tools: tools, handles: handles, call: call, agentRun: agentRun) else { return nil }

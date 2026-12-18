@@ -25,9 +25,10 @@ enum ChromiumImageCopy {
         return (data, mimeType)
     }
 
-    /// Puts the image on `pasteboard` as its own bytes, under the type its bytes are (or, when ImageIO cannot tell, under `mimeType`), then as PNG and TIFF for apps that take only those. Returns false, leaving the pasteboard as it was, when the bytes are no image AppKit can read.
+    /// Puts the image on the general pasteboard as its own bytes, under the type its bytes are (or, when ImageIO cannot tell, under `mimeType`), then as PNG and TIFF for apps that take only those. Returns false, leaving the pasteboard as it was, when the bytes are no image AppKit can read.
     @discardableResult
-    static func write(_ data: Data, mimeType: String?, to pasteboard: NSPasteboard = .general) -> Bool {
+    static func write(_ data: Data, mimeType: String?) -> Bool {
+        let pasteboard: NSPasteboard = .general
         guard let image = NSImage(data: data), let tiff = image.tiffRepresentation else { return false }
         let sourceType = CGImageSourceCreateWithData(data as CFData, nil).flatMap(CGImageSourceGetType).flatMap { UTType($0 as String) }
             ?? mimeType.flatMap { UTType(mimeType: $0) }

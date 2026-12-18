@@ -333,14 +333,14 @@ final class EngineRuntime {
 
     /// Opens independent in-memory storage, with no Persona, space, or saved window record; allowed plugins use an isolated copy.
     @discardableResult
-    public func openPrivateWindow(ownerID: UUID? = nil) -> BrowserWindowModel {
-        let window = makePrivateWindow(ownerID: ownerID, createsNativeWindow: true)
+    public func openPrivateWindow() -> BrowserWindowModel {
+        let window = makePrivateWindow(createsNativeWindow: true)
         window.nsWindow?.makeKeyAndOrderFront(nil)
         window.showCommandPalette(.newTab)
         return window
     }
 
-    /// Opens a private window as `openPrivateWindow(ownerID:)` does for the user, from the Persona `origin`, as for a private window that an extension of another private window asks for.
+    /// Opens a private window as `openPrivateWindow()` does for the user, from the Persona `origin`, as for a private window that an extension of another private window asks for.
     @discardableResult
     func openPrivateWindow(from origin: Persona.ID) -> BrowserWindowModel {
         let window = makePrivateWindow(createsNativeWindow: true, origin: origin)
@@ -1317,7 +1317,7 @@ final class EngineRuntime {
         Self.displayedPlace(ofPersona: id, space: space, among: personas)
     }
 
-    /// `displayedPlace(ofPersona:space:)` among `personas`, also nil for a Persona that is no longer listed, for callers that hold the Personas, such as the sheets' texts, Settings ▸ Extensions' reviews, and tests.
+    /// `displayedPlace(ofPersona:space:)` among `personas`, also nil for a Persona that is no longer listed, for callers that hold the Personas, such as the sheets' texts and Settings ▸ Extensions' reviews.
     nonisolated public static func displayedPlace(ofPersona id: Persona.ID, space: Space?, among personas: [Persona]) -> String? {
         guard personas.count > 1, let persona = personas.first(where: { $0.id == id }) else { return nil }
         return space.map { "\(persona.name) / \($0.name)" } ?? persona.name
@@ -1660,11 +1660,11 @@ final class EngineRuntime {
 
     /// Opens a tab in `engine`, or in the default engine when no engine is given, in the space `spaceID` or the sidebar target's current space. `select` selects it in the sidebar target. Views and menus that act on a window open tabs through `BrowserWindowModel` instead.
     @discardableResult
-    public func openTab(url: URL? = nil, in spaceID: UUID? = nil, pinned: Bool = false, select: Bool = true, engine: EngineKind? = nil, state: Data? = nil) -> Tab {
+    public func openTab(url: URL? = nil, in spaceID: UUID? = nil, select: Bool = true, engine: EngineKind? = nil, state: Data? = nil) -> Tab {
         let spaceID = spaceID ?? sidebarTarget().currentSpaceID
         let personaID = personaID(ofSpace: spaceID)
         let preferred = engine ?? defaultEngine
-        return adopt(makeWebContents(url: url, engine: preferred, state: state, in: personaID), spaceID: spaceID, personaID: personaID, pinned: pinned, select: select, preferredEngine: preferred)
+        return adopt(makeWebContents(url: url, engine: preferred, state: state, in: personaID), spaceID: spaceID, personaID: personaID, pinned: false, select: select, preferredEngine: preferred)
     }
 
     /// A web contents of the Persona in `engine`, or in the default engine, that opens `url` or the new tab page and restores `state` when given. Its first document runs the app's page scripts, with the agents' target check for an agent tab, and those of the Persona's enabled plugins (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`), which Chromium receives only with the browser it creates. Arch's engine defaults go in as a user style sheet on an engine that applies them, and as a page script otherwise (`EngineDefaultStyles`).

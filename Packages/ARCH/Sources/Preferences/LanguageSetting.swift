@@ -13,10 +13,10 @@ public struct LanguageSetting {
     /// The domain `defaults` writes to, whose own value tells a choice from the system's languages, which `defaults` also reads.
     private let domain: String
 
-    /// Arch's own domain by default.
-    public init(defaults: UserDefaults = .standard, domain: String? = Bundle.main.bundleIdentifier) {
-        self.defaults = defaults
-        self.domain = domain ?? ""
+    /// Arch's own domain.
+    public init() {
+        self.defaults = .standard
+        self.domain = Bundle.main.bundleIdentifier ?? ""
     }
 
     /// The chosen language, or nil for the system's. A language that the domain names but Arch is not translated into, as System Settings can set, counts as the system's.

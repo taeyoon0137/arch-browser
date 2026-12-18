@@ -77,9 +77,9 @@ public final class DevToolsDock: ObservableObject {
     }
 
     /// Follows shared placement changes and floating tool windows.
-    init(settings: DevToolsDockSettings = .shared, undockedWindows: DevToolsUndockedWindows = .shared) {
+    init(settings: DevToolsDockSettings = .shared) {
         self.settings = settings
-        self.undockedWindows = undockedWindows
+        self.undockedWindows = .shared
         // A side chosen in any window applies to this one at once. The settings publish a new side before they store it, so the placement takes the side it receives.
         settings.$side.dropFirst().sink { [weak self] side in self?.place(on: side) }.store(in: &observers)
         // Every dock that follows the tools learns that they opened or closed, whichever dock followed them first.

@@ -190,14 +190,14 @@ public struct AgentWaitingDialog: Equatable, Sendable {
     /// Seconds after which Arch gives the default answer when the agent has not answered: accept, a prompt's default text, or leave the page. Nil where none applies, as in Ask Before Acting, where the user's card also shows, and for sign-ins and passkeys.
     public var defaultAfter: TimeInterval?
 
-    public init(kind: AgentDialogKind, message: String, frame: URL? = nil, defaultText: String? = nil, choices: [String] = [], canAccept: Bool = true, defaultAfter: TimeInterval? = nil) {
+    public init(kind: AgentDialogKind, message: String, frame: URL? = nil, defaultText: String? = nil, choices: [String] = [], canAccept: Bool = true) {
         self.kind = kind
         self.message = message
         self.frame = frame
         self.defaultText = defaultText
         self.choices = choices
         self.canAccept = canAccept
-        self.defaultAfter = defaultAfter
+        self.defaultAfter = nil
     }
 
     /// How long a confirm, prompt, or leave-page question waits for the agent's answer where the mode lets it answer without a card.

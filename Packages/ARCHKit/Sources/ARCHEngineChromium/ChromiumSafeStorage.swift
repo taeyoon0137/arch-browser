@@ -37,7 +37,7 @@ public struct ChromiumSafeStorage {
     }
 
     var defaults: UserDefaults
-    var keychain: any SafeStorageKeychain
+    var keychain: LoginSafeStorageKeychain
     /// Chromium's root cache path.
     var rootCache: URL
 
@@ -98,22 +98,13 @@ enum SafeStorageAddResult: Equatable {
     case failed
 }
 
-/// The generic password items `ChromiumSafeStorage` reads and adds: the login keychain in the app, memory in the tests, so that the tests never touch the user's items.
-protocol SafeStorageKeychain {
-    /// Whether the item exists. Reading attributes alone never asks for the keychain password.
-    func exists(_ item: ChromiumSafeStorage.Item) -> Bool
-    /// The item's password, read without asking.
-    func passwordWithoutAsking(_ item: ChromiumSafeStorage.Item) -> SafeStoragePassword
-    /// Adds the item, which the app's own access list then names, so the browser process reads it without asking.
-    func add(_ item: ChromiumSafeStorage.Item, password: Data) -> SafeStorageAddResult
-}
-
-/// The login keychain, as Chromium reaches it: generic password items outside the data protection keychain.
-struct LoginSafeStorageKeychain: SafeStorageKeychain {
+/// The generic password items `ChromiumSafeStorage` reads and adds, in the login keychain as Chromium reaches them: outside the data protection keychain.
+struct LoginSafeStorageKeychain {
     private static func query(_ item: ChromiumSafeStorage.Item) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: item.service, kSecAttrAccount as String: item.account]
     }
 
+    /// Whether the item exists. Reading attributes alone never asks for the keychain password.
     func exists(_ item: ChromiumSafeStorage.Item) -> Bool {
         var query = Self.query(item)
         query[kSecReturnAttributes as String] = true
@@ -121,6 +112,7 @@ struct LoginSafeStorageKeychain: SafeStorageKeychain {
         return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
     }
 
+    /// The item's password, read without asking.
     func passwordWithoutAsking(_ item: ChromiumSafeStorage.Item) -> SafeStoragePassword {
         var query = Self.query(item)
         query[kSecReturnData as String] = true
@@ -152,6 +144,7 @@ struct LoginSafeStorageKeychain: SafeStorageKeychain {
         return status & SecKeychainStatus(kSecUnlockStateStatus) != 0
     }
 
+    /// Adds the item, which the app's own access list then names, so the browser process reads it without asking.
     func add(_ item: ChromiumSafeStorage.Item, password: Data) -> SafeStorageAddResult {
         var attributes = Self.query(item)
         attributes[kSecValueData as String] = password

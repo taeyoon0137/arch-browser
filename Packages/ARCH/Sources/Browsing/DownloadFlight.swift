@@ -9,7 +9,7 @@ struct PageClick: Equatable {
     let location: CGPoint
     let time: TimeInterval
     let windowNumber: Int
-    /// Whether the click opens the page's context menu, whose download items then fly from it (`Tab.renewPageClickForMenuDownload(now:)`).
+    /// Whether the click opens the page's context menu, whose download items then fly from it (`Tab.renewPageClickForMenuDownload()`).
     var opensMenu = false
 }
 

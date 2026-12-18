@@ -14,12 +14,10 @@ public final class EngineSubjectMenuItem: NSMenuItem {
     private(set) var text: String?
     /// Copy Text in Image, which the engine adds to the menu after this item. Hidden until the analysis finds text in the image.
     public let textItem: NSMenuItem
-    /// Called once the analysis has decided whether the item turns on, for tests.
-    var didFinishAnalysis: ((Bool) -> Void)?
 
     /// `loadImage` hands the clicked image, or nil when the engine cannot read it. Made on the main thread, as menus are.
-    public init(pasteboard: NSPasteboard = .general, loadImage: (@escaping (NSImage?) -> Void) -> Void) {
-        self.pasteboard = pasteboard
+    public init(loadImage: (@escaping (NSImage?) -> Void) -> Void) {
+        self.pasteboard = .general
         textItem = NSMenuItem(title: localized("Copy Text in Image"), action: #selector(copyText), keyEquivalent: "")
         super.init(title: localized("Copy Subject"), action: #selector(copySubject), keyEquivalent: "")
         target = self
@@ -72,7 +70,6 @@ public final class EngineSubjectMenuItem: NSMenuItem {
 
     @MainActor private func finish(_ hasSubject: Bool) {
         isEnabled = hasSubject
-        didFinishAnalysis?(hasSubject)
     }
 
     @MainActor @objc private func copySubject() {

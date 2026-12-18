@@ -178,7 +178,7 @@ The center's scheduling moves out of `AIHookCenter` into `AIHookScheduler`, in `
 
 - What moves from the center unchanged: chains per kind and subject; each step's delay measured from the event, with a newer event of the same kind and subject replacing the chain, waiting steps included; one step at a time in order; a canceled step's chain waiting for it to stop, never past its timeout, before the next chain starts; timeouts; cancellation at quit; and, for steps with an AI feature, the checks before the step starts and again after its delay: the owner is not paused, the feature is automatic, switched on, and has a usable model, it is within the daily limit for automatic requests and the monthly spending limit, and the event's addresses are not excluded from AI.
 - No failure pause: `authentication` and `providerUnavailable` request errors, consecutive ones included, pause no owner, and the owner's row shows the error. `pausedOwners` and a change to one of the step's routes, which resumes an owner, remain for pauses an older `hooks.json` records. Each owner keeps its other rules: the center its last errors, actions, and `appliedActions`; the registry its matching, loop protection, the runs a day the user set, and run log.
-- `AIHookStep` and `AIHookRegistration` have no timeout by default. A user-configured hook timeout is enforced; a plugin step without one waits until completion or cancellation.
+- `AIHookStep` has no timeout by default, and `AIHookRegistration` has none. A user-configured hook timeout is enforced; a plugin step without one waits until completion or cancellation.
 - Order: one event's steps from every owner join one chain in ascending order, ties in posting order: built-in hooks at 100, plugin hooks at 200, and the registry's hooks at 1,000 plus their place in its list. So Tab Names runs before Tidy Tab Names on the same page load, and the name Tidy Tab Names gives wins.
 - Documents: steps of `pageLoaded`, `addressChanged`, and `titleChanged` events carry the event's address. When a tab commits another document, `BrowserHooks` cancels the tab's chains for other documents, whose renames would no longer fit and whose page reads would read the wrong page.
 - Closes: at `tabClosed`, the tab's other chains end, registry runs included, and the close's own chain runs.
@@ -322,11 +322,8 @@ public final class HookRegistry: ObservableObject {
     public var runsDidLeave: ((Set<UUID>) -> Void)?
     public var activityDidClear: (() -> Void)?
 
-    /// The app's registry: `hooks.json` in `directory` and `AIService.shared`, whose hook scheduler the center's hooks run on too.
-    public convenience init(directory: URL, bus: BrowserEventBus, host: any HookBrowserHost, javaScript: any HookScriptRunning, shell: any HookScriptRunning)
-    /// The scheduler is `ai.hooks.scheduler`; the registry also registers its features with `ai` and reads its providers and site exclusions.
-    public init(store: HookStore, bus: BrowserEventBus, ai: AIService, host: any HookBrowserHost,
-                javaScript: any HookScriptRunning, shell: any HookScriptRunning, now: @escaping () -> Date = Date.init)
+    /// The app's registry: `hooks.json` in `directory` and `AIService.shared`, whose hook scheduler (`hooks.scheduler`) the center's hooks run on too; the registry also registers its features with the service and reads its providers and site exclusions.
+    public init(directory: URL, bus: BrowserEventBus, host: any HookBrowserHost, javaScript: any HookScriptRunning, shell: any HookScriptRunning)
     /// Settings' Try Again after the Keychain did not give the key.
     public func retryLoading()
     public func add(_ hook: Hook, script: Data) throws
@@ -359,7 +356,7 @@ public protocol HookBrowserHost: AnyObject {
     var placesDidChange: (() -> Void)? { get set }
 }
 
-/// Runs one script for one event. The JavaScript and shell runners conform, and the tests use a fake.
+/// Runs one script for one event. The JavaScript and shell runners conform.
 @MainActor
 public protocol HookScriptRunning: AnyObject {
     func run(_ invocation: HookInvocation) async -> HookRunOutcome
@@ -454,7 +451,7 @@ What VII.25 decided while building the registry:
 
 - Own effects: a hook never runs for an event whose `hookChain` holds it, so a script that renames, opens, or navigates tabs never restarts itself through those changes. Such an event never stops the run either: when it has the kind and subject of the chain the run runs in, as a `titleChanged` hook's rename does, the other hooks' steps for it join that chain after its waiting steps, and the registry passes the event's hook chain as the scheduler's `causes` for this.
 - Depth: a chain grows by one hook per step and holds each hook at most once, so two hooks that react to each other stop when each has run once in the chain; a chain of different hooks runs at any length.
-- Rate: no rate cap skips a hook's runs, and no hook pauses for running often (`BrowserEventRateLimiter` caps only what an owner sets, and sets nothing by default). `rateLimit` skips and `ranTooOften` pauses stay readable in older logs and files.
+- Rate: no rate cap skips a hook's runs, and no hook pauses for running often. `rateLimit` skips and `ranTooOften` pauses stay readable in older logs and files.
 - `titleChanged` hooks react to page titles only unless the user picks other sources.
 - The runs a day the user set, `runsPerDay`, skip runs past it until the next day, log one `dailyLimit` entry that day, and the row says so; a hook without it runs for every event.
 
@@ -688,7 +685,6 @@ public final class AgentRunner {
     public func run(_ request: AgentRunRequest, personaID: UUID, rename: @escaping Rename) async -> AgentRunResult
     /// Runs kept with Keep the Session, newest first, at most 20 per feature, in memory until deleted or quit; each of a hook's names the hook run that started it.
     @Published public private(set) var keptRuns: [KeptRun]
-    public func deleteKeptRun(_ id: UUID)
     /// A removed hook's, or an ended editor test's. A run of the feature that is still ending keeps nothing.
     public func deleteKeptRuns(of feature: AIFeatureID)
     /// Delete Session, and hook runs that left their row's last runs.
@@ -775,7 +771,7 @@ The first message identifies the user's instructions or the outside program that
 ### How a run runs
 
 1. The runner resolves the route and takes its first usable model.
-2. An API-key model with `tools` runs `AIClient.run` with the run's tools as `AIToolHandler`s over the tool host as client `run`, the resolved models as the first round's route, the model that served the first round pinned for every later round (`AIRequest.pinnedModel`; `docs/agents.md`, API-key sessions), and the rounds limit. It uses no socket.
+2. An API-key model with `tools` runs `AIClient.run` with the run's tools as `AIToolHandler`s over the tool host as an outside client, the resolved models as the first round's route, the model that served the first round pinned for every later round (`AIRequest.pinnedModel`; `docs/agents.md`, API-key sessions), and the rounds limit. It uses no socket.
 3. A Claude Code or Codex preset runs one turn of an `AIAgentSession` (VII.16): `AIService.startAgentSession(_:)` with the route, the runner's instructions, a tool server listing only the run's tools under a ticket bound to the run (VII.17's binding), `maxTurns` set to the rounds, and `ephemeral` true at every record level. It sends the first message, waits for `turnFinished`, and calls `end(keepingThread: false)`. A Claude Code turn that stops at `--max-turns` (`error_max_turns`) ends completed with `roundLimit`, as an API-key run at its rounds limit does. `AIAgentSessionRequest.maxTurns` sets Claude Code's bound to the caller's positive round count, without an additional fixed ceiling. With `ephemeral` set, Codex includes `--ephemeral` on its first turn. The session refuses a second message and removes its folder after the first turn finishes. The runner never sets a thread to keep, so Keep a Copy of Agent Chats in Codex does not apply to runs. Before a bounded run reaches the tool, a cached probe checks Claude Code's missing-value diagnostic for `--max-turns` or Codex's `exec --ephemeral --help`. Both checks run without a model. Each run starts a process and takes a few seconds; the editor says so when the first model in a hook's choice is a CLI.
 4. Fallbacks move to the next model only before the model's first output, as for sessions.
 5. Stop All Agents, a canceled hook run, and the time limit stop the turn or loop and end the session; no process of the run remains.
@@ -834,7 +830,7 @@ Instructions: "Give this browser tab a short name that tells it apart from other
 
 ### Grants
 
-- Watch Browser Events (off by default) allows `events/subscribe` and `watch_events` in the granted Personas and Spaces. Touch ID follows the outside-client setting. The sheet says: "See when tabs open, load, change, and close in \<Persona>, with their sites. Never their titles or pages."
+- Watch Browser Events (off by default) allows `events/subscribe` and `watch_events` in the granted Personas and Spaces. Touch ID follows the outside-client setting. The sheet says: "See tab activity and sites within this scope, without titles or page content."
 - The scope is `AgentGrantScopes.watchEvents`. `AgentGrantScopes` and `AgentGrant` get hand-written decoders that read the new members with `decodeIfPresent`, `watchEvents` false and no daily run limit when absent, as `AgentSettings` and `AgentClientIdentity` read their later members, so an `agent.json` written before VII.30 still opens with its grants and Allow Other Programs to Use Arch instead of being set aside.
 - `agent/run` needs the existing Start Agent Tasks scope and runs under the client's run grant (arch-cli agent run and rename). `hooks/add` follows the current grant level. `rename_tab` follows agents' rules with P19.
 - Revoking a grant ends its subscriptions and pauses the hooks it added (Hooks from outside programs).

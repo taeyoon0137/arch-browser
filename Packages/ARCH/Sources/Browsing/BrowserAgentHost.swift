@@ -364,8 +364,10 @@ import Foundation
         return endingHandOff(of: tabID)
     }
 
-    /// Whether a window is on screen, where the user can follow its agent panel; tests, whose windows have none, set it.
-    var isOnScreen: (BrowserWindowModel) -> Bool = { $0.nsWindow?.isVisible == true && $0.nsWindow?.isMiniaturized == false }
+    /// Whether a window is on screen, where the user can follow its agent panel.
+    private func isOnScreen(_ window: BrowserWindowModel) -> Bool {
+        window.nsWindow?.isVisible == true && window.nsWindow?.isMiniaturized == false
+    }
 
     /// The hand-offs that wait on each agent tab, with how the first puts the tab back.
     private var handOffs: [UUID: (count: Int, putBack: @MainActor () -> Void)] = [:]

@@ -32,11 +32,11 @@ public enum OnboardingStep: Int, CaseIterable, Sendable {
 /// Where the user is in onboarding. Every step can be left for the next one without acting, and Skip Setup ends onboarding from any step.
 public struct OnboardingFlow: Equatable, Sendable {
     public private(set) var step: OnboardingStep
-    /// Set once onboarding ends, by the last step's Done or by Skip Setup.
+    /// Set once the last step's Done ends onboarding. Skip Setup ends it in `OnboardingView`, without the flow.
     public private(set) var isFinished = false
 
-    public init(step: OnboardingStep = .welcome) {
-        self.step = step
+    public init() {
+        self.step = .welcome
     }
 
     public var isFirstStep: Bool { step == OnboardingStep.allCases.first }
@@ -57,11 +57,6 @@ public struct OnboardingFlow: Equatable, Sendable {
         guard !isFinished, let previous = OnboardingStep(rawValue: step.rawValue - 1) else { return }
         step = previous
     }
-
-    /// Skip Setup: ends onboarding from any step.
-    public mutating func skipRest() {
-        isFinished = true
-    }
 }
 
 /// Whether onboarding shows at launch, kept in Arch's defaults. It shows once, for a new profile; a profile that already had a saved session when the flag was first read is marked as shown without showing it, so updating Arch does not show it to an existing user. Help ▸ Welcome to Arch shows it again at any time.
@@ -70,8 +65,8 @@ public struct OnboardingRecord {
 
     private let defaults: UserDefaults
 
-    public init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
+    public init() {
+        self.defaults = .standard
     }
 
     /// Whether to show onboarding at this launch, given whether the profile had a saved session before the session started. Either answer marks it as shown, so it never shows at a later launch.

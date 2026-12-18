@@ -198,7 +198,8 @@ struct HTTPProvider: AIProvider {
     static let maximumRetryAfter: TimeInterval = 24 * 60 * 60
 
     /// `Retry-After` in seconds or as an HTTP date, at most `maximumRetryAfter` ahead. Seconds that are not a finite number, such as `inf`, which `TimeInterval` reads, give no date.
-    static func retryDate(_ value: String?, now: Date = Date()) -> Date? {
+    static func retryDate(_ value: String?) -> Date? {
+        let now = Date()
         guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else { return nil }
         if let seconds = TimeInterval(value) {
             guard seconds.isFinite else { return nil }
@@ -299,7 +300,8 @@ final class AIRedirectGuard: NSObject, URLSessionTaskDelegate {
     }
 
     /// No cookies, cache, or stored credentials.
-    static func makeSession(configuration: URLSessionConfiguration = .ephemeral) -> URLSession {
+    static func makeSession() -> URLSession {
+        let configuration: URLSessionConfiguration = .ephemeral
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil

@@ -8,8 +8,8 @@ import Foundation
     static var lastReported: [AIAgentSkill]?
 
     /// A running session's reported skills; otherwise the last reported list, or the skills Arch would provide (`known`).
-    static func choices(for session: AgentSession?, environment: [String: String] = ProcessInfo.processInfo.environment) -> [AIAgentSkill] {
-        session?.skills ?? lastReported ?? known(environment: environment)
+    static func choices(for session: AgentSession?) -> [AIAgentSkill] {
+        session?.skills ?? lastReported ?? known(environment: ProcessInfo.processInfo.environment)
     }
 
     /// Arch's session skills as `arch:<name>`, then the user's own skills and their enabled plugins' skills, read from their folders.

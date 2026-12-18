@@ -79,8 +79,9 @@ public final class AgentControlConnection {
     private var nextRequestID = 1
 
     /// The check of the client's own bundle: the listener must run `Contents/MacOS/Arch` of the app bundle that contains this executable, which outside an app bundle nothing does. The expected hash is read only once something listens.
-    public static func archCheck(forClientAt executable: URL? = AgentBundleLayout.currentExecutable()) -> (Int32) throws -> AgentPeer {
-        { socket in
+    public static func archCheck() -> (Int32) throws -> AgentPeer {
+        let executable: URL? = AgentBundleLayout.currentExecutable()
+        return { socket in
             let layout = executable.flatMap(AgentBundleLayout.containing(helper:))
             let expected = layout.flatMap { try? AgentCodeIdentity.uniqueHash(ofFileAt: $0.archExecutableURL) }
             return try AgentPeerCheck(expectedHash: expected).verify(socket: socket)
@@ -127,7 +128,8 @@ public final class AgentControlConnection {
     }
 
     /// Waits for Arch's `ready`, says `hello`, and returns Arch's answer. Throws for another protocol version and for a refusal, which Arch follows by closing the connection. Call it first: `hello`, with its ticket, goes only after `ready` came from the checked process, so a program that took the socket's path reads nothing.
-    public func hello(_ hello: AgentHello, timeout: TimeInterval = 10) throws -> AgentHelloAnswer {
+    public func hello(_ hello: AgentHello) throws -> AgentHelloAnswer {
+        let timeout: TimeInterval = 10
         let id = AgentRPCID.number(nextRequestID)
         nextRequestID += 1
         let request = AgentRPCMessage.request(id: id, method: AgentControlProtocol.helloMethod, params: try AgentJSON(encoding: hello))
@@ -182,8 +184,8 @@ public final class AgentControlConnection {
     }
 
     /// Calls one tool and returns its result.
-    public func callTool(_ call: AgentToolCall, timeout: TimeInterval? = nil, progress: (String) -> Void = { _ in }) throws -> AgentToolResult {
-        let result = try self.call(AgentControlMethod.toolsCall, params: AgentJSON(encoding: call), timeout: timeout, progress: progress)
+    public func callTool(_ call: AgentToolCall, progress: (String) -> Void = { _ in }) throws -> AgentToolResult {
+        let result = try self.call(AgentControlMethod.toolsCall, params: AgentJSON(encoding: call), timeout: nil, progress: progress)
         do {
             return try result.decode(as: AgentToolResult.self)
         } catch {
