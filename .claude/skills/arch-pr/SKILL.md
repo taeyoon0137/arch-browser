@@ -1,6 +1,6 @@
 ---
 name: arch-pr
-description: Use before writing, opening or updating an Arch pull request and again before merging. Review the actual change and both languages of its release notes for each PR, including drafts and gh stack operations.
+description: Use before writing, opening or updating an Arch pull request and again before merging. Review the actual change and both languages of its release notes for each PR, including drafts and stacks.
 ---
 
 # Arch pull requests
@@ -21,10 +21,10 @@ For new or revised changesets, follow **Show the user the finished changeset** i
 
 ## Before writing or publishing
 
-Complete the review above before drafting. Follow `.github/pull_request_template.md`. Check the branch name, title and body of each PR against `AGENTS.md` yourself, because no script checks them. Check that the commits, scope and results you report match what you will submit. Use the reviewed text when creating or editing the PR, including with `gh stack submit`.
+Complete the review above before drafting. Follow `.github/pull_request_template.md`. Write each PR's title and body in a file and run `python3 scripts/open_prs.py BRANCH=FILE ...` without `--open`. Check that the commits, scope and results you report match what you will submit, and show the script's output with them. Open the PRs only with the same command and `--open`, after the user approves. If the script cannot run, or a step here cannot be done as written, stop and ask the user before anything is published (`AGENTS.md`, Decide what to trust).
 
 ## Before merging
 
 Read this skill again. Fetch the published base, head, title and body for every PR that would merge. Compare them with the reviewed revisions and scope. Review any changed inputs again. If the earlier review is unavailable, perform it now. Include the full open prefix for `gh stack merge`.
 
-Verify that the published changesets and images match what the user approved. Show any unreviewed or changed material and wait for approval. Confirm merge approval covers that exact scope. Follow `AGENTS.md` and run `./scripts/check_pr.sh NUMBER` at the highest approved head. Merge only the revision that the script printed after it passed. If the stack, text or revision moves, stop and check the new state first.
+Verify that the published changesets and images match what the user approved. Show any unreviewed or changed material and wait for approval. Confirm merge approval covers that exact scope. Follow `AGENTS.md` and run `./scripts/check_pr.sh NUMBER` at the highest approved head. If it cannot run in full, stop and ask before merging. Merge only the revision that the script printed after it passed. If the stack, text or revision moves, stop and check the new state first.
