@@ -40,11 +40,29 @@ jobs:
           done
           exit "$missing"
 
+      # A push to main builds that commit. Run workflow builds the remote develop tip, whatever ref it was started from, and moves main to it below.
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'develop' || github.sha }}
+          fetch-depth: 0
 
       # The release ships the notes and version that scripts/changeset.py release wrote on develop (docs/updates.md, Changesets).
       - name: Check release notes
         run: python3 scripts/changeset.py check
+
+      # main only fast-forwards to develop. A push made with the workflow's token starts no second run, so this run is the release of that commit.
+      - name: Move main to develop
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          set -eu
+          git fetch origin main
+          head="$(git rev-parse HEAD)"
+          if [ "$head" = "$(git rev-parse FETCH_HEAD)" ]; then
+            echo "::error::main is already at develop ($head); there is nothing new to release. To build the same commit again, re-run its Release run."
+            exit 1
+          fi
+          git merge-base --is-ancestor FETCH_HEAD "$head" || { echo "::error::main is not behind develop; it cannot fast-forward."; exit 1; }
+          git push origin "$head:refs/heads/main"
 
       # dmgbuild, which lays out the DMG window, needs Python 3.11 or later.
       - uses: actions/setup-python@v5
