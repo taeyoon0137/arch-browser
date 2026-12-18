@@ -157,3 +157,40 @@ extension AgentDropText {
         draft.wrappedValue = AgentDropText.draft(draft.wrappedValue, appending: rest)
     }
 }
+
+/// Takes drops anywhere on the agent panel, as the transcript, the greeting or a card, and adds them to the field's draft as a drop on the field would. While a drop can land, the panel shows the drop fill inside an accent ring; the field's own ring shows instead while the pointer is over the field. Only content `AgentDropText.types` names makes it a target, so other drags show nothing.
+struct AgentPanelDropTarget: ViewModifier {
+    @Binding var draft: String
+    @Binding var attachments: [AgentAttachment]
+    /// An ended session takes no drops.
+    var isEnabled = true
+    @State private var isTargeted = false
+
+    /// The ring's distance from the panel's edges, and its corners.
+    private static let inset: CGFloat = 6
+    private static let cornerRadius: CGFloat = 12
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if isTargeted, isEnabled {
+                    let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                    ZStack {
+                        shape.fill(ArchColor.dropTargetFill)
+                        shape.strokeBorder(ArchColor.dropTargetEdge, lineWidth: 1.5)
+                    }
+                    .padding(Self.inset)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeOut(duration: 0.12), value: isTargeted)
+            // Empty parts of the panel, as the space around the greeting, take the drop too.
+            .contentShape(Rectangle())
+            .onDrop(of: AgentDropText.types, isTargeted: $isTargeted) { providers in
+                guard isEnabled else { return false }
+                AgentDropText.append(providers, to: $draft, attachments: $attachments)
+                return true
+            }
+    }
+}

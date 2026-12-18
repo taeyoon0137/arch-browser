@@ -283,6 +283,8 @@ public struct AgentComposer: View {
             }
             inputBox
         }
+        // A file dropped anywhere on the composer joins the task, as on its field.
+        .modifier(AgentPanelDropTarget(draft: $context.text, attachments: $context.attachments))
         .onAppear {
             isTaskFocused = true
             // Revealed on the next pass, so the rows are drawn hidden first and their staggered entrance plays.
