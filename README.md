@@ -92,7 +92,7 @@ Before making changes, enable the repository's push hook as described in [Workin
 
 ## 🌿 Working on Arch
 
-Start from `develop`. Enable the local push hook in every clone. `./scripts/check-pr.sh` also uses the GitHub CLI.
+Start from `develop`. Enable the local push hook in every clone. `./scripts/check_pr.sh` also uses the GitHub CLI.
 
 ```bash
 git config core.hooksPath .githooks
@@ -109,18 +109,18 @@ Run `./scripts/verify.sh` to check your working changes. Use `--since <base>` to
 | Approval | Get the maintainer's explicit approval for the scope of each commit, history rewrite, and push. |
 | Commit | Use an English title such as `Fix: Keep the active tab focused`, or `Task(I.1.1): Verify the baseline` for planned work. Capitalize the type and the first word of the summary. |
 | Pull request | Show the maintainer what changed and the results of local checks. Get explicit approval for each pull request. Target `develop` directly or through a stack. Match the type in the title to the branch type. Explain one decision under **Decision**, **Why**, and **Verification**. |
-| Merge | Run `./scripts/check-pr.sh NUMBER` with a clean working tree at the pull request head. Once the maintainer approves the merge, run `./scripts/check-pr.sh NUMBER --merge`. It squash merges the checked revision with the pull request's title and body as the commit message. GitHub deletes the work branch after the merge. |
+| Merge | Run `./scripts/check_pr.sh NUMBER` with a clean working tree at the pull request head. Once the maintainer approves the merge, run `./scripts/check_pr.sh NUMBER --merge`. It squash merges the checked revision with the pull request's title and body as the commit message. GitHub deletes the work branch after the merge. |
 | Release | Push the exact remote `develop` commit to `main` with `git push origin refs/remotes/origin/develop:refs/heads/main` only when a release is requested. Never create a separate release commit on `main`. |
 
 Write code, commit messages, and pull requests in English. Commits are the authoritative record of decisions. Read them with `git log origin/develop`. If the hook rejects a push, the rejection message comes from [`scripts/git_guard.py`](./scripts/git_guard.py).
 
-Review the branch name, title and body yourself before opening a pull request: no script checks them. Before merging, [`scripts/check-pr.sh`](./scripts/check-pr.sh) runs the local checks and then verifies the target and revisions.
+Review the branch name, title and body yourself before opening a pull request: no script checks them. Before merging, [`scripts/check_pr.sh`](./scripts/check_pr.sh) runs the local checks and then verifies the target and revisions.
 
 ### Stacked pull requests
 
 1. With [GitHub's CLI extension](https://github.com/github/gh-stack), run `gh stack init --base develop <branch>`. After you commit the first decision, use `gh stack add <next-branch>` to build on the preceding branch.
 2. Once the maintainer approves the push and each pull request, run `gh stack submit` in an interactive terminal. Enter each reviewed title and body in the editor before submitting the stack. Both `--auto` and non-interactive runs skip the editor and generate titles.
-3. **Get separate merge approval for all open pull requests from the bottom of the stack through the selected pull request.** Check out the highest approved pull request and run `./scripts/check-pr.sh NUMBER` once. The script checks the pull request order and commit SHAs and reuses local results for unchanged inputs. Leave auto-merge off. A [stack squash](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merge-methods) leaves one commit per pull request on `develop`.
+3. **Get separate merge approval for all open pull requests from the bottom of the stack through the selected pull request.** Check out the highest approved pull request and run `./scripts/check_pr.sh NUMBER` once. The script checks the pull request order and commit SHAs and reuses local results for unchanged inputs. Leave auto-merge off. A [stack squash](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests#merge-methods) leaves one commit per pull request on `develop`.
 
 ### Parallel branches
 
@@ -133,7 +133,7 @@ git rebase origin/develop
 python3 scripts/git_guard.py push-rebased "$expected"
 ```
 
-The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. It also refuses the push if the rebase lost a published change: merged back in memory, the published tip must add nothing, and where that merge conflicts, the rebase may add lines but not remove published ones. Files where replaying the published branch onto the new base conflicts are not compared, because a conflict resolved by hand looks like a drop. To drop published content, remove it in an ordinary commit and push that before you rebase. The comparison needs Git 2.40 or newer. If someone else has pushed to the branch, stop and integrate that work. The hook runs the same checks and rejects other history rewrites. Immediately before an approved squash, `./scripts/check-pr.sh NUMBER` checks the base and head SHAs after local verification. Merge only the revision the script prints.
+The helper uses the local reflog to verify the previous branch tip and pushes with an explicit `--force-with-lease`. It also refuses the push if the rebase lost a published change: merged back in memory, the published tip must add nothing, and where that merge conflicts, the rebase may add lines but not remove published ones. Files where replaying the published branch onto the new base conflicts are not compared, because a conflict resolved by hand looks like a drop. To drop published content, remove it in an ordinary commit and push that before you rebase. The comparison needs Git 2.40 or newer. If someone else has pushed to the branch, stop and integrate that work. The hook runs the same checks and rejects other history rewrites. Immediately before an approved squash, `./scripts/check_pr.sh NUMBER` checks the base and head SHAs after local verification. Merge only the revision the script prints.
 
 <a id="checks"></a>
 
@@ -150,7 +150,7 @@ Start with no tests. An automated test or check stays only when it guards a seri
 
 `./scripts/verify.sh` runs nothing else. Review Markdown, the regenerated README and changesets by reading them. `./scripts/check_page_reads.py` is the only scripted check of a real engine. Run it by hand on the debug bundle when Chromium's page reads change.
 
-`./scripts/check-pr.sh` reuses successful local results when their inputs and tool versions match. It always verifies the current base and head. A failure that only the running app, a real engine or a device can show is checked by hand in the bundle, and only when the change touches what the check guards. No check by hand is a routine step of a change, a pull request or a release (`AGENTS.md`, Keep automated tests and checks to the minimum).
+`./scripts/check_pr.sh` reuses successful local results when their inputs and tool versions match. It always verifies the current base and head. A failure that only the running app, a real engine or a device can show is checked by hand in the bundle, and only when the change touches what the check guards. No check by hand is a routine step of a change, a pull request or a release (`AGENTS.md`, Keep automated tests and checks to the minimum).
 
 No workflow runs for a pull request or for a push to a work branch. GitHub runs only the release workflows.
 
@@ -206,7 +206,7 @@ No workflow runs for a pull request or for a push to a work branch. GitHub runs 
 | `./scripts/install_app.sh` | Copies the signed `build/Arch.app` into `/Applications` as a real bundle for native apps, such as 1Password, that accept only browsers there. It refuses a bundle signed ad hoc or unsigned and replaces only an earlier Arch or a link. `ARCH_APP_SOURCE` and `ARCH_INSTALL_DIR` change the source and the destination folder. |
 | `./scripts/dmg_background.sh` | Renders the DMG window's background, `resources/dmg/background.svg`, to `resources/dmg/background.tiff` at 1× and 2×. |
 | `./scripts/verify.sh` | Runs the automated checks that apply to your working changes or, with `--since <base>`, to a branch: `scripts/test_git_guard.py` and `swift test`. It uses `scripts/check_changes.py` and reuses results when the inputs are unchanged (Choose checks by risk). |
-| `./scripts/check-pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It runs `./scripts/verify.sh --since` with the base as the argument, uses `scripts/git_guard.py` to check the order and commit SHAs, then prints the checked revision. |
+| `./scripts/check_pr.sh` | Before a squash merge, checks one pull request or a stack up to and including the selected pull request. It runs `./scripts/verify.sh --since` with the base as the argument, uses `scripts/git_guard.py` to check the order and commit SHAs, then prints the checked revision. |
 | `python3 scripts/git_guard.py push-rebased` | After a rebase onto `develop`, pushes the published work branch using an explicit lease on the saved remote SHA (Parallel branches). The push hook runs the same script. |
 | `./scripts/readme_update.sh` | Regenerates `README.md` and `resources/readme-hero.svg` from `resources/README.preset.md` and `resources/readme-hero.preset.svg`. |
 

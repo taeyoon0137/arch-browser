@@ -4,8 +4,8 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export GITHUB_REPOSITORY=taeyoon0137/arch-browser
-usage="Usage: ./scripts/check-pr.sh NUMBER [--merge], with the pull request's number and its head checked out."
-fail() { echo "check-pr: $1" >&2; exit "${2:-1}"; }
+usage="Usage: ./scripts/check_pr.sh NUMBER [--merge], with the pull request's number and its head checked out."
+fail() { echo "check_pr: $1" >&2; exit "${2:-1}"; }
 number=${1:-}
 [[ "$number" =~ ^[0-9]+$ ]] || fail "'${number}' is not a pull request number. $usage" 2
 merge=${2:-}

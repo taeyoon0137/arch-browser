@@ -114,12 +114,12 @@ def check_final_pr(pulls, base, head):
     """Pin each pending PR to its actual parent, starting at the fetched develop revision."""
     require(pulls and pulls[-1]["head"]["sha"] == head == git("rev-parse", "HEAD"),
             f"The PR head on GitHub or the checkout is no longer {head[:8]}, the revision that was checked. "
-            "Check out the PR's current head and run check-pr.sh again.")
+            "Check out the PR's current head and run check_pr.sh again.")
     require(base == git("rev-parse", "refs/remotes/origin/develop"),
-            f"develop moved past {base[:8]} while the checks ran. Run check-pr.sh again.")
+            f"develop moved past {base[:8]} while the checks ran. Run check_pr.sh again.")
     require(not git("status", "--porcelain", "--untracked-files=normal"),
             "The working tree has uncommitted or untracked files, so the checks did not test the PR alone. "
-            "Commit, stash or remove them and run check-pr.sh again.")
+            "Commit, stash or remove them and run check_pr.sh again.")
     parent, revision = "develop", base
     for pr in pulls:
         name, sha = pr["head"]["ref"], pr["head"]["sha"]
@@ -245,7 +245,7 @@ def check_push(remote):
 
 
 USAGE = ("Run one of: commit MESSAGE_FILE, push REMOTE, push-rebased SHA, pr NUMBER BASE HEAD, ci. "
-         "The Git hooks and check-pr.sh pass these arguments themselves.")
+         "The Git hooks and check_pr.sh pass these arguments themselves.")
 
 
 def main():

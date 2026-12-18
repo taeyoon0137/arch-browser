@@ -35,7 +35,7 @@ The Release notes workflow does the whole step and opens one pull request; nothi
 
 - Merge only with the maintainer's approval, either way:
   - The maintainer merges on GitHub with Squash and merge, leaving the message as GitHub fills it in.
-  - With a checkout at the pull request head, run `./scripts/check-pr.sh <number> --merge` (`AGENTS.md`, Branches).
+  - With a checkout at the pull request head, run `./scripts/check_pr.sh <number> --merge` (`AGENTS.md`, Branches).
 - The squash commit names `github-actions[bot]` as its author and in one `Co-authored-by` line. That line is the only co-author `scripts/git_guard.py` accepts.
 
 ## 5. Release after the final go-ahead
