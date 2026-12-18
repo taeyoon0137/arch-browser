@@ -80,6 +80,8 @@ public struct AgentSessionPanel: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
             composer
         }
+        // A file dropped anywhere on the session, as on its transcript, joins the message being written, as on its field.
+        .modifier(AgentPanelDropTarget(draft: $session.messageDraft, attachments: $session.messageAttachments, isEnabled: !session.hasEnded))
         .task(id: settings.agentModelSources) { await AIService.shared.refreshAgentModels() }
         // Escape, or ⌘. where the system sends it as the same command, stops the running turn while the panel has focus.
         .onExitCommand { if session.isTurnRunning { session.stop() } }
