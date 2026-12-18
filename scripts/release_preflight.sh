@@ -43,10 +43,12 @@ if [ "${pending:-0}" != 0 ]; then
   else bad "cannot read the variable OPENAI_MODEL: $err; check gh auth status, then rerun"; fi
   [ "$secrets_known" = 1 ] && { has "$secrets" OPENAI_API_KEY && ok "secret OPENAI_API_KEY exists" \
     || bad "the repository secret OPENAI_API_KEY is not set; add it (Settings > Secrets and variables > Actions)"; }
-  if ask api "repos/$REPO/actions/permissions/workflow" --jq .can_approve_pull_request_reviews; then
-    [ "$out" = true ] && ok "Actions may create pull requests" \
-      || bad "GitHub Actions may not create pull requests; allow it (Settings > Actions > General > Workflow permissions)"
-  else bad "cannot read the Actions workflow permissions: $err; check gh auth status, then rerun"; fi
+  if ask api "repos/$REPO/actions/variables/RELEASE_APP_CLIENT_ID" --jq .value; then
+    [ -n "$out" ] && ok "variable RELEASE_APP_CLIENT_ID is set" || bad "the repository variable RELEASE_APP_CLIENT_ID is empty; set it to the release app's Client ID"
+  elif [[ "$err" == *"HTTP 404"* ]]; then bad "the repository variable RELEASE_APP_CLIENT_ID is not set; create the release app and set it (docs/updates.md, Changesets)"
+  else bad "cannot read the variable RELEASE_APP_CLIENT_ID: $err; check gh auth status, then rerun"; fi
+  [ "$secrets_known" = 1 ] && { has "$secrets" RELEASE_APP_PRIVATE_KEY && ok "secret RELEASE_APP_PRIVATE_KEY exists" \
+    || bad "the repository secret RELEASE_APP_PRIVATE_KEY is not set; add the release app's private key (docs/updates.md, Changesets)"; }
   branch="chore/release-notes-$(tr . - <<< "$next")"
   git ls-remote --exit-code --heads origin "$branch" > /dev/null; code=$?
   case "$code" in

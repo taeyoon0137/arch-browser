@@ -22,7 +22,7 @@ The Release notes workflow does the whole step and opens one pull request; nothi
 - First run `./scripts/release_preflight.sh`. It checks, without changing anything, what would otherwise fail in the run and can be known beforehand, and names what only the run can show. Stop on any FAIL.
 - Start it: `gh workflow run release-notes.yml -R taeyoon0137/arch-browser --ref develop`, or the maintainer chooses Run workflow in the Actions tab. The command prints the run's URL. Wait for that run with `gh run watch <run id> -R taeyoon0137/arch-browser --exit-status`.
 - If the run fails, report its message and stop: a missing `OPENAI_MODEL` variable or `OPENAI_API_KEY` secret, a 429 from the API, or a branch `chore/release-notes-<version>` left by an earlier run. Do not work around it.
-- The pull request is `github-actions[bot]`'s, so GitHub holds its Check run until the maintainer chooses Approve workflows to run on the pull request. Tell the maintainer; do not approve it yourself.
+- The release app opens the pull request, so its Check run starts on its own. If GitHub shows Approve workflows to run on it, the app's token was not used: stop and report it (`docs/updates.md`, Changesets).
 - When the maintainer asks for a correction to the order or the summary, close the pull request, delete its branch, and use the local path: `scripts/release_notes.py codex --out <file> --request "<correction>"`, then `scripts/release_notes.py apply <file>` and `scripts/changeset.py release` on `chore/release-notes-<version>`, as one pull request (`docs/updates.md`, Changesets).
 
 ## 3. Check the notes and get approval
