@@ -44,7 +44,7 @@ class HistoryTests(unittest.TestCase):
         update("main", source, head, self.base, head)
         with self.assertRaises(ValueError):
             update("main", source, head, self.base, self.base)
-        with self.assertRaises(subprocess.CalledProcessError):
+        with self.assertRaises(ValueError):
             update("main", source, self.base, head, self.base)
 
     def test_a_forced_or_rebased_push_cannot_replace_peer_work(self):
