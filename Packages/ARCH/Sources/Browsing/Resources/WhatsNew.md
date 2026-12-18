@@ -6,6 +6,39 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ## 2026. 12. 18.
 
+
+### 1.1.0
+
+* Arch now lets you order AI connections and show aliases for Claude Code and Codex.
+* Arch now lets you attach files anywhere on the Agent Panel, with previews instead of paths.
+* Arch now adds press feedback across controls and lighter Settings and sidebar dividers.
+
+#### Order and Name Your AI Connections
+
+Saved connections can now be put in the order you want. The model menus list them in that order, and while a feature has no model of its own, it uses the first connection that has one. A Claude Code or Codex connection also shows its alias on the first step, so two connections of one service are easy to tell apart.
+
+> Choose Move Up or Move Down beside a connection in Settings ▸ AI ▸ Connections.
+> Choose Edit… and type an alias under Find the Tool.
+
+#### Attach Files Anywhere on the Agent Panel
+
+Files, folders, links, text and pictures can now be dropped anywhere on the agent panel, not only on its message field, and the panel shows a ring while a drop can land. Files you attach, with Attach, by dropping or by pasting, show as previews above the message field instead of as file paths in its text: a picture shows its thumbnail, and any other file its icon, name and size, each with a button to remove it. Your sent messages show the same previews, also in sessions you reopen.
+
+While a task runs, a new thought, a step such as running a command, or a note now fades in as it slides into place instead of appearing at once. With Reduce Motion on, it only fades in.
+
+> Drag files from Finder onto the agent panel.
+
+#### Controls That Respond to a Press
+
+Buttons, rows, and tiles across Arch now shrink a little while pressed and spring back when released, so you can feel each click land. With Reduce Motion on, they keep their size.
+
+Settings look lighter too. Its buttons and dividing lines are softer, and a folded section opens from anywhere on its title row, with room between the rows inside. The line between pinned and open tabs in the sidebar is lighter as well.
+
+> Turn on Reduce Motion in System Settings ▸ Accessibility ▸ Motion to keep them still.
+
+- Outside programs now follow their access level when they open a page in one of your tabs, and only you can allow the AI providers a hook sends to, with Review ▸ Allow. Agent cards for copying to the clipboard, printing and showing an Arch page appear in your language, and AI settings saved by a newer Arch are kept in a copy before an older Arch saves over them.
+- The site settings in the address bar take less room: the popover and its tiles, rows, and extension icons are four fifths of their former size.
+
 ### 1.0.1
 
 * Pinned tabs and tab rows now show playback indicators again without blinking during calls.
