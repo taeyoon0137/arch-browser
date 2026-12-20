@@ -1251,7 +1251,8 @@ import Terminal
             return true
         }
         if item.action == #selector(stopAllAgents) {
-            return agents?.isAnyAgentActing ?? false
+            // It also disconnects outside clients that are connected without a call running.
+            return agents.map { $0.isAnyAgentActing || !$0.connectedClients.isEmpty } ?? false
         }
         // Both imports wait while another import runs or the last main window shows a sheet, and open a main window when none is open. They touch no tab, so an internal page does not disable them.
         if item.action == #selector(importBookmarksAndHistory) || item.action == #selector(importFromBrowser) {

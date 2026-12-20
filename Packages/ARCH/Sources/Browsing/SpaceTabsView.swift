@@ -300,14 +300,13 @@ struct SpaceTabsView: View {
         return min(max(Self.emptyPinnedEndHeight + Self.rowSpacing, pinnedContentFrame.height), available * Self.pinnedAreaMaxShare)
     }
 
-    /// The plugins' items, the connected agents, and the header, which stay in place above the tabs.
+    /// The plugins' items and the header, which stay in place above the tabs.
     private var fixedRows: some View {
         VStack(alignment: .leading, spacing: SidebarView.rowSpacing) {
             if windowModel.sidebarPanel?.spaceID != space.id {
                 if let plugins = windowModel.currentSpaceID == space.id ? windowModel.plugins : session.loadedPlugins(in: space.resolvedPersonaID) {
                     PluginSidebarItemsView(plugins: plugins, spaceID: space.id)
                 }
-                if let agents = session.agents { ConnectedAgentRows(agents: agents) }
                 header
             }
         }

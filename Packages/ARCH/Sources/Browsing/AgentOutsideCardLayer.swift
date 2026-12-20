@@ -1,4 +1,4 @@
-// An outside call's cards (`arch-cli`, `arch-mcp`, a plugin, or another caller that is not an in-app session) show over the page area of the window they concern, at its top trailing corner, never in the agent panel (docs/agents.md, Approval interface).
+// An outside call's cards (`arch-cli`, `arch-mcp`, a plugin, or another caller that is not an in-app session) show over the page area of the window they concern, at its top trailing corner, and in the agent panel while it shows the client, where this window then leaves it (docs/agents.md, Approval interface).
 // A card that names a tab this window shows stands on that page; a card that names no tab, or a tab no window shows, stands over the window it opened in (`BrowserSession.outsideCardWindow`).
 // One card shows at a time, the oldest; the next follows once it ends. The card leaves the page working, so the user acts in the page with the card in view.
 import Agent
@@ -25,7 +25,9 @@ struct AgentOutsideCardLayer: View {
     }
 
     var body: some View {
-        let shown = Self.shownCard(in: agents.outsideCards, paneTabIDs: paneTabIDs,
+        // A window whose agent panel shows the client pins the client's card there instead. Page fullscreen hides the panel, so the card stays here.
+        let cards = agents.outsideCards.filter { windowModel.isPageFullscreen || windowModel.agentPanel != .client($0.ownerID) }
+        let shown = Self.shownCard(in: cards, paneTabIDs: paneTabIDs,
                                    isShownElsewhere: { id in session.allTabs.first { $0.id == id }.flatMap(session.window(showing:)) != nil },
                                    isCardWindow: session.outsideCardWindow === windowModel)
         GeometryReader { proxy in

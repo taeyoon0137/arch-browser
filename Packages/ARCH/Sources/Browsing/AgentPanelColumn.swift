@@ -1,6 +1,6 @@
 // The agent panel replaces the page reader in a main or small window's trailing column, at the width the user drags its leading edge to (docs/agents.md, The agent panel).
-// It shows a new-task composer, one session's conversation, or an outside client's steps and pending cards.
-// The bottom bar's agents menu lists active sessions and outside clients and offers Stop All Agents. A space symbol gets a dot while its session waits for the user.
+// It shows a new-task composer, one session's conversation, or an outside client's steps and pending cards, all beside the sidebar that lists the Persona's conversations and connected clients.
+// The agents indicator lists working sessions and outside clients and offers Stop All Agents. A space symbol gets a dot while its session waits for the user.
 // `Agent` owns the views. This file supplies the reader's reply rendering and the window's link and tab actions.
 import Agent
 import AI
@@ -15,7 +15,7 @@ public enum AgentPanelContent: Equatable {
     case client(UUID)
 }
 
-/// The window's trailing agent panel column: a client's panel, the composer, or a session.
+/// The window's trailing agent panel column: the composer, a session, or an outside client's conversation, each beside the sidebar of conversations.
 struct AgentPanelColumn: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
@@ -24,18 +24,7 @@ struct AgentPanelColumn: View {
 
     // The panel's buttons are Arch's shared controls, which take a private window's palette from the window (`SpaceThemeModifier`).
     @ViewBuilder var body: some View {
-        if case .client(let ownerID) = windowModel.agentPanel, let agents = session.agents {
-            AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel, handedPage: handedPage,
-                       tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } })
-                .modifier(TrailingColumnWidth())
-                .background(PageFrameShape().fill(AgentPanelColumn.fill(in: colorScheme)))
-                .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
-                .modifier(DisplacedDim())
-                // While its page is expanded, the panel recedes and dims with the page area, as under Peek.
-                .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
-                .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
-                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
-        } else if let content = windowModel.agentPanel, let agents = session.agents {
+        if let content = windowModel.agentPanel, let agents = session.agents {
             AgentPanelFrame(agents: agents, permissions: session.sitePermissions, content: content, actions: actions, keepTabs: windowModel.panelKeepTabsAction)
                 .environment(\.agentFieldFocusRequest, windowModel.agentFieldFocusRequests)
                 .background(AgentPanelFocusAnchor(windowModel: windowModel))
@@ -218,15 +207,17 @@ private struct AgentPanelFrame: View {
             let travel = sidebarWidth + 1
             let reveal = swipeReveal ?? (windowModel.showsAgentConversations ? travel : 0)
             HStack(spacing: 0) {
-                AgentConversationSidebar(agents: agents, personaID: windowModel.personaID, currentID: currentSessionID)
+                AgentConversationSidebar(agents: agents, personaID: windowModel.personaID, currentID: currentSessionID ?? currentClientID)
                     .frame(width: sidebarWidth)
                     .opacity(reveal / travel)
                     .allowsHitTesting(reveal > 0)
                     .accessibilityHidden(reveal == 0)
                 Divider().opacity(reveal / travel)
                 VStack(spacing: 0) {
-                    // A session's panel draws the one title bar itself, with the session's title, New Agent Task, and Close.
-                    if let id = currentSessionID, agents.session(withID: id) != nil {
+                    // A session's and a client's panel draw the one title bar themselves.
+                    if currentClientID != nil {
+                        EmptyView()
+                    } else if let id = currentSessionID, agents.session(withID: id) != nil {
                         EmptyView()
                     } else {
                         titleBar
@@ -266,6 +257,12 @@ private struct AgentPanelFrame: View {
         return nil
     }
 
+    /// The outside client the panel shows, which the sidebar marks.
+    private var currentClientID: UUID? {
+        if case .client(let id) = content { return id }
+        return nil
+    }
+
     /// The title bar, on the same measures as a session's: the sidebar of earlier conversations, the headline title, then Close.
     private var titleBar: some View {
         HStack(spacing: 12) {
@@ -298,9 +295,10 @@ private struct AgentPanelFrame: View {
                 }
                 // A new context, as from New Agent Task with another tab selected, starts a new draft.
                 .id(context.id)
-            case .client:
-                // The column shows an outside client's panel on its own.
-                EmptyView()
+            case .client(let ownerID):
+                AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel, toggleConversations: actions.toggleConversations,
+                           handedPage: actions.handedPage, tabIcon: actions.tabIcon)
+                    .id(ownerID)
             case .session(let id):
                 if let session = agents.session(withID: id) {
                     AgentSessionPanel(service: agents, session: session, actions: actions, keepTabs: keepTabs, accessNamespace: accessNamespace, close: windowModel.hideAgentPanel)
@@ -312,61 +310,6 @@ private struct AgentPanelFrame: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-    }
-}
-
-/// A connected program's current access and its panel. Disconnect keeps its grant and cancels its work. The sidebar's list scrolls the rows and gives them its inset.
-struct ConnectedAgentRows: View {
-    @ObservedObject var agents: AgentService
-
-    var body: some View {
-        let connected = agents.connectedClients
-        if !connected.isEmpty {
-            VStack(spacing: 2) {
-                ForEach(connected) { ConnectedAgentRow(agents: agents, grant: $0) }
-            }
-        }
-    }
-}
-
-/// Drawn as a plugin's sidebar row, with the access and "Persona / Space" on a second line.
-private struct ConnectedAgentRow: View {
-    let agents: AgentService
-    let grant: AgentGrant
-    @EnvironmentObject private var windowModel: BrowserWindowModel
-    @State private var isHovering = false
-
-    var body: some View {
-        let name = grant.client.displayName
-        let access = "\(grant.level.localizedTitle) \u{00B7} \(agents.place(of: grant))"
-        HStack(spacing: 8) {
-            Button { windowModel.showClientPanel(grant.id) } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: agents.pluginGrants.contains(where: { $0.id == grant.id }) ? "puzzlepiece.extension" : "terminal")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(name).font(.system(size: 14)).lineLimit(1).truncationMode(.tail)
-                        Text(access).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.archPlain)
-            .help("\(name)\n\(access)")
-            .accessibilityLabel(localized("Show \(name)"))
-            .accessibilityValue(access)
-            TabRowButton(symbol: "xmark", label: localized("Disconnect \(name)"), help: localized("Disconnect \(name)")) { agents.stopClient(grant.id) }
-        }
-        // A two-line row's measures; its Disconnect button sits beside the row's own button, so the row draws its fill itself.
-        .padding(.leading, ArchRowSize.twoLine.leadingPadding)
-        .padding(.trailing, ArchRowSize.twoLine.trailingPadding)
-        .frame(height: ArchRowSize.twoLine.height)
-        .archRowFill(isHovering: isHovering)
-        .onHover { isHovering = $0 }
     }
 }
 

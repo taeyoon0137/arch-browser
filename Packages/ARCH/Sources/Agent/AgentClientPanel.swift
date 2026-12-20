@@ -1,5 +1,5 @@
-// The first panel for outside clients replaces the page reader in a window's trailing column (docs/agents.md, In the browser).
-// It records each step as the host describes it, with a button for its tab. It shows no card: an outside call's cards show on the tab or window they concern (`AgentOutsideCard`), and the service never opens the panel for them.
+// An outside client's conversation in the agent panel, beside the sidebar that lists it with the Persona's conversations (docs/agents.md, In the browser).
+// It records each step as the host describes it, with a button for its tab, and pins the client's oldest waiting card below the steps. An outside call's cards also show on the tab or window they concern (`AgentOutsideCard`), except in a window whose panel shows the client; the service never opens the panel for them.
 // A step marks page text addressed to AI agents.
 // While Arch is in the background, it posts a notification without content; an in-app session's may offer Reply. In-app sessions use `AgentSessionPanel` in `AgentPanel.swift` instead.
 import AgentControl
@@ -219,89 +219,153 @@ public enum AgentAttention {
     }
 }
 
-/// Shows an outside client's steps and waiting approval cards in a trailing column.
+/// An outside client's conversation in the agent panel, beside the sidebar of earlier conversations as a session's: its steps, and its oldest waiting card pinned below them as a session's is, with the next following once it is answered.
 public struct AgentPanel: View {
     @ObservedObject var model: AgentPanelModel
     @ObservedObject var approvals: AgentApprovals
     let ownerID: UUID
     let close: () -> Void
+    /// Shows or hides the sidebar of earlier conversations, as the session's title bar does.
+    let toggleConversations: (() -> Void)?
     /// The live page of a tab `hand_to_user` hands to the user in this window's agent panel (`AgentPanelActions.handedPage`), which its hand-off card shows.
     let handedPage: ((UUID) -> AnyView?)?
     /// A tab's icon as the sidebar draws it, for a hand-off card's page line (`AgentPanelActions.tabIcon`).
     let tabIcon: ((UUID) -> AnyView?)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The height below the title bar, of which a waiting card takes its share as in a session's conversation.
+    @State private var conversationHeight: CGFloat = 0
 
-    public init(model: AgentPanelModel, ownerID: UUID, close: @escaping () -> Void, handedPage: ((UUID) -> AnyView?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil) {
+    public init(model: AgentPanelModel, ownerID: UUID, close: @escaping () -> Void, toggleConversations: (() -> Void)? = nil,
+                handedPage: ((UUID) -> AnyView?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil) {
         self.handedPage = handedPage
         self.tabIcon = tabIcon
         self.model = model
         approvals = model.approvals
         self.ownerID = ownerID
         self.close = close
+        self.toggleConversations = toggleConversations
     }
 
     private var owner: AgentPanelOwner? { model.owners[ownerID] }
 
     private var steps: [AgentStepRecord] { model.steps[ownerID] ?? [] }
 
+    private var pendingCards: [AgentApproval] { approvals.pending.filter { $0.ownerID == ownerID } }
+
     public var body: some View {
         VStack(spacing: 0) {
-            // The same title bar as a session's: the client's name in the headline font, its access and "Persona / Space" as the caption, then Stop and Close.
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(owner?.name ?? localized("Agent"))
-                        .font(.headline)
+            titleBar
+            VStack(spacing: 0) {
+                stepList
+                if let card = pendingCards.first {
+                    AgentHeightCap(maxHeight: pendingCardHeight(for: card)) {
+                        pendingDecision(card)
+                    }
+                    .layoutPriority(1)
+                    .transition(AgentCardMotion.transition(reduceMotion))
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.25), value: pendingCards.first?.id)
+    }
+
+    /// A session's title bar's measures: the sidebar of earlier conversations, the client's name with its access and "Persona / Space" below, then Stop and Close.
+    private var titleBar: some View {
+        HStack(spacing: 12) {
+            if let toggleConversations {
+                ArchIconButton(symbol: "sidebar.left", label: localized("Show Earlier Tasks"), action: toggleConversations)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(owner?.name ?? localized("Agent"))
+                    .font(AgentPanelTitleBar.titleFont)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let owner {
+                    Text("\(owner.access) \u{00B7} \(owner.place)")
+                        .font(.system(size: AgentPanelMetrics.detailSize))
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if let owner {
-                        Text("\(owner.access) \u{00B7} \(owner.place)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
                 }
-                Spacer(minLength: 4)
-                Button(localized("Stop")) { model.stop(ownerID) }
-                    .buttonStyle(.arch(.destructive, size: .small))
-                    .help(localized("Disconnect this client and deny its waiting requests. Its access stays."))
-                // The panel title row's toolbar icon button, as in a session's header.
-                ArchIconButton(symbol: "xmark", label: localized("Close Agent Panel"), action: close)
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 10)
-            .frame(minHeight: 48)
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        if steps.isEmpty {
-                            Text("The steps of this client show here.", bundle: .module)
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        // The session transcript's step line, with the action's icon; the tab's handle stays out of view.
-                        ForEach(steps) { step in
-                            VStack(alignment: .leading, spacing: 2) {
-                                AgentActivityLine(step: AgentStep(tool: step.tool, sentence: step.sentence, tabHandle: step.tabHandle, tabID: step.tabID, status: step.status),
-                                                  showTab: { model.showTab($0) })
-                                if step.addressesAgents {
-                                    Text("This page contains text addressed to AI agents.", bundle: .module)
-                                        .foregroundStyle(ArchColor.warning)
-                                        .padding(.leading, 24)
-                                }
-                            }
+            Spacer(minLength: 4)
+            Button(localized("Stop")) { model.stop(ownerID) }
+                .buttonStyle(.arch(.destructive, size: .small))
+                .help(localized("Disconnect this client and deny its waiting requests. Its access stays."))
+            ArchIconButton(symbol: "xmark", label: localized("Close Agent Panel"), action: close)
+        }
+        .padding(.leading, AgentPanelTitleBar.leading)
+        .padding(.trailing, AgentPanelTitleBar.trailing)
+        .frame(height: AgentPanelTitleBar.height)
+    }
+
+    private var stepList: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    if steps.isEmpty {
+                        Text("The steps of this client show here.", bundle: .module)
                             .font(.callout)
-                            .transition(.opacity.combined(with: .offset(y: 4)))
-                        }
-                        Color.clear.frame(height: 1).id("end")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .animation(.easeOut(duration: 0.2), value: steps.count)
+                    // The session transcript's step line, with the action's icon; the tab's handle stays out of view.
+                    ForEach(steps) { step in
+                        VStack(alignment: .leading, spacing: 2) {
+                            AgentActivityLine(step: AgentStep(tool: step.tool, sentence: step.sentence, tabHandle: step.tabHandle, tabID: step.tabID, status: step.status),
+                                              showTab: { model.showTab($0) })
+                            if step.addressesAgents {
+                                Text("This page contains text addressed to AI agents.", bundle: .module)
+                                    .foregroundStyle(ArchColor.warning)
+                                    .padding(.leading, 24)
+                            }
+                        }
+                        .font(.callout)
+                        .transition(.opacity.combined(with: .offset(y: 4)))
+                    }
+                    Color.clear.frame(height: 1).id("end")
                 }
-                .clipped()
-                .onChange(of: steps.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .animation(.easeOut(duration: 0.2), value: steps.count)
+            }
+            .frame(maxHeight: .infinity)
+            .clipped()
+            .onChange(of: steps.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+        }
+    }
+
+    /// The oldest waiting card, as a session pins its own above the message field; the page area's corner leaves it to this panel while the panel shows the client.
+    private func pendingDecision(_ card: AgentApproval) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            AgentApprovalCard(approval: card, approvals: approvals, tab: { [model] in model.tab($0) },
+                              handedPage: handedPageView(for: card), tabIcon: card.tabID.flatMap { tabIcon?($0) }, mayTakeFocus: true) {
+                if let tabID = card.tabID { model.showTab(tabID) }
+            }
+            .id(card.id)
+            if pendingCards.count > 1 {
+                Text(pendingCards.count == 2 ? localized("1 more request waits after this one.") : localized("\(pendingCards.count - 1) more requests wait after this one."))
+                    .font(.system(size: AgentPanelMetrics.detailSize))
+                    .foregroundStyle(.secondary)
             }
         }
+        .padding(.horizontal, AgentPanelMetrics.inset)
+        // The steps scroll up to the card's own edge; their list keeps the room above the card.
+        .padding(.bottom, 10)
+    }
+
+    /// The page `hand_to_user` hands to the user, which its card shows while this window's agent panel holds the card's tab.
+    private func handedPageView(for card: AgentApproval) -> AnyView? {
+        guard case .handToUser = card.kind, let tabID = card.tabID else { return nil }
+        return handedPage?(tabID)
+    }
+
+    /// The room a waiting card may take, as in a session's conversation: its share of the panel, a larger one for a hand-off card that shows its page, leaving the steps a line.
+    private func pendingCardHeight(for card: AgentApproval) -> CGFloat {
+        let hands = handedPageView(for: card) != nil
+        guard conversationHeight > 0 else { return hands ? .infinity : AgentPanelMetrics.pendingMinHeight }
+        let share = hands ? AgentPanelMetrics.handedPageCardShare : AgentPanelMetrics.pendingShare
+        return min(max(AgentPanelMetrics.pendingMinHeight, conversationHeight * share), max(0, conversationHeight - 48))
     }
 }
