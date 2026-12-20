@@ -16,7 +16,6 @@ import Onboarding
 import os
 import Plugins
 import Preferences
-import Sparkle
 import Sync
 import Terminal
 
@@ -412,6 +411,7 @@ import Terminal
 
     /// After the user's yes, the tabs' prompts and Arch's other cards end without an answer, and the agent sessions end, so that their CLI processes and folders go and Codex's copies of their threads are deleted unless the user keeps them; Arch waits at most five seconds for them. A quit that did not come through `ArchApplication.terminate`, as a logout or restart, asks here and answers later; one that comes while ⌘Q's question shows takes the same answer.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        updates?.noteQuitRequest()
         guard session != nil else {
             isAbandoningLaunch = true
             pendingURLs.removeAll()
@@ -508,6 +508,7 @@ import Terminal
         agents?.stop()
         shellHooks?.endAll()
         sync?.applicationWillTerminate()
+        updates?.reopenAfterInstaller()
     }
 
     // Inside an app bundle the CEF framework and helpers sit in Contents/Frameworks; a bare build reads the paths from the environment.
@@ -535,7 +536,7 @@ import Terminal
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: localized("About Arch"), action: #selector(showAbout), keyEquivalent: "")
         if let updates {
-            appMenu.addItem(withTitle: localized("Check for Updates\u{2026}"), action: #selector(SPUStandardUpdaterController.checkForUpdates(_:)), keyEquivalent: "").target = updates.controller
+            appMenu.addItem(withTitle: localized("Check for Updates\u{2026}"), action: #selector(UpdateMenuTarget.checkForUpdates(_:)), keyEquivalent: "").target = updates.menuTarget
         }
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: localized("Settings\u{2026}"), action: #selector(showSettings), keyEquivalent: ",")
