@@ -4,6 +4,70 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 21.
+
+### 1.1.0
+
+* Arch now lets you attach files anywhere on the Agent Panel and show previews.
+* Arch now shows outside programs in the Agent Panel and lets you order AI connections.
+* Chromium pages and developer tools now match macOS better, and developer tools can take screenshots.
+
+#### Attach Files Anywhere on the Agent Panel
+
+Files, folders, links, text and pictures can now be dropped anywhere on the agent panel, not only on its message field, and the panel shows a ring while a drop can land. Files you attach, with Attach, by dropping or by pasting, show as previews above the message field instead of as file paths in its text: a picture shows its thumbnail, and any other file its icon, name and size, each with a button to remove it. Your sent messages show the same previews, also in sessions you reopen.
+
+While a task runs, a new thought, a step such as running a command, or a note now fades in as it slides into place instead of appearing at once. With Reduce Motion on, it only fades in.
+
+> Drag files from Finder onto the agent panel.
+
+#### Outside Programs in the Agent Panel
+
+Programs that use Arch from outside, such as `arch-cli`, now show in the agent panel like Arch's own agent tasks. The panel's list of tasks shows each connected program, with a spinner while it works and a dot while it waits for you, and a program's steps open in the panel beside that list. A request it waits on stays pinned below its steps, as for a task. Tasks a program starts with `arch-cli task` are in the list too. The indicator at the top right of the page shows only while a program is working or waiting, not just because it is connected, and the browser sidebar no longer lists connected programs above the Persona's name.
+
+> Open the agent panel's list of tasks to see the programs connected to Arch.
+
+#### Order and Name Your AI Connections
+
+Saved connections can now be put in the order you want. The model menus list them in that order, and while a feature has no model of its own, it uses the first connection that has one. A Claude Code or Codex connection also shows its alias on the first step, so two connections of one service are easy to tell apart.
+
+> Choose Move Up or Move Down beside a connection in Settings ▸ AI ▸ Connections.
+> Choose Edit… and type an alias under Find the Tool.
+
+#### Form Controls That Match macOS
+
+Buttons, text fields, menus, checkboxes, sliders, date fields and the other controls on Chromium pages are redesigned to follow the look they have on WebKit pages, in light and dark, so a form looks much the same on either engine. A site's own styling still comes first.
+
+> To see a site with the engine's original controls and font, turn on Compatibility Mode in Site Settings in the address bar.
+
+#### Screenshots from the Developer Tools
+
+The Chromium developer tools can now take screenshots: what you see, the full page, one element or an area you draw. Each picture is saved as a download, following your download settings.
+
+> Press ⇧⌘P in the developer tools, type “screenshot” and choose a command.
+> For one element, right-click it in Elements and choose Capture node screenshot.
+
+#### Controls That Respond to a Press
+
+Buttons, rows, and tiles across Arch now shrink a little while pressed and spring back when released, so you can feel each click land. With Reduce Motion on, they keep their size.
+
+Settings look lighter too. Its buttons and dividing lines are softer, and a folded section opens from anywhere on its title row, with room between the rows inside. The line between pinned and open tabs in the sidebar is lighter as well.
+
+> Turn on Reduce Motion in System Settings ▸ Accessibility ▸ Motion to keep them still.
+
+- Outside programs now follow their access level when they open a page in one of your tabs, and only you can allow the AI providers a hook sends to, with Review ▸ Allow. Agent cards for copying to the clipboard, printing and showing an Arch page appear in your language, and AI settings saved by a newer Arch are kept in a copy before an older Arch saves over them.
+- In the Chromium developer tools, the tab bar's overflow button and right-clicks open their menus again, and the menus match the rest of Arch. Checkboxes keep their checkmark under the pointer, toolbar buttons that are on look like Arch's own, more icons are SF Symbols, and the 3D View and Arch's own buttons follow the tools' Language setting.
+- Open Chromium developer tools now follow a change of the Space tint or the system accent color right away, in their own window too. In a private window, the tools' own window is dark like the window itself.
+- Questions from the Chromium developer tools now appear on an Arch card named Developer Tools, in the window that shows the tools. Their file panels open in the same window, and viewing a site’s certificate opens the macOS certificate sheet.
+- The Chromium developer tools can now work with a folder on your Mac for workspaces and overrides. Arch shows the folder’s full path and asks before the tools read or change its files.
+- Developer tools shortcuts such as F8 now work while the Chromium page has the focus, as long as neither the page nor Arch uses them. Right-clicking a text field in the tools opens the editing menu.
+- Picking a color from the screen works on Chromium pages and in the developer tools, with the macOS color sampler.
+- When a new download has finished, the library button now opens the library on Downloads.
+- An update that was ready when you quit Arch is now applied the next time Arch opens, even when its installation had not finished. If it can't be applied, Arch opens in its current version.
+- When you have many tabs open, holding Command to see tab numbers, switching tabs, and closing a tab are faster.
+- The site settings in the address bar take less room: the popover and its tiles, rows, and extension icons are four fifths of their former size.
+- A site with Compatibility Mode on now keeps the engine's own font when its tab opens straight onto the site or reopens after Arch restarts.
+- Long replies now appear more smoothly in the agent panel as the agent writes.
+
 ## 2026. 12. 18.
 
 ### 1.0.1
