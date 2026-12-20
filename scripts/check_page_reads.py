@@ -1,14 +1,14 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -B
 """Run the real Chromium page-read check against a local fixture."""
 import argparse
-import os
 from pathlib import Path
 import plistlib
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
+
+from review_app import review_process
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = """<!doctype html><title>Arch page read</title>
@@ -40,18 +40,11 @@ def main():
             plistlib.dump(dict(CFBundleExecutable="Arch", CFBundleName="Arch", CFBundlePackageType="APPL",
                                CFBundleIdentifier="xyz.taeyoon.arch.engine-read-check", LSUIElement=True), file)
         subprocess.run(["codesign", "--force", "--sign", "-", contents.parent], check=True)
-        process = subprocess.Popen([contents / "MacOS/Arch", "--use-mock-keychain"], start_new_session=True)
-        try:
-            status = process.wait(timeout=35)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt) as error:
+        with review_process(contents / "MacOS/Arch", home=root) as process:
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            process.wait()
-            if isinstance(error, subprocess.TimeoutExpired):
+                status = process.wait(timeout=35)
+            except subprocess.TimeoutExpired:
                 sys.exit("Chromium did not finish the page read check within 35 seconds.")
-            raise
         if status:
             sys.exit(f"Chromium page read check exited with status {status}")
 
