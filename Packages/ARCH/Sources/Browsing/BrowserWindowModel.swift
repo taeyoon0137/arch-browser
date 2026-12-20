@@ -277,8 +277,18 @@ public enum BrowserWindowKind {
 
     // MARK: Selection
 
+    // A redraw asks for the same selection from many controls. Recheck the slot on
+    // each read so a move, close or replacement never returns a previous tab.
+    private var selectedTabIndex: Int?
     public var selectedTab: Tab? {
-        session.tabs.first { $0.id == selectedTabID } ?? session.favoriteTabs.values.first { $0.id == selectedTabID }
+        guard let id = selectedTabID else { return nil }
+        let tabs = session.tabs
+        if let index = selectedTabIndex, tabs.indices.contains(index), tabs[index].id == id {
+            return tabs[index]
+        }
+        selectedTabIndex = tabs.firstIndex { $0.id == id }
+        if let index = selectedTabIndex { return tabs[index] }
+        return session.favoriteTabs.values.first { $0.id == id }
     }
 
     /// Selects the tab `id`, or the empty page for nil, and does what a selection does, in this order (`docs/windows-personas.md`, `BrowserWindowModel`). Selecting the tab already selected runs every step except the end of step 2.
@@ -1368,19 +1378,18 @@ public enum BrowserWindowKind {
     }
 
     /// The first eight items use 1 through 8; a later last item uses 9.
-    private func shortcutNumber(forRow id: UUID) -> Int? {
+    var shortcutNumbers: [UUID: Int] {
         let rows = numberShortcutRows
-        guard let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
-        if index < 8 { return index + 1 }
-        return index == rows.count - 1 ? 9 : nil
+        var numbers: [UUID: Int] = [:]
+        for (index, row) in rows.prefix(8).enumerated() {
+            numbers[row.id] = index + 1
+        }
+        if rows.count > 8, let last = rows.last { numbers[last.id] = 9 }
+        return numbers
     }
 
     public func shortcutNumber(for tab: Tab) -> Int? {
-        shortcutNumber(forRow: tab.id)
-    }
-
-    func shortcutNumber(for folder: TabFolder) -> Int? {
-        shortcutNumber(forRow: folder.id)
+        shortcutNumbers[tab.id]
     }
 
     /// Selects the next or previous visible tab in sidebar order, wrapping at either end.
@@ -2497,19 +2506,33 @@ public enum BrowserWindowKind {
 
     public var isTabSwitcherVisible: Bool { tabSwitcherHighlightID != nil }
 
+    /// Resolve this window's activation order against one snapshot of its eligible tabs.
+    private func activatedTabs(among candidates: [Tab]) -> [Tab] {
+        guard !activationOrder.isEmpty else { return [] }
+        var byID: [UUID: Tab] = [:]
+        byID.reserveCapacity(candidates.count)
+        for tab in candidates { byID[tab.id] = tab }
+        return activationOrder.compactMap { byID[$0] }
+    }
+
+    private var switcherCandidates: [Tab] {
+        let space = currentSpaceID
+        return session.tabs.filter { $0.spaceID == space && $0.isListedInSidebar } + session.openFavoriteTabs.filter { $0.personaID == personaID }
+    }
+
     /// The current space's listed tabs and the open tabs of the favorites that every space of the window's Persona shows, most recently selected first. Tabs not selected since launch follow by their last activation: restored tabs keep the one from the saved session, and tabs opened in the background count from their opening.
     public var recentTabs: [Tab] {
         if isPrivate { return privateTabs.sorted { $0.lastActivatedAt > $1.lastActivatedAt } }
-        let candidates = session.tabs.filter { $0.spaceID == currentSpaceID && $0.isListedInSidebar } + session.openFavoriteTabs.filter { $0.personaID == personaID }
-        let selected = activationOrder.compactMap { id in candidates.first { $0.id == id } }
+        let candidates = switcherCandidates
+        let selected = activatedTabs(among: candidates)
+        if selected.count == candidates.count { return selected }
         let selectedIDs = Set(activationOrder)
         return selected + candidates.filter { !selectedIDs.contains($0.id) }.sorted { $0.lastActivatedAt > $1.lastActivatedAt }
     }
 
     /// The tabs of `recentTabs` that this window selected, most recent first, which a window returns to when its selected tab closes (`BrowserSession.tabToSelect`).
     var previouslySelectedTabs: [Tab] {
-        let candidates = recentTabs
-        return activationOrder.compactMap { id in candidates.first { $0.id == id } }
+        activatedTabs(among: isPrivate ? privateTabs : switcherCandidates)
     }
 
     /// Moves the selected tab to the front of this window's recent selection order.

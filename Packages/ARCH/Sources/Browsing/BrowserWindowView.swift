@@ -133,6 +133,7 @@ public struct BrowserWindowView: View {
         // Above everything else, so that a download's icon crosses the page and the sidebar.
         .overlay { ArchFlightLayer(center: windowModel.downloadFlights) }
         .coordinateSpace(name: Self.coordinateSpace)
+        .modifier(SidebarShortcutNumbers(session: session, windowModel: windowModel))
         .environmentObject(sidebarDrag)
         .environmentObject(windowModel)
         .environmentObject(windowModel.selectedTabChanges)

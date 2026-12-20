@@ -148,7 +148,7 @@ private struct SidebarTabDragDetails: View {
         self.tab = tab
         _audio = ObservedObject(wrappedValue: tab.audio)
     }
-    @ObservedObject private var commandKey = CommandKeyState.shared
+    @Environment(\.sidebarShortcutNumbers) private var shortcutNumbers
     @EnvironmentObject private var windowModel: BrowserWindowModel
 
     var body: some View {
@@ -162,7 +162,7 @@ private struct SidebarTabDragDetails: View {
                 .opacity(isDimmed ? SidebarDimming.unopened : 1)
             TabPromptIndicator(prompts: session.prompts, tabID: tab.id)
             Spacer(minLength: 0)
-            if commandKey.showsShortcuts, let number = windowModel.shortcutNumber(for: tab) {
+            if let number = shortcutNumbers[tab.id] {
                 TabShortcutBadge(number: number)
             } else if tab.isUnread {
                 TabUnreadDot()
