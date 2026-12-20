@@ -1,4 +1,4 @@
-# Writes the release notes before a release (docs/updates.md, Changesets) and opens the one pull request to develop that holds them: it ranks the pending changesets and writes the release's summary, then runs scripts/changeset.py release, which writes both notes files, sets VERSION, and removes the changesets. The maintainer starts it from the Actions tab, reads the pull request, and merges it on GitHub; nothing runs on a local machine. It sends the changesets' text to the OpenAI API once, with the repository secret OPENAI_API_KEY and the model the repository variable OPENAI_MODEL names, and scripts/release_notes.py checks the answer as data before it renames any file; nothing in the answer is run. The release app's token (repository variable RELEASE_APP_CLIENT_ID and secret RELEASE_APP_PRIVATE_KEY) pushes the branch and opens the pull request, so its Check run starts without the maintainer approving it: GitHub holds the runs of a pull request that the workflow's own token opens. The commit stays github-actions[bot]'s, so the squash commit can name that bot as a co-author; scripts/git_guard.py accepts that one co-author and no other. The local path, `scripts/release_notes.py codex`, makes the same ranking through `codex exec`.
+# Writes the release notes before a release (docs/updates.md, Changesets) and opens the one pull request to develop that holds them: it ranks the pending changesets and writes the release's summary, then runs scripts/changeset.py release, which writes both notes files, sets VERSION, and removes the changesets. The maintainer starts it from the Actions tab, reads the pull request, and merges it on GitHub; nothing runs on a local machine. It sends the changesets' text to the OpenAI API once, with the repository secret OPENAI_API_KEY and the model the repository variable OPENAI_MODEL names, and scripts/release_notes.py checks the answer as data before it renames any file; nothing in the answer is run. The release app's token (repository secrets ARCH_RELEASE_CLIENT_ID and ARCH_RELEASE_PRIVATE_KEY) pushes the branch and opens the pull request, so its Check run starts without the maintainer approving it: GitHub holds the runs of a pull request that the workflow's own token opens. The commit stays github-actions[bot]'s, so the squash commit can name that bot as a co-author; scripts/git_guard.py accepts that one co-author and no other. The local path, `scripts/release_notes.py codex`, makes the same ranking through `codex exec`.
 name: Release notes
 
 on:
@@ -23,22 +23,22 @@ jobs:
         env:
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           HAS_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
-          APP_CLIENT_ID: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          HAS_APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY != '' }}
+          HAS_APP_CLIENT_ID: ${{ secrets.ARCH_RELEASE_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.ARCH_RELEASE_PRIVATE_KEY != '' }}
         run: |
           set -eu
           [ -n "$OPENAI_MODEL" ] || { echo "::error::Set the repository variable OPENAI_MODEL to the OpenAI model to use (Settings ▸ Secrets and variables ▸ Actions ▸ Variables)."; exit 1; }
           [ "$HAS_KEY" = true ] || { echo "::error::Add the repository secret OPENAI_API_KEY (Settings ▸ Secrets and variables ▸ Actions ▸ Secrets)."; exit 1; }
-          [ -n "$APP_CLIENT_ID" ] || { echo "::error::Set the repository variable RELEASE_APP_CLIENT_ID to the release app's Client ID (docs/updates.md, Changesets). Without the app, GitHub holds the pull request's Check run for approval."; exit 1; }
-          [ "$HAS_APP_KEY" = true ] || { echo "::error::Add the repository secret RELEASE_APP_PRIVATE_KEY with the release app's private key (docs/updates.md, Changesets)."; exit 1; }
+          [ "$HAS_APP_CLIENT_ID" = true ] || { echo "::error::Add the repository secret ARCH_RELEASE_CLIENT_ID with the release app's Client ID (docs/updates.md, Changesets). Without the app, GitHub holds the pull request's Check run for approval."; exit 1; }
+          [ "$HAS_APP_KEY" = true ] || { echo "::error::Add the repository secret ARCH_RELEASE_PRIVATE_KEY with the release app's private key (docs/updates.md, Changesets)."; exit 1; }
 
       # A pull request opened with the workflow's own token has its Check runs held for approval; the app's token does not.
       - name: Get the release app's token
         id: app
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          client-id: ${{ secrets.ARCH_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.ARCH_RELEASE_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
 
