@@ -29,7 +29,7 @@ struct TabRowView: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @ObservedObject var tab: Tab
-    @ObservedObject private var commandKey = CommandKeyState.shared
+    @Environment(\.sidebarShortcutNumbers) private var shortcutNumbers
     @ObservedObject private var privateAPIFlags = PrivateAPIFlags.shared
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.archControlColors) private var controlColors
@@ -115,7 +115,7 @@ struct TabRowView: View {
                     // The unload button turns into the delete button at once, while the row's dimming animates.
                     .transition(.identity)
                 }
-            } else if commandKey.showsShortcuts, let number = windowModel.shortcutNumber(for: tab) {
+            } else if let number = shortcutNumbers[tab.id] {
                 TabShortcutBadge(number: number)
                     .transition(.modifier(active: BlurFade(isHidden: true), identity: BlurFade(isHidden: false)))
             } else if tab.isUnread {

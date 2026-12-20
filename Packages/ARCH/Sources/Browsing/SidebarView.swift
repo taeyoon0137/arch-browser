@@ -546,6 +546,22 @@ struct SidebarIconButton: View {
     }
 }
 
+/// Compute the visible outline once for the window, including its lifted rows. Keep
+/// modifier-key changes local to the badges instead of invalidating the window body.
+struct SidebarShortcutNumbers: ViewModifier {
+    @ObservedObject var session: BrowserSession
+    @ObservedObject var windowModel: BrowserWindowModel
+    @ObservedObject private var commandKey = CommandKeyState.shared
+
+    func body(content: Content) -> some View {
+        content.environment(\.sidebarShortcutNumbers, commandKey.showsShortcuts ? windowModel.shortcutNumbers : [:])
+    }
+}
+
+private struct SidebarShortcutNumbersKey: EnvironmentKey {
+    static let defaultValue: [UUID: Int] = [:]
+}
+
 /// The environment key behind `sidebarWidth`.
 private struct SidebarWidthKey: EnvironmentKey {
     static let defaultValue = SidebarView.defaultWidth
@@ -577,6 +593,11 @@ private struct LibraryRevealKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    var sidebarShortcutNumbers: [UUID: Int] {
+        get { self[SidebarShortcutNumbersKey.self] }
+        set { self[SidebarShortcutNumbersKey.self] = newValue }
+    }
+
     /// The sidebar width used to lay out the space pages and bottom bar.
     var sidebarWidth: CGFloat {
         get { self[SidebarWidthKey.self] }

@@ -8,7 +8,7 @@ import SwiftUI
 /// Clicking the row collapses or expands the folder, Rename Folder in its context menu edits the name in place, and the menu's folder items nest it (bookmark rule 6). The row lights up while a dragged tab or folder is over it and would go into the folder, as a space's symbol does. An agent folder's menu shows its session's commands (`SessionFolderMenu`), or Keep Tabs for an outside client's folder.
 struct TabFolderRowView: View {
     @ObservedObject var session: BrowserSession
-    @ObservedObject private var commandKey = CommandKeyState.shared
+    @Environment(\.sidebarShortcutNumbers) private var shortcutNumbers
     @EnvironmentObject private var windowModel: BrowserWindowModel
     let folder: TabFolder
     @EnvironmentObject private var sidebarDrag: SidebarDragState
@@ -58,7 +58,7 @@ struct TabFolderRowView: View {
                     .truncationMode(.tail)
             }
             Spacer(minLength: 0)
-            if commandKey.showsShortcuts, let number = windowModel.shortcutNumber(for: folder) {
+            if let number = shortcutNumbers[folder.id] {
                 TabShortcutBadge(number: number)
                     .transition(.modifier(active: BlurFade(isHidden: true), identity: BlurFade(isHidden: false)))
             } else {
