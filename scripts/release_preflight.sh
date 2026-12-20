@@ -43,10 +43,10 @@ if [ "${pending:-0}" != 0 ]; then
   else bad "cannot read the variable OPENAI_MODEL: $err; check gh auth status, then rerun"; fi
   [ "$secrets_known" = 1 ] && { has "$secrets" OPENAI_API_KEY && ok "secret OPENAI_API_KEY exists" \
     || bad "the repository secret OPENAI_API_KEY is not set; add it (Settings > Secrets and variables > Actions)"; }
-  if ask api "repos/$REPO/actions/permissions/workflow" --jq .can_approve_pull_request_reviews; then
-    [ "$out" = true ] && ok "Actions may create pull requests" \
-      || bad "GitHub Actions may not create pull requests; allow it (Settings > Actions > General > Workflow permissions)"
-  else bad "cannot read the Actions workflow permissions: $err; check gh auth status, then rerun"; fi
+  [ "$secrets_known" = 1 ] && { has "$secrets" ARCH_RELEASE_CLIENT_ID && ok "secret ARCH_RELEASE_CLIENT_ID exists" \
+    || bad "the repository secret ARCH_RELEASE_CLIENT_ID is not set; add the release app's Client ID (docs/updates.md, Changesets)"; }
+  [ "$secrets_known" = 1 ] && { has "$secrets" ARCH_RELEASE_PRIVATE_KEY && ok "secret ARCH_RELEASE_PRIVATE_KEY exists" \
+    || bad "the repository secret ARCH_RELEASE_PRIVATE_KEY is not set; add the release app's private key (docs/updates.md, Changesets)"; }
   branch="chore/release-notes-$(tr . - <<< "$next")"
   git ls-remote --exit-code --heads origin "$branch" > /dev/null; code=$?
   case "$code" in

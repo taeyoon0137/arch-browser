@@ -1,4 +1,4 @@
-# Writes the release notes before a release (docs/updates.md, Changesets) and opens the one pull request to develop that holds them: it ranks the pending changesets and writes the release's summary, then runs scripts/changeset.py release, which writes both notes files, sets VERSION, and removes the changesets. The maintainer starts it from the Actions tab, reads the pull request, and merges it on GitHub; nothing runs on a local machine. It sends the changesets' text to the OpenAI API once, with the repository secret OPENAI_API_KEY and the model the repository variable OPENAI_MODEL names, and scripts/release_notes.py checks the answer as data before it renames any file; nothing in the answer is run. The commit and the pull request are github-actions[bot]'s, so the squash commit names the bot as author and co-author; scripts/git_guard.py accepts that one co-author and no other. The local path, `scripts/release_notes.py codex`, makes the same ranking through `codex exec`.
+# Writes the release notes before a release (docs/updates.md, Changesets) and opens the one pull request to develop that holds them: it ranks the pending changesets and writes the release's summary, then runs scripts/changeset.py release, which writes both notes files, sets VERSION, and removes the changesets. The maintainer starts it from the Actions tab, reads the pull request, and merges it on GitHub; nothing runs on a local machine. It sends the changesets' text to the OpenAI API once, with the repository secret OPENAI_API_KEY and the model the repository variable OPENAI_MODEL names, and scripts/release_notes.py checks the answer as data before it renames any file; nothing in the answer is run. The release app's token (repository secrets ARCH_RELEASE_CLIENT_ID and ARCH_RELEASE_PRIVATE_KEY) pushes the branch and opens the pull request, so its Check run starts without the maintainer approving it: GitHub holds the runs of a pull request that the workflow's own token opens. The commit stays github-actions[bot]'s, so the squash commit can name that bot as a co-author; scripts/git_guard.py accepts that one co-author and no other. The local path, `scripts/release_notes.py codex`, makes the same ranking through `codex exec`.
 name: Release notes
 
 on:
@@ -9,9 +9,9 @@ concurrency:
   group: release-notes
   cancel-in-progress: false
 
+# The release app's token pushes and opens the pull request; the workflow's own token only reads.
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   rank:
@@ -19,19 +19,34 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: develop
-          fetch-depth: 0
-
-      - name: Check the model and the key
+      - name: Check the model, the key and the release app
         env:
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           HAS_KEY: ${{ secrets.OPENAI_API_KEY != '' }}
+          HAS_APP_CLIENT_ID: ${{ secrets.ARCH_RELEASE_CLIENT_ID != '' }}
+          HAS_APP_KEY: ${{ secrets.ARCH_RELEASE_PRIVATE_KEY != '' }}
         run: |
           set -eu
           [ -n "$OPENAI_MODEL" ] || { echo "::error::Set the repository variable OPENAI_MODEL to the OpenAI model to use (Settings ▸ Secrets and variables ▸ Actions ▸ Variables)."; exit 1; }
           [ "$HAS_KEY" = true ] || { echo "::error::Add the repository secret OPENAI_API_KEY (Settings ▸ Secrets and variables ▸ Actions ▸ Secrets)."; exit 1; }
+          [ "$HAS_APP_CLIENT_ID" = true ] || { echo "::error::Add the repository secret ARCH_RELEASE_CLIENT_ID with the release app's Client ID (docs/updates.md, Changesets). Without the app, GitHub holds the pull request's Check run for approval."; exit 1; }
+          [ "$HAS_APP_KEY" = true ] || { echo "::error::Add the repository secret ARCH_RELEASE_PRIVATE_KEY with the release app's private key (docs/updates.md, Changesets)."; exit 1; }
+
+      # A pull request opened with the workflow's own token has its Check runs held for approval; the app's token does not.
+      - name: Get the release app's token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.ARCH_RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.ARCH_RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: develop
+          fetch-depth: 0
+          token: ${{ steps.app.outputs.token }}
 
       - name: Rank the changesets and write the summary
         env:
@@ -46,7 +61,7 @@ jobs:
 
       - name: Open the pull request
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
         run: |
           set -eu
@@ -57,6 +72,7 @@ jobs:
             echo "::error::The branch $branch already exists. Merge or close its pull request and delete the branch, then run this again."
             exit 1
           fi
+          # The commit stays github-actions[bot]'s: that is the one co-author scripts/git_guard.py accepts.
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -c "$branch"
