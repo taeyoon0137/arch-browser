@@ -76,7 +76,7 @@ swift build
 open build/Arch.app
 ```
 
-The bridge needs the experimental DevTools, picture-in-picture, extension runtime, notification, password AutoFill, link referrer, audio observer, audible state, Web Authentication, federated sign-in, off-the-record context, and user style sheet APIs listed under Engine Plan in `docs/plan.md`. The pinned `arch-8078-24` includes these engine changes and the isolated script worlds that page scripts use. To try a local build of `arch-8078` before its release, install it with `ARCH_CEF_ARCHIVE=<path to the archive> ./scripts/setup_cef.sh`.
+The bridge needs the experimental DevTools, picture-in-picture, extension runtime, notification, password AutoFill, link referrer, audio observer, audible state, Web Authentication, federated sign-in, off-the-record context, user style sheet, and form control APIs listed under Engine Plan in `docs/plan.md`. The pinned `arch-8078-25` includes these engine changes and the isolated script worlds that page scripts use. To try a local build of `arch-8078` before its release, install it with `ARCH_CEF_ARCHIVE=<path to the archive> ./scripts/setup_cef.sh`.
 
 A bundle uses Sparkle to check the repository's GitHub Releases for updates once a day, at launch and activation, and when a release notice arrives, after the update signing key is set. `docs/updates.md` covers the key, releases with `./scripts/release_app.sh`, and notarization.
 
