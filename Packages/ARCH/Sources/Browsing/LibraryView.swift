@@ -250,7 +250,7 @@ struct LibraryButton: View {
     /// In the floating sidebar, the library opens in the card. Elsewhere, it also reveals a hidden sidebar.
     private func toggle() {
         if isFloating {
-            windowModel.isLibraryVisible.toggle()
+            windowModel.toggleLibraryInPlace()
         } else {
             windowModel.toggleLibrary()
         }
