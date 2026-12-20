@@ -351,7 +351,8 @@ public struct AgentPanel: View {
             }
         }
         .padding(.horizontal, AgentPanelMetrics.inset)
-        .padding(.vertical, 10)
+        // The steps scroll up to the card's own edge; their list keeps the room above the card.
+        .padding(.bottom, 10)
     }
 
     /// The page `hand_to_user` hands to the user, which its card shows while this window's agent panel holds the card's tab.
