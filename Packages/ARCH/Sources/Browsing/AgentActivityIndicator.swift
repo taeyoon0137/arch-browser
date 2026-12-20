@@ -289,7 +289,7 @@ private struct AgentBurstLabel: View {
     }
 }
 
-/// The card's rows: each session the window lists, by its provider's mark, title, place, stage or state, and its turn's running time, which opens its conversation; each outside client, which shows its card where it waits or its panel; and Stop All Agents.
+/// The card's rows: each session the window lists, by its provider's mark, title, place, stage or state, and its turn's running time, which opens its conversation; each outside client whose call runs or whose card waits, which opens its conversation; and Stop All Agents.
 private struct AgentIndicatorList: View {
     @ObservedObject var agents: AgentService
     @ObservedObject var approvals: AgentApprovals
@@ -313,13 +313,16 @@ private struct AgentIndicatorList: View {
                         }
                         .buttonStyle(PageBarRowStyle())
                     }
-                    ForEach(agents.connectedClients) { grant in
+                    // Only clients that act: a call of theirs runs, or a card of theirs waits. A client that is only connected is in the agent panel's list.
+                    ForEach(agents.connectedClients.filter { grant in
+                        agents.workingClientIDs.contains(grant.id) || approvals.pending.contains { $0.ownerID == grant.id }
+                    }) { grant in
                         let waits = approvals.pending.contains { $0.ownerID == grant.id }
                         let isPlugin = agents.pluginGrants.contains { $0.id == grant.id }
-                        // A waiting client's card is on its tab or window, which comes forward; the panel only records the client's steps.
+                        // The client's conversation in the agent panel, which pins its waiting card as a session's does.
                         Button {
                             close()
-                            if waits { windowModel.session.showWaitingAgent(grant.id) } else { windowModel.showClientPanel(grant.id) }
+                            windowModel.showClientPanel(grant.id)
                         } label: {
                             AgentIndicatorRow(symbol: isPlugin ? "puzzlepiece.extension" : "terminal", title: grant.client.displayName,
                                               detail: waits ? localized("Waiting for You") : "\(grant.level.localizedTitle) \u{00B7} \(agents.place(of: grant))",

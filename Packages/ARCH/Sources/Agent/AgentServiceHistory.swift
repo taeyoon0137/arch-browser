@@ -11,6 +11,8 @@ public struct AgentConversationRow: Identifiable, Equatable {
     /// Open in this launch, so that choosing it shows it at once.
     public let isOpen: Bool
     public let isRunning: Bool
+    /// The outside client that started the session, as `arch-cli task` does; such a conversation is listed while it is open but never kept, renamed, or archived.
+    public var clientName: String? = nil
 }
 
 extension AgentService {
@@ -24,14 +26,14 @@ extension AgentService {
         savedSessions.insert(saved, at: 0)
     }
 
-    /// The Persona's conversations, newest first, whose title, messages, or replies contain every word of `query`: the archived ones, or else the open sessions the user started in Arch with the kept ones that are not open.
+    /// The Persona's conversations, newest first, whose title, messages, or replies contain every word of `query`: the archived ones, or else the open sessions, those outside clients started included, with the kept ones that are not open.
     public func conversations(in personaID: UUID, archived: Bool = false, matching query: String = "") -> [AgentConversationRow] {
         let kept = savedSessions.filter { $0.personaID == personaID && ($0.archivedAt != nil) == archived }
         if archived {
             return kept.filter { $0.matches(query) }.map { AgentConversationRow(id: $0.id, title: $0.title, date: $0.archivedAt ?? $0.updatedAt, isOpen: false, isRunning: false) }
         }
         let open = sessions.filter { session in
-            session.personaID == personaID && session.origin == .app && savedSessions.first(where: { $0.id == session.id })?.archivedAt == nil
+            session.personaID == personaID && savedSessions.first(where: { $0.id == session.id })?.archivedAt == nil
         }
         let openIDs = Set(open.map(\.id))
         let openRows = open.filter { session in
@@ -43,7 +45,7 @@ extension AgentService {
             }, contains: query)
         }.map { session in
             AgentConversationRow(id: session.id, title: session.title, date: savedSessions.first { $0.id == session.id }?.updatedAt ?? session.createdAt,
-                                 isOpen: true, isRunning: session.isTurnRunning)
+                                 isOpen: true, isRunning: session.isTurnRunning, clientName: session.isFromOutsideClient ? session.clientName : nil)
         }
         let keptRows = kept.filter { !openIDs.contains($0.id) && $0.matches(query) }
             .map { AgentConversationRow(id: $0.id, title: $0.title, date: $0.updatedAt, isOpen: false, isRunning: false) }

@@ -54,6 +54,13 @@ struct AgentConversationSidebar: View {
         ArchSearchField(localized("Search Tasks"), text: $query, isFocused: $isSearchFocused)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
+                // The Persona's connected outside clients come first, each opening its own conversation, as long as they stay connected.
+                if !showsArchived {
+                    ForEach(clients) { grant in
+                        AgentClientRowView(agents: agents, approvals: agents.approvals, grant: grant, isCurrent: grant.id == currentID,
+                                           open: { windowModel.showClientPanel(grant.id) })
+                    }
+                }
                 ForEach(Self.days(of: rows), id: \.date) { day in
                     Text(LibraryHistoryDay.title(of: day.date))
                         .font(.system(size: 11, weight: .semibold))
@@ -65,14 +72,14 @@ struct AgentConversationSidebar: View {
                     ForEach(day.rows) { row in
                         AgentConversationRowView(row: row, isCurrent: row.id == currentID, isArchived: showsArchived,
                                                  open: { windowModel.openAgentConversation(row.id) },
-                                                 rename: { rename(row) },
-                                                 // A private window's conversations stay in memory and go with the window, so none is archived.
-                                                 archive: windowModel.isPrivate ? nil : { Task { await agents.archiveConversation(row.id) } },
+                                                 rename: row.clientName == nil ? { rename(row) } : nil,
+                                                 // A private window's conversations stay in memory and go with the window, and an outside client's are never kept, so neither is archived.
+                                                 archive: windowModel.isPrivate || row.clientName != nil ? nil : { Task<Void, Never> { await agents.archiveConversation(row.id) } },
                                                  unarchive: { agents.unarchiveConversation(row.id) },
                                                  delete: { confirmDelete(row) })
                     }
                 }
-                if rows.isEmpty {
+                if rows.isEmpty && (showsArchived || clients.isEmpty) {
                     Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (showsArchived ? localized("No Archived Tasks") : localized("No Tasks")) : localized("No Results"))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
@@ -82,6 +89,15 @@ struct AgentConversationSidebar: View {
             }
         }
         .scrollIndicators(.never)
+    }
+
+    /// The connected outside clients of the Persona whose names contain the search's words.
+    private var clients: [AgentGrant] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        return agents.connectedClients.filter { grant in
+            let name = grant.client.displayName.lowercased()
+            return grant.personaID == personaID && words.allSatisfy { name.contains($0) }
+        }
     }
 
     /// Rows by the calendar day of their dates, newest first.
@@ -120,8 +136,9 @@ private struct AgentConversationRowView: View {
     let isCurrent: Bool
     let isArchived: Bool
     let open: () -> Void
-    let rename: () -> Void
-    /// Nil where conversations are not archived, as in a private window.
+    /// Nil for an outside client's conversation, which keeps the client's own words as its title.
+    let rename: (() -> Void)?
+    /// Nil where conversations are not archived, as in a private window or for an outside client's conversation.
     let archive: (() -> Void)?
     let unarchive: () -> Void
     let delete: () -> Void
@@ -129,6 +146,12 @@ private struct AgentConversationRowView: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 8) {
+                if row.clientName != nil {
+                    Image(systemName: "terminal")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                }
                 Text(row.title)
                     .font(.system(size: 13))
                     .lineLimit(1)
@@ -146,10 +169,10 @@ private struct AgentConversationRowView: View {
         }
         // A panel's compact row, selected while the panel shows its conversation.
         .buttonStyle(.archRow(.compact, isSelected: isCurrent))
-        .help(row.title)
+        .help(row.clientName.map { "\(row.title)\n\($0)" } ?? row.title)
         .contextMenu {
             Button(localized("Open"), action: open)
-            Button(localized("Rename…"), action: rename)
+            if let rename { Button(localized("Rename…"), action: rename) }
             if isArchived {
                 Button(localized("Unarchive"), action: unarchive)
             } else if let archive {
@@ -157,6 +180,49 @@ private struct AgentConversationRowView: View {
             }
             Divider()
             Button(localized("Delete…"), role: .destructive, action: delete)
+        }
+    }
+}
+
+/// A connected outside client's row: its mark, its name with its access and place, a mark while its calls run or a dot while its card waits, selected while the panel shows it, and Disconnect, which keeps its grant and cancels its work.
+private struct AgentClientRowView: View {
+    @ObservedObject var agents: AgentService
+    /// Observed so that the row says when the client's cards wait.
+    @ObservedObject var approvals: AgentApprovals
+    let grant: AgentGrant
+    let isCurrent: Bool
+    let open: () -> Void
+
+    var body: some View {
+        let name = grant.client.displayName
+        let waits = approvals.pending.contains { $0.ownerID == grant.id }
+        let access = "\(grant.level.localizedTitle) \u{00B7} \(agents.place(of: grant))"
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Image(systemName: agents.pluginGrants.contains { $0.id == grant.id } ? "puzzlepiece.extension" : "terminal")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text(name)
+                    .font(.system(size: 13))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+                if waits {
+                    Circle().fill(ArchColor.attention).frame(width: 6, height: 6).accessibilityHidden(true)
+                } else if agents.workingClientIDs.contains(grant.id) {
+                    ProgressView().controlSize(.mini)
+                }
+            }
+        }
+        .buttonStyle(.archRow(.compact, isSelected: isCurrent))
+        .help("\(name)\n\(access)")
+        .accessibilityLabel(localized("Show \(name)"))
+        .accessibilityValue(waits ? localized("Waiting for You") : access)
+        .contextMenu {
+            Button(localized("Open"), action: open)
+            Divider()
+            Button(localized("Disconnect \(name)"), role: .destructive) { agents.stopClient(grant.id) }
         }
     }
 }
