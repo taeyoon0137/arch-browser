@@ -27,6 +27,7 @@
 #include "include/cef_resource_request_handler.h"
 #include "include/cef_urlrequest.h"
 #include "include/cef_values.h"
+#include "include/cef_x509_certificate.h"
 #include "CEFBridgeAudioSpectrum.h"
 
 // A distribution with Arch's passkey handler (`cef_webauthn_handler.h`) shows passkey steps through the app; an older one keeps Chromium's dialog.
@@ -842,6 +843,36 @@ void DetachBrowserView(CefRefPtr<CefBrowser> browser) {
     }
 }
 
+ARCHCEFDialogKind DialogKind(cef_jsdialog_type_t type) {
+    return type == JSDIALOGTYPE_CONFIRM ? ARCHCEFDialogKindConfirm : type == JSDIALOGTYPE_PROMPT ? ARCHCEFDialogKindPrompt : ARCHCEFDialogKindAlert;
+}
+
+ARCHCEFFileChooserMode FileChooserMode(cef_file_dialog_mode_t mode) {
+    return mode == FILE_DIALOG_OPEN_MULTIPLE ? ARCHCEFFileChooserModeOpenMultiple
+           : mode == FILE_DIALOG_OPEN_FOLDER ? ARCHCEFFileChooserModeOpenFolder
+           : mode == FILE_DIALOG_SAVE        ? ARCHCEFFileChooserModeSave
+                                             : ARCHCEFFileChooserModeOpen;
+}
+
+NSArray<NSString *> *ToNSStrings(const std::vector<CefString> &strings) {
+    NSMutableArray<NSString *> *result = [NSMutableArray arrayWithCapacity:strings.size()];
+    for (const CefString &string : strings) {
+        [result addObject:ToNSString(string)];
+    }
+    return result;
+}
+
+// Gives a file chooser's paths to CEF, which takes an empty list as a cancel.
+void (^FileChooserAnswer(CefRefPtr<CefFileDialogCallback> callback))(NSArray<NSString *> *_Nullable) {
+    return ^(NSArray<NSString *> *_Nullable paths) {
+        std::vector<CefString> files;
+        for (NSString *path in paths) {
+            files.push_back(CefString(path.UTF8String));
+        }
+        callback->Continue(files);
+    };
+}
+
 // Forwards one browser's CEF callbacks to its `ARCHCEFBrowser`. The owner calls `Detach()` before releasing the client.
 class BridgeClient : public CefClient,
                      public CefDisplayHandler,
@@ -946,15 +977,26 @@ public:
             suppress_message = true;
             return false;
         }
-        ARCHCEFDialogKind kind = dialog_type == JSDIALOGTYPE_CONFIRM ? ARCHCEFDialogKindConfirm
-                                 : dialog_type == JSDIALOGTYPE_PROMPT ? ARCHCEFDialogKindPrompt
-                                                                      : ARCHCEFDialogKindAlert;
         CefRefPtr<CefJSDialogCallback> continuation = callback;
-        [owner_ handleDialog:kind origin:ToNSString(origin_url) message:ToNSString(message_text) defaultText:ToNSString(default_prompt_text) completion:^(BOOL accepted, NSString *text) {
+        [owner_ handleDialog:DialogKind(dialog_type) origin:ToNSString(origin_url) message:ToNSString(message_text) defaultText:ToNSString(default_prompt_text) completion:^(BOOL accepted, NSString *text) {
             continuation->Continue(accepted, CefString(text ? text.UTF8String : ""));
         }];
         return true;
     }
+
+#if defined(ARCH_CEF_DEVTOOLS_JSDIALOG_API)
+    // The developer tools' own dialogs. They keep no page waiting, so a dismissed page dialog (`suppressesDialogs`) does not decline them. Dropping the callback declines.
+    bool OnDevToolsJSDialog(CefRefPtr<CefBrowser> browser, JSDialogType dialog_type, const CefString &message_text, const CefString &default_prompt_text,
+                            CefRefPtr<CefJSDialogCallback> callback) override {
+        CefRefPtr<CefJSDialogCallback> continuation = callback;
+        [owner_.delegate cefBrowserRunDevToolsDialog:DialogKind(dialog_type) message:ToNSString(message_text) defaultText:ToNSString(default_prompt_text) completion:^(BOOL accepted, NSString *text) {
+            continuation->Continue(accepted, CefString(text ? text.UTF8String : ""));
+        }];
+        return true;
+    }
+
+    void OnDevToolsJSDialogCanceled(CefRefPtr<CefBrowser> browser) override { [owner_.delegate cefBrowserDidCancelDevToolsDialog]; }
+#endif
 
     bool OnBeforeUnloadDialog(CefRefPtr<CefBrowser> browser, const CefString &message_text, bool is_reload,
                               CefRefPtr<CefJSDialogCallback> callback) override {
@@ -979,27 +1021,36 @@ public:
             callback->Cancel();
             return true;
         }
-        ARCHCEFFileChooserMode chooserMode = mode == FILE_DIALOG_OPEN_MULTIPLE ? ARCHCEFFileChooserModeOpenMultiple
-                                             : mode == FILE_DIALOG_OPEN_FOLDER ? ARCHCEFFileChooserModeOpenFolder
-                                             : mode == FILE_DIALOG_SAVE        ? ARCHCEFFileChooserModeSave
-                                                                               : ARCHCEFFileChooserModeOpen;
-        NSMutableArray<NSString *> *types = [NSMutableArray arrayWithCapacity:accept_filters.size()];
-        for (const CefString &filter : accept_filters) {
-            [types addObject:ToNSString(filter)];
-        }
         CefRefPtr<CefFrame> mainFrame = browser->GetMainFrame();
         NSString *pageURL = mainFrame ? ToNSString(mainFrame->GetURL()) : @"";
-        CefRefPtr<CefFileDialogCallback> continuation = callback;
-        [owner_ handleFileChooser:chooserMode defaultPath:ToNSString(default_file_path) acceptedTypes:types pageURL:pageURL completion:^(NSArray<NSString *> *paths) {
-            std::vector<CefString> files;
-            for (NSString *path in paths) {
-                files.push_back(CefString(path.UTF8String));
+        [owner_ handleFileChooser:FileChooserMode(mode) defaultPath:ToNSString(default_file_path) acceptedTypes:ToNSStrings(accept_filters) pageURL:pageURL completion:FileChooserAnswer(callback)];
+        return true;
+    }
+
+#if defined(ARCH_CEF_DEVTOOLS_FILE_DIALOG_API)
+    // The developer tools' own choosers, as when they save a file or ask for a workspace's folder, which no page asked for. Dropping the callback cancels.
+    bool OnDevToolsFileDialog(CefRefPtr<CefBrowser> browser, FileDialogMode mode, const CefString &title, const CefString &default_file_path,
+                              const std::vector<CefString> &accept_filters, const std::vector<CefString> &accept_extensions,
+                              const std::vector<CefString> &accept_descriptions, CefRefPtr<CefFileDialogCallback> callback) override {
+        [owner_.delegate cefBrowserRunDevToolsFileChooser:FileChooserMode(mode) defaultPath:ToNSString(default_file_path) acceptedTypes:ToNSStrings(accept_filters) completion:FileChooserAnswer(callback)];
+        return true;
+    }
+#endif
+
+#if defined(ARCH_CEF_DEVTOOLS_DIRECTORY_ACCESS_API)
+    // Every folder the developer tools read and write comes here, however they got it. Dropping the callback denies.
+    bool OnDevToolsDirectoryAccess(CefRefPtr<CefBrowser> browser, const CefString &path, CefRefPtr<CefCallback> callback) override {
+        CefRefPtr<CefCallback> decision = callback;
+        [owner_.delegate cefBrowserDevToolsDidRequestAccessToFolder:ToNSString(path) decision:^(BOOL allow) {
+            if (allow) {
+                decision->Continue();
+            } else {
+                decision->Cancel();
             }
-            // An empty list cancels.
-            continuation->Continue(files);
         }];
         return true;
     }
+#endif
 
     // CEF also resets after every answered dialog and on every navigation, so the bridge passes the reset on only while a page dialog waits.
     void OnResetDialogState(CefRefPtr<CefBrowser> browser) override { [owner_ handleResetDialogs]; }
@@ -1192,6 +1243,26 @@ public:
 
     // CEF calls this on a task after the tools' contents have gone and their view has left the container, so `showDevTools` may open new tools from here on.
     void OnDevToolsInViewClosed(CefRefPtr<CefBrowser> browser) override { FinishDevTools(); }
+
+#if defined(ARCH_CEF_DEVTOOLS_IN_VIEW_CERTIFICATE_API)
+    void OnDevToolsInViewCertificate(CefRefPtr<CefBrowser> browser, CefRefPtr<CefX509Certificate> certificate) override {
+        if (!certificate) {
+            return;
+        }
+        std::vector<CefRefPtr<CefBinaryValue>> chain;
+        certificate->GetDEREncodedIssuerChain(chain);
+        chain.insert(chain.begin(), certificate->GetDEREncoded());
+        NSMutableArray<NSData *> *certificates = [NSMutableArray arrayWithCapacity:chain.size()];
+        for (const CefRefPtr<CefBinaryValue> &value : chain) {
+            // CEF leaves an empty value for a certificate it could not encode.
+            NSMutableData *data = [NSMutableData dataWithLength:value ? value->GetSize() : 0];
+            if (data.length > 0 && value->GetData(data.mutableBytes, data.length, 0) == data.length) {
+                [certificates addObject:data];
+            }
+        }
+        [owner_.delegate cefBrowserDevToolsDidRequestCertificateViewer:certificates];
+    }
+#endif
 
 #if defined(ARCH_CEF_DEVTOOLS_IN_VIEW_SCRIPT_API)
     // Arch's engine asks on the UI thread, which is the main thread, each time the tools' front-end has loaded its document.
@@ -1630,6 +1701,7 @@ private:
 @synthesize canGoForward = _canGoForward;
 @synthesize currentURL = _currentURL;
 @synthesize title = _title;
+@synthesize usesSystemFormControls = _usesSystemFormControls;
 
 - (instancetype)initWithParentView:(NSView *)parentView
                                url:(NSString *)url
@@ -1704,6 +1776,7 @@ private:
     _audibleFrames = [NSMutableSet set];
     _scriptReplies = [NSMutableDictionary dictionary];
     _pageScripts = [pageScripts copy];
+    _usesSystemFormControls = YES;
     [gBrowsers addObject:self];
     _client = new BridgeClient(self);
     return self;
@@ -1757,6 +1830,7 @@ private:
     std::optional<PendingPopup> popup = TakePendingPopup(self);
     _browser = browser;
     if (_audioMuted) { browser->GetHost()->SetAudioMuted(true); }
+    if (!_usesSystemFormControls) { [self applyFormControls]; }
     if (_audioSpectrumEnabled) {
         _audioSpectrumEnabled = NO;
         self.audioSpectrumEnabled = YES;
@@ -2019,6 +2093,7 @@ private:
     NSView *container = [[NSView alloc] initWithFrame:_parentView.bounds];
     ARCHCEFBrowser *popup = [[ARCHCEFBrowser alloc] initForBrowserInParentView:container url:url pageScripts:_pageScripts delegate:nil];
     popup->_userStyleSheets = _userStyleSheets;
+    popup->_usesSystemFormControls = _usesSystemFormControls;
     // The popup's requests meet this browser's request rules until the app sets its own.
     popup->_client->RequestRules()->SetRules(_client->RequestRules()->Rules());
     // The popup uses this browser's context, so its rules take this browser's storage key for storage in memory.
@@ -3028,6 +3103,23 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     }
 }
 
+- (void)setUsesSystemFormControls:(BOOL)usesSystemFormControls {
+    if (_usesSystemFormControls == usesSystemFormControls) {
+        return;
+    }
+    _usesSystemFormControls = usesSystemFormControls;
+    [self applyFormControls];
+}
+
+/// Passes the form controls' look to CEF, which keeps it for every later page. Before CEF has created the browser, `handleAfterCreated:` does it.
+- (void)applyFormControls {
+#if defined(ARCH_CEF_SYSTEM_FORM_CONTROLS_API)
+    if (_browser) {
+        _browser->GetHost()->SetSystemFormControls(_usesSystemFormControls);
+    }
+#endif
+}
+
 - (void)sendUserStyleSheetsToFrame:(CefRefPtr<CefFrame>)frame {
     if (!frame) {
         return;
@@ -3201,9 +3293,10 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     _devToolsObserver->Capture(host, params, completion);
 }
 
-- (void)captureDevToolsWithCompletion:(void (^)(NSData *_Nullable))completion {
+// The tools in a view have no browser of their own, so the page's session finds their front-end among its targets and attaches to each until one carries this browser's mark. `use` then gets that session and a `detach` to call once it has finished, or nil for both when the tools are closed, their view changed meanwhile, or no front-end carries the mark; it runs once, on the main thread.
+- (void)attachToDevToolsFrontend:(void (^)(NSString *_Nullable session, void (^_Nullable detach)(void)))use {
     if (!_browser || !_client->DevToolsView() || !_browser->GetHost()->HasDevTools()) {
-        completion(nil);
+        use(nil, nil);
         return;
     }
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
@@ -3221,14 +3314,7 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
             dispatch_async(dispatch_get_main_queue(), ^{ step(result); });
         };
     };
-    __weak ARCHCEFBrowser *owner = self;
-    __weak NSView *toolsView = _client->DevToolsView();
-    BOOL (^isCurrent)(void) = ^BOOL {
-        ARCHCEFBrowser *browser = owner;
-        NSView *view = toolsView;
-        return browser && browser->_browser && view && browser->_client->DevToolsView() == view;
-    };
-    // The tools in a view have no browser of their own, so the page's session finds their front-end among its targets, attaches to each until one carries this browser's mark, captures it, and detaches.
+    BOOL (^isCurrent)(void) = [self devToolsViewCheck];
     observer->Call(host, "Target.getTargets", CefDictionaryValue::Create(), afterMessage(^(NSDictionary *targets) {
         NSMutableArray<NSString *> *candidates = [NSMutableArray array];
         for (NSDictionary *info in targets[@"targetInfos"]) {
@@ -3238,12 +3324,12 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
             }
         }
         __block void (^next)(NSUInteger);
-        void (^finish)(NSData *) = ^(NSData *png) {
+        void (^finish)(NSString *, void (^)(void)) = ^(NSString *session, void (^detach)(void)) {
             next = nil;
-            completion(png);
+            use(session, detach);
         };
         next = ^(NSUInteger index) {
-            if (!isCurrent() || index >= candidates.count) { return finish(nil); }
+            if (!isCurrent() || index >= candidates.count) { return finish(nil, nil); }
             CefRefPtr<CefDictionaryValue> attach = CefDictionaryValue::Create();
             attach->SetString("targetId", candidates[index].UTF8String);
             attach->SetBool("flatten", true);
@@ -3255,23 +3341,68 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
                     params->SetString("sessionId", session.UTF8String);
                     observer->Call(host, "Target.detachFromTarget", params, ^(NSDictionary *) {});
                 };
-                if (!isCurrent()) { detach(); return finish(nil); }
+                if (!isCurrent()) { detach(); return finish(nil, nil); }
                 observer->SessionCall(host, session, @"Runtime.evaluate", @{@"expression": [@"globalThis." stringByAppendingString:ARCHDevToolsBrowserMark], @"returnByValue": @YES}, afterMessage(^(NSDictionary *evaluated) {
                     id value = evaluated[@"result"][@"value"];
                     if (!isCurrent() || ![value isKindOfClass:NSNumber.class] || [value intValue] != identifier) {
                         detach();
                         return next(index + 1);
                     }
-                    observer->SessionCall(host, session, @"Page.captureScreenshot", @{@"format": @"png"}, afterMessage(^(NSDictionary *captured) {
-                        detach();
-                        id base64 = captured[@"data"];
-                        finish(isCurrent() && [base64 isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:base64 options:0] : nil);
-                    }));
+                    finish(session, detach);
                 }));
             }));
         };
         next(0);
     }));
+}
+
+// Whether the browser still shows the tools it shows now, for a reply that comes after they closed or opened anew.
+- (BOOL (^)(void))devToolsViewCheck {
+    __weak ARCHCEFBrowser *owner = self;
+    __weak NSView *toolsView = _client ? _client->DevToolsView() : nil;
+    return ^BOOL {
+        ARCHCEFBrowser *browser = owner;
+        NSView *view = toolsView;
+        return browser && browser->_browser && view && browser->_client->DevToolsView() == view;
+    };
+}
+
+- (void)captureDevToolsWithCompletion:(void (^)(NSData *_Nullable))completion {
+    BOOL (^isCurrent)(void) = [self devToolsViewCheck];
+    __weak ARCHCEFBrowser *owner = self;
+    [self attachToDevToolsFrontend:^(NSString *session, void (^detach)(void)) {
+        ARCHCEFBrowser *browser = owner;
+        if (!session || !browser || !browser->_browser || !browser->_devToolsObserver) {
+            if (detach) { detach(); }
+            return completion(nil);
+        }
+        browser->_devToolsObserver->SessionCall(browser->_browser->GetHost(), session, @"Page.captureScreenshot", @{@"format": @"png"}, ^(NSDictionary *captured) {
+            // A reply can cause a synchronous reply to the next command; detach once CEF has finished notifying its observers.
+            dispatch_async(dispatch_get_main_queue(), ^{
+                detach();
+                id base64 = captured[@"data"];
+                completion(isCurrent() && [base64 isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:base64 options:0] : nil);
+            });
+        });
+    }];
+}
+
+- (void)evaluateInDevToolsFrontend:(NSString *)script completion:(void (^)(BOOL))completion {
+    __weak ARCHCEFBrowser *owner = self;
+    [self attachToDevToolsFrontend:^(NSString *session, void (^detach)(void)) {
+        ARCHCEFBrowser *browser = owner;
+        if (!session || !browser || !browser->_browser || !browser->_devToolsObserver) {
+            if (detach) { detach(); }
+            return completion(NO);
+        }
+        browser->_devToolsObserver->SessionCall(browser->_browser->GetHost(), session, @"Runtime.evaluate", @{@"expression": script, @"returnByValue": @YES}, ^(NSDictionary *evaluated) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                detach();
+                // A script that throws answers with its exception's details and no value of its own.
+                completion([evaluated isKindOfClass:NSDictionary.class] && [evaluated[@"result"] isKindOfClass:NSDictionary.class] && !evaluated[@"exceptionDetails"]);
+            });
+        });
+    }];
 }
 
 - (void)setPageScale:(double)scale width:(double)width height:(double)height {

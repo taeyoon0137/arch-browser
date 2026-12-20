@@ -10,7 +10,7 @@ public enum EngineDefaultStyles {
     /// The defaults key that turns the sheet off when false. On by default.
     public static let defaultsKey = "ARCHEngineDefaultStyles"
 
-    /// The sheet: the Apple system font for the text a page leaves to the engine's default font, whose own default is a serif face, headings included. Monospaced elements and form controls keep their own fonts, as the engines give them. How controls look is left to each engine; matching them belongs in the engines (`docs/plan.md`, Engine defaults).
+    /// The sheet: the Apple system font for the text a page leaves to the engine's default font, whose own default is a serif face, headings included. Monospaced elements and form controls keep their own fonts, as the engines give them. How controls look is the engines' part: Arch's Chromium engine draws them as WebKit does (`EngineWebContents.setUsesSystemFormControls(_:)`).
     public static let css = """
     :root { font-family: system-ui; }
     """
@@ -106,7 +106,7 @@ extension BrowserSession {
     }
 }
 
-/// The sites shown without Arch's engine defaults, Compatibility Mode in the site settings popover: the engine's own look, without the system font for the page's default text. Kept by host in the app's defaults, for every Persona.
+/// The sites shown without Arch's engine defaults, Compatibility Mode in the site settings popover: the engine's own look, without the system font for the page's default text and, on Chromium, with Chromium's own form controls. Kept by host in the app's defaults, for every Persona.
 public enum EngineDefaultsCompatibility {
     public static let defaultsKey = "ARCHEngineDefaultsOffSites"
 
@@ -137,9 +137,11 @@ public enum EngineDefaultsCompatibility {
 
 extension Tab {
     /// Takes the engine defaults' user style sheet out of the tab's documents while its committed site is in compatibility mode, and puts it back once it is not. The documents already open take the change at once. Where the sheet was never in effect, as on an engine without user style sheets, the defaults' page script skips the site from the next document on instead (`EngineDefaultStyles.pageScript(enabled:css:offHosts:)`).
+    /// Form controls follow the same setting, whatever the sheet does, on an engine that can switch them.
     /// The settings come from `defaults`, the session's own, which the tab holds as `userDefaults`.
     func followCompatibilityMode(in defaults: UserDefaults) {
         let isOff = EngineDefaultStyles.isOn(in: defaults) && EngineDefaultsCompatibility.isOn(for: committedURL ?? url, in: defaults)
+        webContents.setUsesSystemFormControls(!isOff)
         if isOff, !withholdsEngineDefaultSheets, webContents.appliesUserStyleSheets {
             webContents.setUserStyleSheets([])
             withheldEngineDefaultsFrom = ObjectIdentifier(webContents)

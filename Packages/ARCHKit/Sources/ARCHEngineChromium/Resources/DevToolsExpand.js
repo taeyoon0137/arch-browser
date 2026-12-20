@@ -1,5 +1,6 @@
 // Expand All and Collapse All for the Elements tree and the Console in Chromium's developer tools in Arch, on a toolbar
-// over the Elements tree, in the Console's toolbar, and in both panels' context menus, and a Wrap Lines toggle over the
+// over the Elements tree, in the Console's toolbar in place of its own toggle, and in the menus of the Elements tree's
+// rows and of the Console's messages, and a Wrap Lines toggle over the
 // Elements tree (the front-end's `dom-word-wrap` setting) and in Sources' bottom toolbar (`sources.word-wrap`, which
 // the editors of Sources and of other panels' source views share). The engine runs this script in
 // the front-end's main frame after DevToolsDOM3D.js. It builds on the front-end's own code (the DOM tree widget's
@@ -14,8 +15,34 @@
   // The engine runs this script without a base URL of its own, so the front-end's modules load by their full address.
   const load = path => import(new URL(path, document.baseURI).href);
 
-  // The words come from the app, in its language (`window.__archDevToolsStrings`); these are its English source.
-  const text = {expandAll: 'Expand All', collapseAll: 'Collapse All', wrapLines: 'Wrap Lines', ...(window.__archDevToolsStrings ?? {})};
+  // The words, in English, their source. The app passes its translations for every language it has
+  // (`window.__archDevToolsStringsByLanguage`), and the controls show the one for the tools' own language setting.
+  const english = {expandAll: 'Expand All', collapseAll: 'Collapse All', wrapLines: 'Wrap Lines'};
+  let text = english;
+  // The words for the front-end's locale, such as `ko` or `en-US`: the app's table for that language, or English where
+  // the app has none. An app that passes one language alone (`window.__archDevToolsStrings`), or a front-end whose
+  // locale cannot be read, shows that language.
+  const wordsFor = locale => {
+    const byLanguage = window.__archDevToolsStringsByLanguage;
+    if (!byLanguage || !locale) {
+      return {...english, ...(window.__archDevToolsStrings ?? {})};
+    }
+    const wanted = String(locale).toLowerCase();
+    const language = tag => tag.toLowerCase().split('-')[0];
+    const names = Object.keys(byLanguage);
+    const name = names.find(tag => tag.toLowerCase() === wanted) ?? names.find(tag => tag.toLowerCase() === language(wanted)) ??
+        names.find(tag => language(tag) === language(wanted));
+    return {...english, ...(byLanguage.en ?? {}), ...(name ? byLanguage[name] : {})};
+  };
+  // The front-end settles its locale once, before it builds its window, from its Language setting.
+  const toolsLocale = async () => {
+    try {
+      const i18n = await load('./core/i18n/i18n.js');
+      return i18n.DevToolsLocale.DevToolsLocale.instance().locale;
+    } catch {
+      return null;
+    }
+  };
 
   // How deep Expand All opens a logged object; objects can refer to themselves, so it stops here.
   const objectDepth = 2;
@@ -27,6 +54,7 @@
     for (let tries = 0; tries < 600 && !UI.InspectorView.InspectorView.maybeGetInspectorViewInstance(); tries++) {
       await new Promise(resolve => setTimeout(resolve, 100));
     }
+    text = wordsFor(await toolsLocale());
 
     // Elements: the panel's DOM tree widget's own recursive expansion, which loads the whole subtree first, and its
     // collapse of a node's children, from each page's document.
@@ -106,13 +134,18 @@
       }
     };
 
+    // Each of these adds its controls once, and answers whether its panel was ready for them.
+
     // A toolbar over the Elements tree, once the panel exists.
     const addElementsToolbar = async () => {
       const Elements = await load('./panels/elements/elements.js');
       const panel = Elements.ElementsPanel.ElementsPanel.instance();
       const container = panel.mainContainer;
-      if (!container || container.querySelector(':scope > .arch-expand-toolbar')) {
-        return;
+      if (!container) {
+        return false;
+      }
+      if (container.querySelector(':scope > .arch-expand-toolbar')) {
+        return true;
       }
       const toolbar = document.createElement('devtools-toolbar');
       toolbar.classList.add('arch-expand-toolbar');
@@ -137,60 +170,119 @@
         toolbar.appendSeparator();
         toolbar.appendToolbarItem(wrap);
       }
+      return true;
     };
-    // Two buttons beside the Console's own toggle in its main toolbar.
+    // Two buttons in the Console's main toolbar, in the place of its own toggle between Collapse all and Expand all,
+    // which does a part of what the two do, groups and stack traces alone, and hides.
     const addConsoleButtons = async () => {
       const view = await consoleView();
-      const toolbar = view.element.querySelector('.console-main-toolbar');
-      if (!toolbar || toolbar.querySelector('.arch-expand-button')) {
-        return;
+      const toolbar = view.contentElement.querySelector('.console-main-toolbar');
+      if (!toolbar) {
+        return false;
+      }
+      if (toolbar.querySelector('.arch-expand-button')) {
+        return true;
       }
       const expand = button(text.expandAll, 'arch-expand-all', expandConsole);
       const collapse = button(text.collapseAll, 'arch-collapse-all', collapseConsole);
       expand.element.classList.add('arch-expand-button');
       toolbar.appendToolbarItem(expand);
       toolbar.appendToolbarItem(collapse);
+      // The toolbar adds items at its ends alone, so the two move to the toggle's place among its children. An inline
+      // style hides the toggle, which the front-end's own change of its visibility leaves in place.
+      const toggle = [...toolbar.children].find(element => element.jslogContext === 'console.collapse-all');
+      if (toggle) {
+        toggle.after(expand.element, collapse.element);
+        toggle.style.display = 'none';
+      }
+      return true;
     };
-    // The toggle in Sources' bottom toolbar, before the toolbar that the front-end fills.
+    // The toggle in Sources' bottom toolbar, before the toolbar that the front-end fills. The view draws its toolbars in
+    // an update after it is made, so the toggle waits for that update.
     const addSourcesToggle = async () => {
       const Sources = await load('./panels/sources/sources.js');
-      const bar = Sources.SourcesPanel.SourcesPanel.instance().sourcesView().element.querySelector('.sources-toolbar');
-      const wrap = bar && !bar.querySelector(':scope > .arch-wrap-toolbar') ? wrapToggle('sources.word-wrap') : null;
-      if (!wrap) {
+      const view = Sources.SourcesPanel.SourcesPanel.instance().sourcesView();
+      await view.updateComplete;
+      const bar = view.contentElement.querySelector('.sources-toolbar');
+      if (!bar) {
+        return false;
+      }
+      if (bar.querySelector(':scope > .arch-wrap-toolbar')) {
+        return true;
+      }
+      const wrap = wrapToggle('sources.word-wrap');
+      if (wrap) {
+        const toolbar = document.createElement('devtools-toolbar');
+        toolbar.classList.add('arch-wrap-toolbar');
+        toolbar.appendToolbarItem(wrap);
+        bar.insertBefore(toolbar, bar.querySelector(':scope > .bottom-toolbar'));
+      }
+      return true;
+    };
+
+    // The controls join a panel when it first shows, wherever it shows: among the main tabs or in the drawer, where the
+    // Console goes by another name and Sources shows as Quick source. A panel that is not ready yet gets a few more
+    // tries, since some draw their toolbars a moment after they show.
+    const adders = {
+      'elements': addElementsToolbar, 'console': addConsoleButtons, 'console-view': addConsoleButtons,
+      'sources': addSourcesToggle, 'sources.quick': addSourcesToggle,
+    };
+    const pending = new Set();
+    const addFor = async viewId => {
+      const add = adders[viewId];
+      if (!add || pending.has(add)) {
         return;
       }
-      const toolbar = document.createElement('devtools-toolbar');
-      toolbar.classList.add('arch-wrap-toolbar');
-      toolbar.appendToolbarItem(wrap);
-      bar.insertBefore(toolbar, bar.querySelector(':scope > .bottom-toolbar'));
-    };
-    const inspectorView = UI.InspectorView.InspectorView.maybeGetInspectorViewInstance();
-    const addWhenShown = async () => {
-      const selected = inspectorView?.tabbedPane.selectedTabId;
+      pending.add(add);
       try {
-        if (selected === 'elements') {
-          await addElementsToolbar();
-        } else if (selected === 'console') {
-          await addConsoleButtons();
-        } else if (selected === 'sources') {
-          await addSourcesToggle();
+        for (let tries = 0; tries < 20 && !await add().catch(() => false); tries++) {
+          await new Promise(resolve => setTimeout(resolve, 100));
         }
-      } catch {
+      } finally {
+        pending.delete(add);
       }
     };
-    inspectorView?.tabbedPane.addEventListener(UI.TabbedPane.Events.TabSelected, () => void addWhenShown().catch(() => {}));
-    void addWhenShown().catch(() => {});
+    const inspectorView = UI.InspectorView.InspectorView.maybeGetInspectorViewInstance();
+    UI.ViewManager.ViewManager.instance().addEventListener(
+        UI.ViewManager.Events?.VIEW_VISIBILITY_CHANGED ?? 'ViewVisibilityChanged', event => void addFor(event.data?.revealedViewId));
+    // The panels that showed before this script was ready.
+    void addFor(inspectorView?.tabbedPane?.selectedTabId);
+    if (inspectorView?.drawerVisible?.()) {
+      void addFor(inspectorView.drawerTabbedPane?.selectedTabId);
+    }
 
-    // Context menus: the items join any menu opened over the Elements tree or the Console's messages.
+    // Context menus: the items join the menu of a row of the Elements panel's tree and the menu of the Console's
+    // messages, however the front-end shows the menu, as the system's or as its own. They stay out of every other menu
+    // that opens there: one that the front-end always draws itself, as a badge's in the tree, and an editor's, as that
+    // of Edit as HTML and of the Console's prompt. A node that the Console logged draws as the Elements tree does, so
+    // what tells the two apart is the panel's own container around the menu's target.
+    const menuPanel = menu => {
+      if (menu.useSoftMenu) {
+        return null;
+      }
+      const target = UI.UIUtils.deepElementFromEvent(menu.event);
+      for (let node = target; node; node = node.parentNode ?? node.host) {
+        if (!(node instanceof Element)) {
+          continue;
+        }
+        if (node.matches('.cm-editor, devtools-text-editor')) {
+          return null;
+        }
+        if (node.id === 'elements-content') {
+          return 'elements';
+        }
+        if (node.id === 'console-messages') {
+          return 'console';
+        }
+      }
+      return null;
+    };
     const show = UI.ContextMenu.ContextMenu.prototype.show;
     UI.ContextMenu.ContextMenu.prototype.show = function() {
       try {
-        const target = UI.UIUtils.deepElementFromEvent(this.event);
-        const inElements = target?.closest?.('.elements-tree-outline, .elements-disclosure') ||
-            target?.getRootNode?.().host?.closest?.('#elements-content');
-        const inConsole = !inElements && (target?.closest?.('.console-view, .console-message-wrapper') ||
-                                          target?.getRootNode?.().host?.closest?.('.console-view'));
-        if (inElements || inConsole) {
+        const panel = menuPanel(this);
+        if (panel) {
+          const inElements = panel === 'elements';
           const section = this.viewSection();
           section.appendItem(text.expandAll, () => void (inElements ? expandElements() : expandConsole()).catch(() => {}));
           section.appendItem(text.collapseAll, () => void (inElements ? collapseElements() : collapseConsole()).catch(() => {}));

@@ -166,8 +166,20 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
     let viewDidChange = PassthroughSubject<any EngineDevTools, Never>()
     /// The tools' windows, oldest first.
     private(set) var windows: [DevToolsWindow] = []
-    /// Each tools' surface for their own window: the window surface of the Space their tab was in when they last opened, which shows through tools that paint none.
-    private let surfaces = NSMapTable<AnyObject, NSColor>.weakToStrongObjects()
+    /// Each tools' look for their own window: the window surface of the Space their tab is in, as last given, which shows through tools that paint none, and whether their tab's window is private.
+    private let looks = NSMapTable<AnyObject, Look>.weakToStrongObjects()
+
+    /// What a tools' window takes from the browser window of their tab.
+    final class Look {
+        let surface: NSColor
+        /// A private window is dark whatever the system's appearance and has its own control fills, which the tools' window repeats.
+        let isPrivate: Bool
+
+        init(surface: NSColor, isPrivate: Bool) {
+            self.surface = surface
+            self.isPrivate = isPrivate
+        }
+    }
     /// The name the windows' frame is saved under, or nil to save none.
     private let frameName: String?
 
@@ -178,8 +190,11 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
     /// Listens to the tools from the first time a dock follows them. The dock that shows their tab, other docks that followed them, and their window then all learn of a close.
     func follow(_ devTools: any EngineDevTools) {
         guard devTools.didChangeView == nil else { return }
+        devTools.uiDelegate = DevToolsRequests.shared
         devTools.didChangeView = { [weak self, weak devTools] in
             guard let self, let devTools else { return }
+            // Closed tools take their questions with them, before their window closes.
+            if devTools.view == nil { DevToolsRequests.shared.end(for: devTools) }
             // A window shows only the view it was given, so a closed view closes it.
             if let window = self.window(of: devTools), window.toolsView !== devTools.view { window.close() }
             self.viewDidChange.send(devTools)
@@ -196,10 +211,11 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
         windows.first { $0 === window }?.devTools
     }
 
-    /// Keeps `surface` as the background of the tools' window, for tools opening now, and gives it to their window if they float.
-    func setSurface(_ surface: NSColor, for devTools: any EngineDevTools) {
-        surfaces.setObject(surface, forKey: devTools)
-        window(of: devTools)?.backgroundColor = surface
+    /// Keeps `surface` as the background of the tools' window and whether it draws as a private window does, for tools opening now or whose tab's colors changed, and gives both to their window if they float.
+    func setSurface(_ surface: NSColor, isPrivate: Bool = false, for devTools: any EngineDevTools) {
+        let look = Look(surface: surface, isPrivate: isPrivate)
+        looks.setObject(look, forKey: devTools)
+        window(of: devTools)?.take(look)
     }
 
     /// Moves the tools' view into their window, named after their tab, over the surface kept for them. A new window comes forward at the saved frame, cascaded from the last tools window.
@@ -207,7 +223,7 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
         guard let view = devTools.view else { return }
         let window = window(of: devTools) ?? makeWindow(for: devTools)
         window.follow(titles)
-        if let surface = surfaces.object(forKey: devTools) { window.backgroundColor = surface }
+        if let look = looks.object(forKey: devTools) { window.take(look) }
         let content = window.toolsContainer
         guard view.superview !== content else { return }
         view.frame = content.bounds
@@ -313,6 +329,13 @@ final class DevToolsWindow: NSWindow {
         content.addSubview(toolsContainer)
         content.addSubview(host)
         contentView = content
+    }
+
+    /// Draws the window over the look's surface and, for a private window's tools, in the dark appearance with a private window's control fills, as the strip over the same tools draws while they are docked.
+    func take(_ look: DevToolsUndockedWindows.Look) {
+        backgroundColor = look.surface
+        appearance = look.isPrivate ? NSAppearance(named: .darkAqua) : nil
+        if stripTitle.isPrivate != look.isPrivate { stripTitle.isPrivate = look.isPrivate }
     }
 
     /// Names the window after the tools' tab as its title changes.
@@ -616,11 +639,13 @@ struct DevToolsControlStrip: View {
     }
 }
 
-/// The title the strip of a tools window shows, which follows the tools' tab.
+/// The title the strip of a tools window shows, which follows the tools' tab, and what else the strip takes from its window.
 final class DevToolsWindowTitle: ObservableObject {
     @Published var text = ""
     /// Where the title starts, past the traffic light buttons.
     @Published var leading: CGFloat = 12
+    /// Whether the tools' tab is in a private window, whose control fills the strip's buttons draw with.
+    @Published var isPrivate = false
 }
 
 /// The strip along a tools window's clear title bar: room for the traffic light buttons, the window's title, and the dock sides, over the theme's quiet line.
@@ -641,6 +666,9 @@ private struct DevToolsWindowStrip: View {
         }
         // The strip is the title bar's row, beside the traffic light buttons, not under the title bar's safe area.
         .ignoresSafeArea()
+        // The window is outside a browser window's theme (`SpaceThemeModifier`), so the strip sets what the strip over docked tools gets from it: the control fills and Arch's label colors.
+        .environment(\.archControlColors, title.isPrivate ? SpaceTheme.privateControlColors : ArchControlColors())
+        .foregroundStyle(ArchColor.label, ArchColor.secondaryLabel, ArchColor.tertiaryLabel)
     }
 }
 

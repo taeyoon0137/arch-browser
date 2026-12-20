@@ -27,6 +27,20 @@ enum FileChooserPanel {
         return panel
     }
 
+    /// A panel for the developer tools' own request, which names the tools. A folder for a workspace or overrides can be made in the panel, as in Chromium's own.
+    static func makeForDeveloperTools(_ request: EngineFileChooserRequest) -> NSSavePanel {
+        let panel = make(for: request)
+        let tools = localized("Developer Tools")
+        panel.message = switch request.mode {
+        case .save: localized("Choose where \(tools) saves a file.")
+        case .openFiles: localized("Choose files for \(tools).")
+        case .openFolder: localized("Choose a folder for \(tools).")
+        case .openFile: localized("Choose a file for \(tools).")
+        }
+        if request.mode == .openFolder { panel.canCreateDirectories = true }
+        return panel
+    }
+
     /// Who asks, from the engine's report and never from the tab's address, which can be one that the page started loading: the asking frame's site, with the page's when they differ, as for a frame of another site inside the page; the page's site as "a page on" it when the engine names no frame, as Chromium does; or "this page" when the engine names neither.
     static func asker(of request: EngineFileChooserRequest) -> String {
         switch (request.origin?.host, request.pageOrigin?.host) {

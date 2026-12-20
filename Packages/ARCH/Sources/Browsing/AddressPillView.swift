@@ -356,7 +356,7 @@ struct SiteQuickActions: View {
     }
 }
 
-/// The Compatibility Mode row, above Developer Tools: a click turns off Arch's engine defaults for the site, the system font for the page's default text, so that the site shows as the engine draws it, and turns them back on (`EngineDefaultsCompatibility`). It shows for a web page while the engine defaults are on.
+/// The Compatibility Mode row, above Developer Tools: a click turns off Arch's engine defaults for the site, the system font for the page's default text and the system look of Chromium's form controls, so that the site shows as the engine draws it, and turns them back on (`EngineDefaultsCompatibility`). It shows for a web page while the engine defaults are on.
 struct CompatibilityModeRow: View {
     let session: BrowserSession
     let url: URL
@@ -365,7 +365,7 @@ struct CompatibilityModeRow: View {
     var body: some View {
         // The palette in either state; the circle's on fill tells them apart.
         SiteSettingsSwitchRow(symbol: "paintpalette", title: localized("Compatibility Mode"),
-                              help: localized("Shows this site as the engine draws it, without Arch\u{2019}s system font."), isOn: isOn) {
+                              help: localized("Shows this site as the engine draws it, without Arch\u{2019}s default styles."), isOn: isOn) {
             session.setCompatibilityMode(!isOn, for: url)
             isOn = EngineDefaultsCompatibility.isOn(for: url, in: session.userDefaults)
         }

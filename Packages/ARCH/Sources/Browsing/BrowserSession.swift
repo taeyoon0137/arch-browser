@@ -194,6 +194,7 @@ final class EngineRuntime {
         didSet {
             if isQuitting {
                 prompts.close()
+                DevToolsRequests.shared.endAll()
                 Array(agentFileChoosers.keys).forEach(endAgentFileChoosers(of:))
             } else {
                 prompts.reopen()
@@ -1729,6 +1730,8 @@ final class EngineRuntime {
     func makeTab(_ webContents: any EngineWebContents, id: UUID, spaceID: UUID?, personaID: UUID, pinned: Bool) -> Tab {
         let tab = Tab(id: id, webContents: webContents, spaceID: spaceID, isPinned: pinned, personaID: personaID)
         tab.userDefaults = userDefaults
+        // The page may already be at its address, whose commit then changes no site.
+        tab.followCompatibilityMode(in: userDefaults)
         if privateRuntimes[personaID] != nil { tab.privateSessionID = personaID }
         if !tab.isPrivate, personaID != agentOnlyPersonaID { tab.googleAccounts = googleAccounts }
         // A private window's pages leave no record, so their icons are not stored.
@@ -4354,6 +4357,11 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
             // A file the request names takes the download when no other download holds it.
             if let destination = request.destination, let entry = entry(for: item), entry.reserveDestination(destination) { return completion(destination) }
             return chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, alwaysAsks: request.savesPage, completion: completion)
+        }
+        // What the developer tools save, as a screenshot, the user asked for there, so it goes on outside the page's gate too.
+        if item.sourceURL.isMadeByDeveloperTools {
+            admittedDownloads.add(item)
+            return chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, completion: completion)
         }
         // An agent's download, from its agent tab or a user's tab while an in-app session that may act there acts in it, has had the session's mode (rule P6), so it saves in the downloads folder without a save panel that only the user could answer.
         let source = allTabs.first { $0.webContents === item.webContents }

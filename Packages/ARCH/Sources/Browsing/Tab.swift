@@ -595,6 +595,8 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     /// A tab that opened straight onto a file closes once its download starts. A restored tab like that does not fetch the file again, and a tab that a script plugin opened onto a file, or that a page of such a tab opened onto one, before the user acted in it or loaded an address there, downloads nothing and closes at once (`PageDownloadGate.isHeldUntilUserActs`). An agent's tab downloads only what the session's mode allows (rule P6): any other download stops, and the user's card about it asks for the address again after Allow. A user's tab while an in-app session that may act there acts in it follows that session's mode the same way, then downloads as the user's tab would, without the page's download card or a save panel (`BrowserSession.agentDecidesDownloads(of:)`).
     public func webContents(_ webContents: any EngineWebContents, shouldDownload url: URL, hasPage: Bool) -> Bool {
+        // The user's own act in the developer tools, not the page's.
+        if url.isMadeByDeveloperTools { return true }
         if let owner = agentOwnerID {
             guard agentMonitor?.agentTab(self, owner: owner, mayDownload: url) == true else {
                 reportToAgent(.downloadAsked(url))
@@ -651,6 +653,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         hasCrashed = false
         isDownloadOnly = false
         engineCommittedURL = nil
+        followCompatibilityMode(in: userDefaults)
     }
 
     /// Loads the crashed page's address again, which starts a new page process.

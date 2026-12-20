@@ -180,6 +180,9 @@ public enum BrowserWindowKind {
     @Published private(set) var pageQuestion: PageQuestion?
     /// Where the selected tab's developer tools show, on the side and at the sizes of the session's shared dock settings.
     public let devToolsDock: DevToolsDock
+    /// What tells the window that its tools' colors may have changed (`followDeveloperToolsColors()`).
+    private var toolsColorObservers: Set<AnyCancellable> = []
+    private var updatesToolsColorsSoon = false
     /// The file icons that fly from a page to the library button as downloads start (`DownloadFlight`).
     let downloadFlights = ArchFlightCenter(fallbackEnd: DownloadFlight.fallbackEnd(in:))
     /// Arch's questions about the whole window, which show as cards over it (`WindowCards`).
@@ -273,6 +276,7 @@ public enum BrowserWindowKind {
             }
             if case .composer(let draft) = agentPanel, agentDrafts[draft.spaceID] == nil { hideAgentPanel() }
         }
+        followDeveloperToolsColors()
     }
 
     // MARK: Selection
@@ -426,6 +430,7 @@ public enum BrowserWindowKind {
         let focuses = focusesArrivingPage
         focusesArrivingPage = false
         devToolsDock.track(shownSelectedTab)
+        scheduleDeveloperToolsColors()
         followPopupHost()
         focusSelectedPane()
         if focuses { focusPage(leaving: previousPane?.tab.webContents.view) }
@@ -2311,15 +2316,75 @@ public enum BrowserWindowKind {
         guard let tab = selectedTab, let devTools = tab.webContents.devTools else { return }
         devToolsDock.track(tab)
         guard !devTools.isOpen else { return devTools.close() }
-        let tokens = colorTokens
-        DevToolsUndockedWindows.shared.setSurface(tokens.windowSurface, for: devTools)
+        // The tools take the colors of the window that shows their tab, whose Space may be another than this window's while it shows the placeholder of a favorite.
+        let tokens = (session.windows.first { $0.shows(tab) } ?? self).colorTokens
+        DevToolsUndockedWindows.shared.setSurface(tokens.windowSurface, isPrivate: isPrivate, for: devTools)
         devTools.open(colorTokens: tokens.engineTokens)
     }
 
-    /// Arch's color tokens for the current Space, which web screens such as the developer tools take when they open.
+    /// Arch's color tokens for the current Space, which web screens such as the developer tools take when they open and again when the tokens change (`updateDeveloperToolsColors()`).
     var colorTokens: ArchColorTokens {
-        let strength = session.userDefaults.string(forKey: TintStrength.defaultsKey).flatMap(TintStrength.init(rawValue:)) ?? .subtle
-        return ArchColorTokens(tint: currentSpace.tint, strength: strength, isPrivate: isPrivate)
+        ArchColorTokens(tint: currentSpace.tint, strength: tintStrength, isPrivate: isPrivate)
+    }
+
+    private var tintStrength: TintStrength {
+        session.userDefaults.string(forKey: TintStrength.defaultsKey).flatMap(TintStrength.init(rawValue:)) ?? .subtle
+    }
+
+    /// Updates the open tools of the window's tabs (`updateDeveloperToolsColors()`) when what their colors come from may have changed: the window's Space or its tint, the tint's strength, the system's colors, or the tab the window shows, which may have come from a window of another Space with its tools open. The changes of one turn of the run loop make one update, after they have all been made.
+    private func followDeveloperToolsColors() {
+        let update: () -> Void = { [weak self] in self?.scheduleDeveloperToolsColors() }
+        $currentSpaceID.dropFirst().sink { _ in update() }.store(in: &toolsColorObservers)
+        $selectedTabID.dropFirst().sink { _ in update() }.store(in: &toolsColorObservers)
+        // A selected tab's page can arrive after the selection, once the window that showed it let go of it.
+        $shownTabIDs.dropFirst().sink { _ in update() }.store(in: &toolsColorObservers)
+        session.$spaces.dropFirst().sink { _ in update() }.store(in: &toolsColorObservers)
+        NotificationCenter.default.publisher(for: NSColor.systemColorsDidChangeNotification).sink { _ in update() }.store(in: &toolsColorObservers)
+        // The defaults announce every change of any key, so only a new strength counts.
+        var strength = tintStrength
+        NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification, object: session.userDefaults)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, self.tintStrength != strength else { return }
+                strength = self.tintStrength
+                update()
+            }
+            .store(in: &toolsColorObservers)
+    }
+
+    private func scheduleDeveloperToolsColors() {
+        guard !updatesToolsColorsSoon else { return }
+        updatesToolsColorsSoon = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.updatesToolsColorsSoon = false
+            self.updateDeveloperToolsColors()
+        }
+    }
+
+    /// Gives the open tools of the window's tabs its color tokens as they are now, and their own window, if they float, its surface: the tools of the selected tab while the window shows its page, and floating tools of the window's other tabs, which stay on screen while their tab is not selected. Tools that already have these tokens do nothing. A window that shows the placeholder of a tab leaves the tab's tools to the window that shows its page, since a favorite can be selected in windows of two Spaces at once.
+    func updateDeveloperToolsColors() {
+        var tools: [any EngineDevTools] = []
+        if let devTools = shownSelectedTab?.webContents.devTools { tools.append(devTools) }
+        for window in DevToolsUndockedWindows.shared.windows {
+            guard let devTools = window.devTools, !tools.contains(where: { $0 === devTools }),
+                  let tab = session.allTabs.first(where: { $0.webContents.devTools === devTools }),
+                  takesToolsColorsFromWindow(tab) else { continue }
+            tools.append(devTools)
+        }
+        let open = tools.filter(\.isOpen)
+        guard !open.isEmpty else { return }
+        let tokens = colorTokens
+        for devTools in open {
+            DevToolsUndockedWindows.shared.setSurface(tokens.windowSurface, isPrivate: isPrivate, for: devTools)
+            devTools.setColorTokens(tokens.engineTokens)
+        }
+    }
+
+    /// Whether floating tools of `tab`, which the window does not select, follow the window's colors: a tab of the window's Space, or of its private session, that no other window shows. Every window on a Space has the same tokens, so it does not matter which of them updates the tools. A favorite belongs to no Space and keeps its tools' colors until a window shows it.
+    private func takesToolsColorsFromWindow(_ tab: Tab) -> Bool {
+        guard tab.privateSessionID == privateSessionID, !isShownInAnotherWindow(tab) else { return false }
+        return isPrivate ? privateTabs.contains { $0 === tab } : tab.spaceID == currentSpaceID
     }
 
     // MARK: Zoom

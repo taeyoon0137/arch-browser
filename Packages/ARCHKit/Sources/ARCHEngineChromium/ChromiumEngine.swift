@@ -1,6 +1,7 @@
 // Chromium is the primary engine. This adapter implements the `ARCHEngine` protocols using the Chromium Embedded Framework (CEF) through the Objective-C bridge.
 import AppKit
 import ARCHEngine
+import ARCHPrivateAPI
 import CEFBridge
 import Foundation
 
@@ -660,6 +661,11 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
         browser?.setUserStyleSheets(Self.bridgeSheets(sheets))
     }
 
+    /// Arch's engine draws the system look when the bridge was built with that change; the bridge keeps the value otherwise, and gives it to the pages this one opens.
+    public func setUsesSystemFormControls(_ usesSystemFormControls: Bool) {
+        browser?.usesSystemFormControls = usesSystemFormControls
+    }
+
     /// The sheets' sources, in order, as the bridge takes them.
     static func bridgeSheets(_ sheets: [EngineUserStyleSheet]) -> [String] {
         sheets.map(\.source)
@@ -930,6 +936,11 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     fileprivate func showDevTools() { browser?.showDevTools() }
     fileprivate func setDevToolsFrontendScript(_ script: String?) { browser?.devToolsFrontendScript = script }
     fileprivate func closeDevTools() { browser?.closeDevTools() }
+    /// Runs `script` in the tools' front-end through the DevTools protocol; false when the tools are closed, their front-end has not run its script yet, or the script throws.
+    fileprivate func evaluateInDevToolsFrontend(_ script: String, completion: @escaping (Bool) -> Void) {
+        guard let browser else { return completion(false) }
+        browser.evaluateInDevToolsFrontend(script, completion: completion)
+    }
     /// The tools' front-end through the DevTools protocol, sized in points as a page capture is.
     fileprivate func captureDevTools(completion: @escaping (NSImage?) -> Void) {
         guard let browser else { return completion(nil) }
@@ -1563,6 +1574,37 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         (devTools as? ChromiumDevTools)?.setView(nil)
     }
 
+    public func cefBrowserRunDevToolsDialog(_ kind: ARCHCEFDialogKind, message: String, defaultText: String, completion: @escaping (Bool, String?) -> Void) {
+        guard let devTools, let uiDelegate = devTools.uiDelegate else { return completion(kind == .alert, nil) }
+        let dialog: EngineDevToolsDialog = switch kind {
+        case .confirm: .confirm(message)
+        case .prompt: .prompt(message, defaultText: defaultText)
+        default: .alert(message)
+        }
+        uiDelegate.devTools(devTools, runDialog: dialog, completion: completion)
+    }
+
+    public func cefBrowserDidCancelDevToolsDialog() {
+        guard let devTools else { return }
+        devTools.uiDelegate?.devToolsDidCancelDialog(devTools)
+    }
+
+    public func cefBrowserRunDevToolsFileChooser(_ mode: ARCHCEFFileChooserMode, defaultPath: String, acceptedTypes: [String], completion: @escaping ([String]?) -> Void) {
+        guard let devTools, let uiDelegate = devTools.uiDelegate else { return completion(nil) }
+        let request = Self.fileChooserRequest(mode: mode, defaultPath: defaultPath, acceptedTypes: acceptedTypes, pageURL: "")
+        uiDelegate.devTools(devTools, runFileChooser: request) { completion(request.answer(from: $0)?.map(\.path)) }
+    }
+
+    public func cefBrowserDevToolsDidRequestAccess(toFolder path: String, decision: @escaping (Bool) -> Void) {
+        guard let devTools, let uiDelegate = devTools.uiDelegate else { return decision(false) }
+        uiDelegate.devTools(devTools, requestAccessToFolder: URL(fileURLWithPath: path, isDirectory: true), completion: decision)
+    }
+
+    public func cefBrowserDevToolsDidRequestCertificateViewer(_ certificates: [Data]) {
+        guard let devTools else { return }
+        devTools.uiDelegate?.devTools(devTools, showCertificates: certificates)
+    }
+
     /// The page asks to be shown, as `window.focus()` and a service worker's `client.focus()` do after a click on its notification.
     public func cefBrowserDidRequestActivation() {
         uiDelegate?.webContentsDidRequestActivation(self)
@@ -1705,6 +1747,7 @@ final class ChromiumDevTools: EngineDevTools {
     private unowned let webContents: ChromiumWebContents
     private(set) var view: NSView?
     var didChangeView: (() -> Void)?
+    weak var uiDelegate: (any EngineDevToolsUIDelegate)?
     var isPlacedByApp: Bool { true }
 
     init(webContents: ChromiumWebContents) {
@@ -1727,10 +1770,104 @@ final class ChromiumDevTools: EngineDevTools {
         open(with: colorTokens)
     }
     private func open(with colorTokens: EngineColorTokens?) {
-        let frontend = MainActor.assumeIsolated { ChromiumDevToolsFrontend.script(colorTokens: colorTokens) }
-        showsViewBehind = frontend?.seesThrough ?? false
+        let frontend = MainActor.assumeIsolated { () -> (script: String, parts: FrontendParts)? in
+            guard let frontend = ChromiumDevToolsFrontend.script(colorTokens: colorTokens) else { return nil }
+            let flags = PrivateAPIFlags.shared
+            let parts = FrontendParts(usesStyles: flags.allows(ChromiumDevToolsFrontend.lookFeatureID),
+                                      usesModules: flags.allows(ChromiumDevToolsFrontend.additionsFeatureID),
+                                      seesThrough: frontend.seesThrough)
+            return (frontend.script, parts)
+        }
+        frontendParts = frontend?.parts
+        showsViewBehind = frontend?.parts.seesThrough ?? false
         webContents.setDevToolsFrontendScript(frontend?.script)
+        self.colorTokens = colorTokens
+        shownColorTokens = colorTokens
+        // A send that still waits belongs to the tools that were open before. Its answer may never come once their front-end is gone, and changes nothing here if it does.
+        colorTokensSend += 1
+        isSendingColorTokens = false
         webContents.showDevTools()
+    }
+
+    /// The parts of Arch's script that the front-end loaded with, as the flags allowed when the tools opened. A front-end keeps its parts until the tools open again, so the script for one that loads again is made of the same parts, whatever the flags say by then.
+    private struct FrontendParts {
+        var usesStyles: Bool
+        var usesModules: Bool
+        var seesThrough: Bool
+    }
+
+    /// Nil for tools that opened without Arch's script.
+    private var frontendParts: FrontendParts?
+    /// The tokens the tools last got, or nil for tools opened without any, which take none later: their front-end keeps its own colors.
+    private var colorTokens: EngineColorTokens?
+    /// The tokens the open front-end shows, or is about to: those it loaded with, then each set it took since.
+    private var shownColorTokens: EngineColorTokens?
+    private var isSendingColorTokens = false
+    /// Counts the times the tools opened, which tells the answer to a send from tools that have closed since.
+    private var colorTokensSend = 0
+
+    /// The browser's script takes the new tokens for a front-end that loads from now on, and the open front-end takes them through the DevTools protocol. Tokens the tools already have are sent again only if the front-end did not take them. Tools without the look have no colors of Arch's to change.
+    func setColorTokens(_ colorTokens: EngineColorTokens) {
+        guard isOpen, let parts = frontendParts, parts.usesStyles, let current = self.colorTokens else { return }
+        if current != colorTokens {
+            self.colorTokens = colorTokens
+            let script = MainActor.assumeIsolated {
+                ChromiumDevToolsFrontend.script(usesStyles: parts.usesStyles, usesModules: parts.usesModules, seesThrough: parts.seesThrough, colorTokens: colorTokens)
+            }
+            webContents.setDevToolsFrontendScript(script)
+        }
+        sendColorTokens()
+    }
+
+    /// Sends the latest tokens to the open front-end, one set at a time, so that a newer set never lands before an older one. A front-end that has not run its script yet answers false and loads with the browser's script, which already carries them; one that the engine had already handed the older script, or whose session failed, answers false too and keeps the older tokens. So a set that was not taken counts as not shown: it goes out once more after half a second, and after that with the next `setColorTokens(_:)`.
+    private func sendColorTokens(isRetry: Bool = false) {
+        guard !isSendingColorTokens, isOpen, let colorTokens, colorTokens != shownColorTokens else { return }
+        isSendingColorTokens = true
+        let shownBefore = shownColorTokens
+        shownColorTokens = colorTokens
+        let send = colorTokensSend
+        let script = MainActor.assumeIsolated { Self.colorTokensScript(colorTokens) }
+        webContents.evaluateInDevToolsFrontend(script) { [weak self] succeeded in
+            guard let self, self.colorTokensSend == send else { return }
+            self.isSendingColorTokens = false
+            if succeeded || self.colorTokens != colorTokens {
+                if !succeeded { self.shownColorTokens = shownBefore }
+                return self.sendColorTokens()
+            }
+            self.shownColorTokens = shownBefore
+            guard !isRetry else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                guard let self, self.colorTokensSend == send else { return }
+                self.sendColorTokens(isRetry: true)
+            }
+        }
+    }
+
+    /// Replaces the color tokens of a front-end that shows Arch's look in tokens: the same CSS that `ChromiumDevToolsFrontend.script(colorTokens:)` passes as `window.__archColorTokensCSS`, in a style element of its own after the look's, whose custom properties every shadow tree inherits. A front-end without the look, or one that opened without tokens, is left alone. `archcolortokenschange` on the window tells Arch's scripts that draw with resolved colors, such as a canvas. The front-end's own canvases (the flame chart, the timeline's grid, the network waterfall) read colors that its theme support resolved once and keeps until the theme changes, so the script then reports a theme change as the browser does (`DevToolsAPI.colorThemeChanged`, the front-end's entry for its embedder): the front-end resolves its colors anew and those views draw again.
+    @MainActor private static func colorTokensScript(_ colorTokens: EngineColorTokens) -> String {
+        let css = ChromiumDevToolsFrontend.css(for: colorTokens)
+        return """
+        (() => {
+          if (!window.__archDevToolsFrontend || typeof window.__archColorTokensCSS !== 'string') { return false; }
+          const css = \(ChromiumDevToolsFrontend.javaScriptString(css));
+          let style = document.getElementById('arch-color-tokens');
+          if (!style) {
+            style = document.createElement('style');
+            style.id = 'arch-color-tokens';
+            document.head.append(style);
+          }
+          style.textContent = css;
+          window.__archColorTokensCSS = css;
+          for (const tell of [() => window.dispatchEvent(new Event('archcolortokenschange')), () => window.DevToolsAPI?.colorThemeChanged?.()]) {
+            try {
+              tell();
+            } catch (error) {
+              console.warn('Arch developer tools:', error);
+            }
+          }
+          return true;
+        })()
+        """
     }
     func close() { webContents.closeDevTools() }
     func captureView(completion: @escaping (NSImage?) -> Void) {
