@@ -118,6 +118,8 @@ public protocol EngineWebContents: AnyObject {
     var appliesUserStyleSheets: Bool { get }
     /// Replaces the user style sheets of the web contents' documents: those already open take the change at once, and every later document starts with them. On WebKit, a web contents and those its pages open share one set. Nothing happens on an engine that does not apply them.
     func setUserStyleSheets(_ sheets: [EngineUserStyleSheet])
+    /// Draws the pages' form controls, focus rings, classic scroll bars, and dark background as the system's web engine does (true, which every web contents starts with) or as the engine itself does. The open pages change in place. Nothing happens on an engine without a look of its own, as WebKit, or one that cannot switch (the default implementation).
+    func setUsesSystemFormControls(_ usesSystemFormControls: Bool)
     /// The requests that the request rules matched since the main frame's current document committed, oldest first, each once it finished; `clearing` empties the list after reading. None on an engine that does not apply them.
     func requestRecords(clearing: Bool) -> [EngineRequestRecord]
     /// Reads the main frame's visible text, up to `limit` characters, with its address, title, language, and selection. Fields and editable areas are never read. Fails with `EngineReadableContentError.unreadable` when the page has no document a script can read.
@@ -350,9 +352,13 @@ public protocol EngineDevTools: AnyObject {
     var isPlacedByApp: Bool { get }
     /// Called when the tools open in a view or close.
     var didChangeView: (() -> Void)? { get set }
+    /// Answers what the tools themselves ask the user, apart from the page's own questions. Tools whose engine shows its own panels never call it.
+    var uiDelegate: (any EngineDevToolsUIDelegate)? { get set }
     func open()
     /// Opens the tools in Arch's color tokens, for tools whose look the engine can change; others open as `open()` does.
     func open(colorTokens: EngineColorTokens)
+    /// Gives the open tools new color tokens, as when their tab's Space changes its tint or the tab moves to another Space: tools whose look the engine can change take them at once and keep them when their front-end loads again; others keep the look they opened with. Does nothing while the tools are closed.
+    func setColorTokens(_ colorTokens: EngineColorTokens)
     /// Whether the tools, as last opened, paint no surface of their own, so the app's view behind them shows: the app then draws nothing behind them but the window. Tools that paint their own surfaces return false.
     var showsViewBehind: Bool { get }
     func close()
@@ -360,8 +366,32 @@ public protocol EngineDevTools: AnyObject {
     func captureView(completion: @escaping (NSImage?) -> Void)
 }
 
+/// A dialog of the developer tools themselves, as when they ask before they clear the browser's cookies.
+public enum EngineDevToolsDialog: Equatable {
+    case alert(String), confirm(String), prompt(String, defaultText: String)
+}
+
+/// What the developer tools ask the user, for the window that shows them. Each completion is called once, and after the tools close it does nothing.
+public protocol EngineDevToolsUIDelegate: AnyObject {
+    /// Shows the dialog. `completion` takes whether the user accepted and, for a prompt, the text. The tools wait for it.
+    func devTools(_ devTools: any EngineDevTools, runDialog dialog: EngineDevToolsDialog, completion: @escaping (Bool, String?) -> Void)
+    /// The dialog that waits ended without an answer.
+    func devToolsDidCancelDialog(_ devTools: any EngineDevTools)
+    /// Shows a panel for files, a folder, or a place to save a file. The request names no asker, since no page asks. `completion` takes nil for a cancel.
+    func devTools(_ devTools: any EngineDevTools, runFileChooser request: EngineFileChooserRequest, completion: @escaping ([URL]?) -> Void)
+    /// Asks whether the tools may read and write the files in `folder`, which the user chose or the page named. The engine remembers a yes for the profile until the tools remove the folder.
+    func devTools(_ devTools: any EngineDevTools, requestAccessToFolder folder: URL, completion: @escaping (Bool) -> Void)
+    /// Shows a certificate, in DER encoding, followed by its issuers'.
+    func devTools(_ devTools: any EngineDevTools, showCertificates certificates: [Data])
+}
+
 extension EngineDevTools {
+    public var uiDelegate: (any EngineDevToolsUIDelegate)? {
+        get { nil }
+        set {}
+    }
     public func open(colorTokens: EngineColorTokens) { open() }
+    public func setColorTokens(_ colorTokens: EngineColorTokens) {}
     public var showsViewBehind: Bool { false }
     public func captureView(completion: @escaping (NSImage?) -> Void) { completion(nil) }
 }
@@ -580,6 +610,7 @@ extension EngineWebContents {
     public func setRequestRules(_ rules: [EngineRequestRule]) {}
     public var appliesUserStyleSheets: Bool { false }
     public func setUserStyleSheets(_ sheets: [EngineUserStyleSheet]) {}
+    public func setUsesSystemFormControls(_ usesSystemFormControls: Bool) {}
     public func requestRecords(clearing: Bool) -> [EngineRequestRecord] { [] }
 }
 

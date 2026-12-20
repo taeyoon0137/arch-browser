@@ -1491,6 +1491,16 @@
         }
       }
     },
+    "Allow Developer Tools to change files in this folder?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 도구가 이 폴더의 파일을 변경하도록 허용하겠습니까?"
+          }
+        }
+      }
+    },
     "Allow this extension more access?" : {
       "localizations" : {
         "ko" : {
@@ -2091,6 +2101,16 @@
         }
       }
     },
+    "Choose a folder for %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에서 사용할 폴더를 선택하세요."
+          }
+        }
+      }
+    },
     "Choose a folder for %@. The page receives every file in it." : {
       "localizations" : {
         "ko" : {
@@ -2687,6 +2707,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "개발자 도구"
+          }
+        }
+      }
+    },
+    "Developer Tools can read and change every file in “%@”." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 도구가 “%@”의 모든 파일을 읽고 변경할 수 있습니다."
           }
         }
       }
@@ -9421,12 +9451,12 @@
         }
       }
     },
-    "Shows this site as the engine draws it, without Arch’s system font." : {
+    "Shows this site as the engine draws it, without Arch’s default styles." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arch의 시스템 서체 없이 엔진이 그리는 그대로 이 사이트를 보여 줍니다."
+            "value" : "Arch의 기본 스타일 없이 엔진이 그리는 그대로 이 사이트를 보여 줍니다."
           }
         }
       }

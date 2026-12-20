@@ -6,7 +6,8 @@
 // The view draws on a canvas with its own projection. It offers dashed lines dropped from each element's corners to the
 // element it nests in, the box model's margin, border, and padding, element names with their IDs and classes, the
 // spacing between levels, the deepest level shown, the selected element's subtree alone, and colors by depth or by
-// the page's own backgrounds.
+// the page's own backgrounds. It shows the page's own document: a frame in the page shows as its element alone, without
+// the elements inside it.
 // Hovering a layer highlights its element in the page; clicking selects it in the Elements panel.
 (() => {
   if (window.__archDevToolsDOM3D || window.__archDevToolsUsesFrontendModules === false) {
@@ -17,8 +18,9 @@
   // The engine runs this script without a base URL of its own, so the front-end's modules load by their full address.
   const load = path => import(new URL(path, document.baseURI).href);
 
-  // The words come from the app, in its language (`window.__archDevToolsStrings`); these are its English source.
-  const text = {
+  // The words, in English, their source. The app passes its translations for every language it has
+  // (`window.__archDevToolsStringsByLanguage`), and the view shows the one for the tools' own language setting.
+  const english = {
     title: '3D View', refresh: 'Refresh', reset: 'Reset View', front: 'Face Front', connections: 'Connections',
     connectionsTip: 'Drop dashed lines from each element\u2019s corners to the element it nests in',
     boxModel: 'Box Model', boxModelTip: 'Show each element\u2019s margin, border, and padding', labels: 'Names',
@@ -28,9 +30,32 @@
     hint: 'Drag to turn \u00b7 Shift-drag or scroll to move \u00b7 Pinch or \u2318-scroll to zoom \u00b7 Click to select',
     empty: 'The page has no elements to show.', level: 'depth', padding: 'padding', margin: 'margin', children: 'children',
     capped: 'Showing the first 5,000 elements',
-    ...(window.__archDevToolsStrings ?? {}),
   };
-
+  let text = english;
+  // The words for the front-end's locale, such as `ko` or `en-US`: the app's table for that language, or English where
+  // the app has none. An app that passes one language alone (`window.__archDevToolsStrings`), or a front-end whose
+  // locale cannot be read, shows that language.
+  const wordsFor = locale => {
+    const byLanguage = window.__archDevToolsStringsByLanguage;
+    if (!byLanguage || !locale) {
+      return {...english, ...(window.__archDevToolsStrings ?? {})};
+    }
+    const wanted = String(locale).toLowerCase();
+    const language = tag => tag.toLowerCase().split('-')[0];
+    const names = Object.keys(byLanguage);
+    const name = names.find(tag => tag.toLowerCase() === wanted) ?? names.find(tag => tag.toLowerCase() === language(wanted)) ??
+        names.find(tag => language(tag) === language(wanted));
+    return {...english, ...(byLanguage.en ?? {}), ...(name ? byLanguage[name] : {})};
+  };
+  // The front-end settles its locale once, before it builds its window, from its Language setting.
+  const toolsLocale = async () => {
+    try {
+      const i18n = await load('./core/i18n/i18n.js');
+      return i18n.DevToolsLocale.DevToolsLocale.instance().locale;
+    } catch {
+      return null;
+    }
+  };
 
   // The box model's colors, as the front-end's own element highlight draws them.
   const boxColors = {
@@ -61,6 +86,7 @@
     if (!inspectorView || inspectorView.hasPanel('arch-3d-view')) {
       return;
     }
+    text = wordsFor(await toolsLocale());
     const settings = Common.Settings.Settings.instance();
     const setting = (name, value) => settings.createSetting(`arch-3d-view-${name}`, value);
     const options = {
@@ -96,18 +122,27 @@
         this.status = document.createElement('div');
         Object.assign(this.status.style, {
           flex: 'none', padding: '4px 8px', borderTop: '1px solid var(--sys-color-divider)',
-          color: 'var(--sys-color-on-surface-subtle)', fontFamily: 'var(--default-font-family)', fontSize: '11px',
+          color: 'var(--sys-color-on-surface-subtle)', fontFamily: 'var(--default-font-family)',
           whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
         });
         this.status.textContent = this.idleStatus();
         this.contentElement.append(this.status);
 
         new ResizeObserver(() => this.draw()).observe(this.host);
+        // The canvas holds the colors it was painted with, so it paints again when the front-end changes between its
+        // light and dark themes, which it marks with a class on the root element, and when the app replaces its color
+        // tokens in tools that are open, which the engine tells the window with this event.
+        new MutationObserver(() => this.draw()).observe(document.documentElement, {attributes: true, attributeFilter: ['class']});
+        window.addEventListener('archcolortokenschange', () => this.draw());
         this.installInput();
         const targetManager = SDK.TargetManager.TargetManager.instance();
         const refreshSoon = () => this.refreshSoon();
         for (const event of ['DocumentUpdated', 'NodeInserted', 'NodeRemoved', 'AttrModified', 'AttrRemoved']) {
           targetManager.addModelListener(SDK.DOMModel.DOMModel, event, refreshSoon);
+        }
+        // A page that changes size lays its elements out again without changing its document.
+        if (SDK.ResourceTreeModel?.ResourceTreeModel) {
+          targetManager.addModelListener(SDK.ResourceTreeModel.ResourceTreeModel, 'FrameResized', refreshSoon);
         }
         // The element selected in Elements shows outlined, and is the root of the subtree when only it shows.
         UI.Context.Context.instance().addFlavorChangeListener(SDK.DOMModel.DOMNode, event => {
@@ -155,7 +190,7 @@
         Object.assign(bar.style, {
           flex: 'none', display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 16px',
           padding: '4px 8px', borderBottom: '1px solid var(--sys-color-divider)',
-          fontFamily: 'var(--default-font-family)', fontSize: '11px', color: 'var(--sys-color-on-surface)',
+          fontFamily: 'var(--default-font-family)', color: 'var(--sys-color-on-surface)',
         });
         const slider = (title, min, max, value, onInput) => {
           const label = document.createElement('label');
@@ -166,7 +201,6 @@
           input.max = String(max);
           input.value = String(value);
           input.style.width = '110px';
-          input.style.accentColor = 'var(--sys-color-primary)';
           const shown = document.createElement('span');
           Object.assign(shown.style, {minWidth: '2.5em', color: 'var(--sys-color-on-surface-subtle)'});
           input.addEventListener('input', () => onInput(Number(input.value), shown));
@@ -195,8 +229,8 @@
           option.textContent = title;
           select.append(option);
         }
+        // The menu keeps the front-end's own look for a select, its arrow included.
         select.value = options.colors.get();
-        Object.assign(select.style, {font: 'inherit', color: 'inherit', background: 'var(--sys-color-cdt-base-container)'});
         select.addEventListener('change', () => {
           options.colors.set(select.value);
           this.draw();
@@ -209,6 +243,11 @@
       wasShown() {
         super.wasShown();
         void this.refresh().catch(() => {});
+      }
+
+      willHide() {
+        this.hover(null);
+        super.willHide();
       }
 
       resetCamera(draw = true) {
@@ -283,12 +322,19 @@
         this.hovered = item;
         if (item) {
           this.describe(item);
-          new SDK.DOMModel.DeferredDOMNode(item.target, item.backendNodeId).highlight();
         } else {
-          SDK.OverlayModel.OverlayModel.hideDOMNodeHighlight();
           this.status.textContent = this.idleStatus();
         }
         this.draw();
+        // The page's highlight comes last, so that a front-end that refuses it leaves the view itself right.
+        try {
+          if (item) {
+            new SDK.DOMModel.DeferredDOMNode(item.target, item.backendNodeId).highlight();
+          } else {
+            SDK.OverlayModel.OverlayModel.hideDOMNodeHighlight(SDK.TargetManager.TargetManager.instance());
+          }
+        } catch {
+        }
       }
 
       // The hint, and that only the first 5,000 elements show when the page has more.
@@ -347,7 +393,13 @@
         }
         this.ratio = ratio;
         this.read(target, response.documents[0], response.strings);
-        if (!this.hovered) {
+        // The items are new ones: the layer under the pointer is the new item for the same element, or none.
+        const hovered = this.hovered && this.allItems.find(item => item.backendNodeId === this.hovered.backendNodeId);
+        if (hovered) {
+          this.hovered = hovered;
+          this.describe(hovered);
+        } else {
+          this.hover(null);
           this.status.textContent = this.idleStatus();
         }
         this.layout();
@@ -355,6 +407,7 @@
       }
 
       // Reads the snapshot into one item for each element with a box, with its depth among the elements it nests in.
+      // The snapshot's first document is the page's own; the documents of its frames stay out.
       read(target, snapshot, strings) {
         const {nodes, layout} = snapshot;
         const string = index => index >= 0 ? strings[index] : '';
@@ -458,11 +511,14 @@
         return {
           text: value('--sys-color-on-surface') || 'CanvasText',
           subtle: value('--sys-color-on-surface-subtle') || 'GrayText',
-          background: value('--sys-color-cdt-base-container') || 'Canvas',
+          // The window's surface itself: while the window shows through the tools, the front-end's surface is clear.
+          background: value('--arch-surface-window') || value('--sys-color-cdt-base-container') || 'Canvas',
           accent: value('--sys-color-primary') || 'AccentColor',
           onAccent: value('--arch-on-accent') || value('--sys-color-on-primary') || 'AccentColorText',
           dark: document.documentElement.classList.contains('theme-with-dark-background'),
           mono: value('--monospace-font-family') || 'monospace',
+          // The size of the front-end's own code text, as the Elements tree shows names: 11 on macOS.
+          monoSize: parseFloat(value('--monospace-font-size')) || 11,
         };
       }
 
@@ -632,8 +688,9 @@
 
         // Names at each layer's top left corner, nearest first, leaving out names that would overlap.
         if (options.labels.get()) {
-          context.font = `10px ${theme.mono}`;
+          context.font = `${theme.monoSize}px ${theme.mono}`;
           context.textBaseline = 'top';
+          const labelHeight = theme.monoSize + 4;
           const taken = [];
           const overlaps = box => taken.some(other => box[0] < other[2] && box[2] > other[0] && box[1] < other[3] &&
                                                          box[3] > other[1]);
@@ -646,7 +703,7 @@
             }
             const label = layer.item.label;
             const labelWidth = Math.min(context.measureText(label).width, 220) + 8;
-            const box = [x, y - 15, x + labelWidth, y - 1];
+            const box = [x, y - labelHeight - 1, x + labelWidth, y - 1];
             if (overlaps(box) && layer.item !== this.hovered && !isSelected) {
               continue;
             }
@@ -654,11 +711,11 @@
             context.fillStyle = isSelected ? theme.accent : theme.background;
             context.globalAlpha = 0.9;
             context.beginPath();
-            context.roundRect(box[0], box[1], labelWidth, 14, 3);
+            context.roundRect(box[0], box[1], labelWidth, labelHeight, 3);
             context.fill();
             context.globalAlpha = 1;
             context.fillStyle = isSelected ? theme.onAccent : `hsl(${hue(layer.item)} 70% ${theme.dark ? 72 : 38}%)`;
-            context.fillText(label, x + 4, y - 13, 212);
+            context.fillText(label, x + 4, box[1] + 2, 212);
           }
         }
       }

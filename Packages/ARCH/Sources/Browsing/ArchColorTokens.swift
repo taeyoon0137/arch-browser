@@ -2,7 +2,7 @@
 // current Space's tint and each appearance. Surfaces and the divider come from `SpaceTheme`, control fills from
 // `ArchControlColors`, text from Arch's label colors and the accent from the system's, and the syntax palette from
 // `SyntaxPalette`, which native code blocks read too. Web screens read them as CSS custom properties named `--arch-<role>` (`EngineColorTokens.css`); Chromium's
-// developer tools take them through `EngineDevTools.open(colorTokens:)`.
+// developer tools take them through `EngineDevTools.open(colorTokens:)` and, while open, `setColorTokens(_:)`.
 import AppKit
 import ARCHEngine
 import Controls

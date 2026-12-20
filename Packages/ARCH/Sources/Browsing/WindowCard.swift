@@ -22,12 +22,15 @@ public struct WindowCard {
         public var isDestructive: Bool
         /// A field that must hold more than spaces before the button acts, as Create needs a Persona's name.
         public var requiredFieldID: String?
+        /// Stays dimmed for a moment after the card shows, so that a key pressed for something else does not grant anything (`PromptArming`).
+        public var needsArming: Bool
 
-        public init(id: String, title: String, isDestructive: Bool = false, requiredFieldID: String? = nil) {
+        public init(id: String, title: String, isDestructive: Bool = false, requiredFieldID: String? = nil, needsArming: Bool = false) {
             self.id = id
             self.title = title
             self.isDestructive = isDestructive
             self.requiredFieldID = requiredFieldID
+            self.needsArming = needsArming
         }
     }
 
@@ -120,7 +123,7 @@ public struct WindowCard {
                                     identity: PromptIdentity(icon: appIcon.map(PromptIcon.image) ?? .symbol("macwindow"), name: "Arch", isSecure: false),
                                     glyph: symbol.map { .symbol($0, tint: tint.promptTint, label: title) },
                                     title: title, message: message, fields: promptFields, focusedFieldID: firstTextField?.id,
-                                    buttons: buttons.map { PromptButton(id: $0.id, title: $0.title, isDestructive: $0.isDestructive, requiredFieldID: $0.requiredFieldID) },
+                                    buttons: buttons.map { PromptButton(id: $0.id, title: $0.title, isDestructive: $0.isDestructive, needsArming: $0.needsArming, requiredFieldID: $0.requiredFieldID) },
                                     defaultButtonID: defaultButtonID, cancelButtonID: cancelButtonID)
         content.wrapsTitle = true
         return content

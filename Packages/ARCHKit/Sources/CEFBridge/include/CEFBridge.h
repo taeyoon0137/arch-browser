@@ -661,6 +661,22 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)cefBrowserDevToolsDidOpenView:(NSView *)view;
 /// Reports that the developer tools closed. When they close on their own, their front-end has already left the view that `cefBrowserDevToolsDidOpenView:` reported; when the browser closes first, CEF takes it out right after this call. Do not reuse the view: new tools open in a new one.
 - (void)cefBrowserDevToolsDidClose;
+/// Asks the app to show an `alert`, `confirm`, or `prompt` of the browser's developer tools, apart from the page's dialogs: both can wait at once, and a navigation of the page ends neither. Call `completion` once with whether the user accepted and, for a prompt, the text; releasing the block unanswered declines. Sent only with an engine that has `ARCH_CEF_DEVTOOLS_JSDIALOG_API`; with an older one Chromium shows its own dialog.
+- (void)cefBrowserRunDevToolsDialog:(ARCHCEFDialogKind)kind
+                            message:(NSString *)message
+                        defaultText:(NSString *)defaultText
+                         completion:(void (^)(BOOL accepted, NSString *_Nullable text))completion;
+/// The developer tools' dialog ended without an answer, as when they closed. Its card should close.
+- (void)cefBrowserDidCancelDevToolsDialog;
+/// Asks the app to show its panel for a file chooser of the browser's developer tools, as `cefBrowserRunFileChooser:` does for the page's. Sent only with an engine that has `ARCH_CEF_DEVTOOLS_FILE_DIALOG_API`; with an older one the tools' choosers come as the page's.
+- (void)cefBrowserRunDevToolsFileChooser:(ARCHCEFFileChooserMode)mode
+                              defaultPath:(NSString *)defaultPath
+                            acceptedTypes:(NSArray<NSString *> *)acceptedTypes
+                               completion:(void (^)(NSArray<NSString *> *_Nullable paths))completion;
+/// Asks whether the browser's developer tools may read and write the files in the folder at `path`, which the user chose or dropped there, or the page named. Call `decision` once; releasing the block unanswered denies. The browser's profile remembers an allowed folder until the tools remove it. Sent only with an engine that has `ARCH_CEF_DEVTOOLS_DIRECTORY_ACCESS_API`; an older one denies every folder.
+- (void)cefBrowserDevToolsDidRequestAccessToFolder:(NSString *)path decision:(void (^)(BOOL allow))decision NS_SWIFT_NAME(cefBrowserDevToolsDidRequestAccess(toFolder:decision:));
+/// Reports that the browser's developer tools ask to show a certificate: its DER encoding, then its issuers'. Sent only with an engine that has `ARCH_CEF_DEVTOOLS_IN_VIEW_CERTIFICATE_API`.
+- (void)cefBrowserDevToolsDidRequestCertificateViewer:(NSArray<NSData *> *)certificates NS_SWIFT_NAME(cefBrowserDevToolsDidRequestCertificateViewer(_:));
 /// Reports that a video of the page entered picture in picture, which Chromium's own window then does not show. `naturalSize` is the video's size in pixels. `sourceRect` is where the page showed the video, in points from the top left of the browser's view; for a video in a frame of another site's process, it is relative to that frame. Frames follow until `cefBrowserDidStopPictureInPicture`. Another video of the page that enters picture in picture meanwhile takes the first one's place without a new report.
 - (void)cefBrowserDidStartPictureInPictureWithNaturalSize:(NSSize)naturalSize sourceRect:(NSRect)sourceRect NS_SWIFT_NAME(cefBrowserDidStartPictureInPicture(naturalSize:sourceRect:));
 /// Reports a frame of the video in picture in picture: an IOSurface in BGRA, of which only `contentRect`, in pixels from the surface's top left, holds the video. The surface keeps its contents until three later frames have arrived or `cefBrowserDidStopPictureInPicture` has returned, so it can be displayed without a copy. Retain it to use it after this call.
@@ -748,6 +764,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
                           delegate:(id<ARCHCEFBrowserDelegate>)delegate;
 /// Whether the engine the bridge was built with inserts user style sheets (`CefFrame::InsertUserStyleSheet`, Arch's engine change behind `ARCH_CEF_USER_STYLE_SHEET_API`). Without it, `setUserStyleSheets:` keeps the sheets and sends the renderers nothing.
 @property (class, nonatomic, readonly) BOOL supportsUserStyleSheets;
+/// Whether the pages' form controls, focus rings, classic scroll bars, and dark background take the look of the system's web engine, YES at first, or Chromium's own. The open pages change in place, and a popup starts with its opener's value. Does nothing with an engine without `ARCH_CEF_SYSTEM_FORM_CONTROLS_API`, which draws Chromium's own.
+@property (nonatomic) BOOL usesSystemFormControls;
 /// The delegate given at creation. A popup has none until its opener's delegate adopts it.
 @property (nonatomic, weak, nullable) id<ARCHCEFBrowserDelegate> delegate;
 /// The view that the browser's view fills: the one given at creation or, for a popup, a container of its opener's size.
@@ -827,6 +845,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
                              completion:(void (^)(NSData *_Nullable pngData))completion NS_SWIFT_NAME(captureScreenshot(beyondViewport:completion:));
 /// Captures this browser's developer tools, while they show in the view that `cefBrowserDevToolsDidOpenView:` reported, as PNG through the DevTools protocol: the page's DevTools client attaches to the tools' front-end, which marks itself with this browser's identifier, captures it, and detaches. Calls `completion` once on the main thread, with nil when the tools are closed or the front-end is not found or not captured.
 - (void)captureDevToolsWithCompletion:(void (^)(NSData *_Nullable pngData))completion NS_SWIFT_NAME(captureDevTools(completion:));
+/// Runs `script` in the front-end of this browser's developer tools, while they show in the view that `cefBrowserDevToolsDidOpenView:` reported, with the front-end's own privileges: the page's DevTools client attaches to the front-end as `captureDevToolsWithCompletion:` does, evaluates the script, and detaches. For what changes after the tools opened, such as the app's colors; `devToolsFrontendScript` covers a front-end that loads later. Calls `completion` once on the main thread, with NO when the tools are closed, the front-end is not found or has not run `devToolsFrontendScript` yet, or the script throws.
+- (void)evaluateInDevToolsFrontend:(NSString *)script completion:(void (^)(BOOL succeeded))completion NS_SWIFT_NAME(evaluateInDevToolsFrontend(_:completion:));
 /// Opens Chromium's developer tools for this browser inside a view that the bridge makes and reports through `cefBrowserDevToolsDidOpenView:`, or focuses the open tools. Does nothing while the tools close, from when `hasDevTools` turns NO until `cefBrowserDevToolsDidClose`.
 /// JavaScript that runs in the front-end of this browser's developer tools each time the front-end's document has loaded, with the front-end's own privileges. Nil runs nothing. Each browser keeps its own, so a front-end that reloads gets the script its tools opened with.
 @property (nonatomic, copy, nullable) NSString *devToolsFrontendScript;
