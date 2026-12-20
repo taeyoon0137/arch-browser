@@ -44,8 +44,8 @@ import Foundation
     public let acting = AgentActingState()
     /// Keep Mac Awake While Agents Work and the agents' own holds (`AgentKeepAwake.swift`).
     public let keepAwake: AgentKeepAwake
-    /// Outside programs' calls that run now, by grant, which count as work for Keep Mac Awake While Agents Work.
-    private var outsideWork: [UUID: Int] = [:]
+    /// Outside programs' calls that run now, by grant, which count as work for Keep Mac Awake While Agents Work and show the client as working in the agents indicator and the agent panel's list.
+    @Published private var outsideWork: [UUID: Int] = [:]
     private var hookCLIs: [UUID: AgentHookCLIRun] = [:]
     /// Shell hook runs by their run's ID, whose `arch-cli` presents `ARCH_HOOK_TICKET` (`docs/hooks.md`, Shell scripts).
     private var shellHookRuns: [UUID: ShellHookRunAccess] = [:]
@@ -1556,10 +1556,13 @@ import Foundation
     /// Called at the end of Stop All Agents, from any menu, so that the app shell pauses the agent hooks too.
     public var didStopAll: (() -> Void)?
 
-    /// Whether any agent acts now: a session's turn runs or an outside client is connected, for the bottom bar's indicator.
+    /// Whether any agent acts now, for the agents indicator: a session's turn runs, an outside client's call runs, or an outside client's card waits. A client that is only connected does not act.
     public var isAnyAgentActing: Bool {
-        runService?.isRunning == true || sessions.contains { $0.isTurnRunning } || !connectedGrantIDs.isEmpty || !pluginGrants.isEmpty
+        runService?.isRunning == true || sessions.contains { $0.isTurnRunning } || !outsideWork.isEmpty || !outsideCards.isEmpty
     }
+
+    /// The outside clients whose calls run now, by grant.
+    public var workingClientIDs: Set<UUID> { Set(outsideWork.keys) }
 
     /// The spaces with a session that waits for the user, whose symbols in the bottom bar show a dot.
     public var spacesWaitingForUser: Set<UUID> {
