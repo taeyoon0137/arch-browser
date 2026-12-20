@@ -33,8 +33,10 @@ import Sparkle
               (bundle.object(forInfoDictionaryKey: "SUPublicEDKey") as? String)?.isEmpty == false else { return nil }
         let readyDelegate = UpdateReadyDelegate()
         readyDelegate.onReady = onUpdateReady
-        let wasPrepared = PreparedUpdateRecord.take(running: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+        let preparedBuild = PreparedUpdateRecord.take(running: bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String)
+        let wasPrepared = preparedBuild != nil
         let driver = PreparedUpdateDriver(hostBundle: bundle, delegate: nil)
+        readyDelegate.onCycleFinished = { [weak driver] in driver?.endLaunchCheck() }
         let updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: driver, delegate: readyDelegate)
         do {
             try updater.start()
@@ -70,10 +72,10 @@ import Sparkle
             },
         ]
         // Sparkle recommends a launch check right after the updater starts, before its own cycle begins in the next run loop.
-        if wasPrepared, updater.automaticallyChecksForUpdates, !updater.sessionInProgress {
+        if let preparedBuild, updater.automaticallyChecksForUpdates, !updater.sessionInProgress {
             // The check asks for an installer that still holds the update first, and gets the update again when its installer is gone.
             Self.log.notice("An update was ready when Arch last quit and is not installed")
-            driver.appliesPreparedUpdate()
+            driver.appliesPreparedUpdate(build: preparedBuild)
             updater.checkForUpdatesInBackground()
         } else {
             checkInBackgroundIfDue()
@@ -127,6 +129,12 @@ import Sparkle
 /// Takes over an update that Sparkle downloaded in the background and prepared to install on quit, so that Sparkle shows no alert for it. The update still installs when Arch quits; the immediate installation block installs it and relaunches Arch now.
 @MainActor private final class UpdateReadyDelegate: NSObject, SPUUpdaterDelegate {
     var onReady: ((String, @escaping () -> Void) -> Void)?
+    /// Called when a check and all that followed from it ends.
+    var onCycleFinished: (() -> Void)?
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        onCycleFinished?()
+    }
 
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem, immediateInstallationBlock immediateInstallHandler: @escaping () -> Void) -> Bool {
         guard let onReady else { return false }
@@ -142,28 +150,45 @@ private enum PreparedUpdateRecord {
 
     static func save(build: String) { UserDefaults.standard.set(build, forKey: defaultsKey) }
 
-    /// Whether an update newer than `build` was ready when Arch last ran. The record goes away with the answer, so a launch acts on it once, whatever comes of it.
-    static func take(running build: String?) -> Bool {
+    /// The build of the update that was ready when Arch last ran, if it is newer than `build`. The record goes away with the answer, so a launch acts on it once, whatever comes of it.
+    static func take(running build: String?) -> String? {
         defer { UserDefaults.standard.removeObject(forKey: defaultsKey) }
-        guard let build, let prepared = UserDefaults.standard.string(forKey: defaultsKey) else { return false }
-        return SUStandardVersionComparator.default.compareVersion(build, toVersion: prepared) == .orderedAscending
+        guard let build, let prepared = UserDefaults.standard.string(forKey: defaultsKey),
+              SUStandardVersionComparator.default.compareVersion(build, toVersion: prepared) == .orderedAscending else { return nil }
+        return prepared
     }
 }
 
 /// Sparkle's standard windows, except that an update that was ready before the launch, and whose installer still runs, is applied without a question, and that nothing shows when that fails: the running version goes on, with a line in the log.
-/// Only the first seconds of a launch count: an update found later is Sparkle's to show, so that Arch never restarts while the user works in it.
+/// Only that build counts, in the first seconds of a launch and until the launch check ends or the user checks for updates. Any other update, and every error after that, is Sparkle's to show, so that Arch never restarts while the user works in it.
 @MainActor private final class PreparedUpdateDriver: SPUStandardUserDriver {
     private static let log = Logger(subsystem: "xyz.taeyoon.arch", category: "Updates")
     private static let launchInterval: TimeInterval = 5
     private var deadline: Date?
-    private var isLaunching: Bool { deadline.map { Date() < $0 } ?? false }
+    /// The build that was ready before the launch, while the launch check may still apply it.
+    private var preparedBuild: String?
+    private var isLaunching: Bool { preparedBuild != nil && deadline.map { Date() < $0 } ?? false }
 
-    /// Applies the update that an installer still holds, if the check that starts now finds one.
-    func appliesPreparedUpdate() { deadline = Date().addingTimeInterval(Self.launchInterval) }
+    /// Applies the update to `build` that an installer still holds, if the check that starts now finds it.
+    func appliesPreparedUpdate(build: String) {
+        preparedBuild = build
+        deadline = Date().addingTimeInterval(Self.launchInterval)
+    }
+
+    /// Ends the launch's handling, when its check ends or gives way to an update or a check that is the user's to see.
+    func endLaunchCheck() {
+        preparedBuild = nil
+        deadline = nil
+    }
+
+    override func showUserInitiatedUpdateCheck(cancellation: @escaping () -> Void) {
+        endLaunchCheck()
+        super.showUserInitiatedUpdateCheck(cancellation: cancellation)
+    }
 
     override func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState, reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        guard isLaunching, state.stage == .installing, !state.userInitiated else {
-            deadline = nil
+        guard isLaunching, state.stage == .installing, !state.userInitiated, appcastItem.versionString == preparedBuild else {
+            endLaunchCheck()
             return super.showUpdateFound(with: appcastItem, state: state, reply: reply)
         }
         Self.log.notice("Applying the update to \(appcastItem.versionString, privacy: .public) that was ready before the launch")
@@ -177,7 +202,7 @@ private enum PreparedUpdateRecord {
 
     override func showUpdaterError(_ error: any Error, acknowledgement: @escaping () -> Void) {
         guard isLaunching else { return super.showUpdaterError(error, acknowledgement: acknowledgement) }
-        deadline = nil
+        endLaunchCheck()
         Self.log.error("The update was not applied at launch: \(error.localizedDescription, privacy: .public)")
         acknowledgement()
     }
