@@ -2125,22 +2125,38 @@ public enum BrowserWindowKind {
 
     public func toggleSidebar() { isSidebarVisible.toggle() }
 
+    /// Opens the library for its button or shortcut: on Downloads while the button marks new downloads, and otherwise on the tab the window shows last.
+    private func openLibrary() {
+        if !session.unseenDownloadIDs.isEmpty, libraryTab != .downloads {
+            // The list is already there as the library comes in; only a choice between the tabs slides.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { libraryTab = .downloads }
+        }
+        isLibraryVisible = true
+    }
+
+    /// Opens or closes the library where it is, as in the floating sidebar's card.
+    func toggleLibraryInPlace() {
+        if isLibraryVisible { isLibraryVisible = false } else { openLibrary() }
+    }
+
     /// A small window shows the library in its main window. A main window with its sidebar hidden reveals both together.
     public func toggleLibrary() {
         guard !isPrivate else { return }
         if kind == .small {
             let main = session.sidebarTarget()
             main.isSidebarVisible = true
-            main.isLibraryVisible = true
+            main.openLibrary()
             main.nsWindow?.makeKeyAndOrderFront(nil)
             return
         }
         guard isSidebarVisible else {
             isSidebarVisible = true
-            isLibraryVisible = true
+            openLibrary()
             return
         }
-        isLibraryVisible.toggle()
+        toggleLibraryInPlace()
     }
 
     /// History menu commands use the same list as the library's History tab.
