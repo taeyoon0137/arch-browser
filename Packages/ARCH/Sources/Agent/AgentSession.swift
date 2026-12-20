@@ -101,7 +101,32 @@ extension AgentAPISession: AgentSessionRunning {
     /// The model that holds the conversation, from its first output on.
     @Published public private(set) var model: AIModelRef?
     @Published public private(set) var state = State.starting
-    @Published private(set) var transcript = AgentTranscript()
+    // Keep every delta available to tools and archives immediately. Only coalesce redraws
+    // of a growing row. Its first text, new rows and turn boundaries publish synchronously.
+    private var pendingRedraw: Task<Void, Never>?
+    private var nextRedraw = ContinuousClock.now
+    private(set) var transcript = AgentTranscript() {
+        willSet {
+            if newValue.isStreaming, newValue.items.count == transcript.items.count, .now < nextRedraw {
+                guard pendingRedraw == nil else { return }
+                pendingRedraw = Task { [weak self, nextRedraw] in
+                    do { try await Task.sleep(until: nextRedraw, clock: .continuous) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    self?.publishTranscript()
+                }
+            } else {
+                pendingRedraw?.cancel()
+                publishTranscript()
+            }
+        }
+    }
+
+    private func publishTranscript() {
+        pendingRedraw = nil
+        nextRedraw = .now + .milliseconds(16)
+        objectWillChange.send()
+    }
+
     /// Unsent text shared by the windows showing this conversation, held only for the session's lifetime.
     @Published var messageDraft = ""
     /// The files attached to the message field's draft, which Send adds to the message as paths (`AgentAttachedFiles.message`).

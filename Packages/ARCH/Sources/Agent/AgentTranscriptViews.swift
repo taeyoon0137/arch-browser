@@ -479,9 +479,10 @@ struct AgentMarkdownText: View {
 
     /// One selection across every block of the reply (`AgentReplySelection`).
     @State private var selection = AgentReplySelection()
+    @State private var parser = Parser()
 
     var body: some View {
-        let pieces = Self.pieces(of: Self.parse(text))
+        let pieces = parser.pieces(for: text)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(pieces.enumerated()), id: \.offset) { index, piece in
                 Group {
@@ -670,9 +671,36 @@ struct AgentMarkdownText: View {
         }
     }
 
-    /// The blocks of the text, with footnote marks numbered in the order they are first cited and their notes gathered at the end.
-    static func parse(_ text: String) -> [Block] {
-        var blocks = blocks(of: text)
+    /// Reuse a completed prefix while a reply grows. A view can also be reused for unrelated text.
+    final class Parser {
+        private var source = ""
+        private var rendered: [Piece] = []
+        private var completed = ""
+        private var prefix: [Block] = []
+        private var mayHaveFootnotes = false
+
+        func pieces(for text: String) -> [Piece] {
+            if text == source { return rendered }
+            if !completed.isEmpty, String(text.utf8.prefix(completed.utf8.count)) != completed {
+                completed = ""
+                prefix = []
+                mayHaveFootnotes = false
+            }
+            let tail = String(decoding: text.utf8.dropFirst(completed.utf8.count), as: UTF8.self)
+            let blocks = AgentMarkdownText.blocks(of: tail, after: prefix) { length, complete in
+                self.completed += String(decoding: tail.utf8.prefix(length), as: UTF8.self)
+                self.prefix = complete
+            }
+            source = text
+            // Definitions at the end can renumber references anywhere in the reply.
+            mayHaveFootnotes = mayHaveFootnotes || tail.contains("[^")
+            rendered = AgentMarkdownText.pieces(of: mayHaveFootnotes ? resolvingFootnotes(blocks) : blocks)
+            return rendered
+        }
+    }
+
+    static func resolvingFootnotes(_ raw: [Block]) -> [Block] {
+        var blocks = raw
         // Footnote definitions leave the flow; each mark becomes its note's number, raised.
         var definitions: [String: String] = [:]
         blocks.removeAll { block in
@@ -778,8 +806,10 @@ struct AgentMarkdownText: View {
         return result
     }
 
-    static func blocks(of text: String) -> [Block] {
-        var blocks: [Block] = []
+    private static func blocks(of text: String, after prefix: [Block], checkpoint: (Int, [Block]) -> Void) -> [Block] {
+        var blocks = prefix
+        var boundary: (line: Int, count: Int, last: Block)?
+        var openFormula = false
         var paragraph: [String] = []
         func flush() {
             if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))) }
@@ -843,10 +873,16 @@ struct AgentMarkdownText: View {
                         index = lookahead
                         continue
                     }
+                    // A later closing delimiter can absorb blank lines and everything after them.
+                    openFormula = true
                 }
             }
             if trimmed.isEmpty {
                 flush()
+                // Only a terminated blank line outside a block is a safe place to resume.
+                if !openFormula, index < lines.count, let last = blocks.last {
+                    boundary = (index, blocks.count, last)
+                }
                 continue
             }
             // An indented code block: four spaces or a tab, not inside a paragraph or a list.
@@ -934,6 +970,13 @@ struct AgentMarkdownText: View {
             }
         }
         flush()
+        if let boundary {
+            let length = lines.prefix(boundary.line).reduce(0) { $0 + $1.utf8.count + 1 }
+            // A continuation below the blank line may have extended the last list item.
+            var complete = Array(blocks.prefix(boundary.count - 1))
+            complete.append(boundary.last)
+            checkpoint(length, complete)
+        }
         return blocks
     }
 

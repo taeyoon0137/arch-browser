@@ -40,17 +40,19 @@ extension AgentMarkdownText {
     /// The blocks with each run of consecutive prose blocks gathered into one piece.
     static func pieces(of blocks: [Block]) -> [Piece] {
         var pieces: [Piece] = []
+        var run: [Block] = []
         for block in blocks {
             if isProse(block) {
-                if case .prose(let run)? = pieces.last {
-                    pieces[pieces.count - 1] = .prose(run + [block])
-                } else {
-                    pieces.append(.prose([block]))
-                }
+                run.append(block)
             } else {
+                if !run.isEmpty {
+                    pieces.append(.prose(run))
+                    run = []
+                }
                 pieces.append(.block(block))
             }
         }
+        if !run.isEmpty { pieces.append(.prose(run)) }
         return pieces
     }
 }
@@ -65,7 +67,13 @@ struct AgentProseText: NSViewRepresentable {
     @Environment(\.openURL) private var openURL
 
     final class Coordinator {
-        var drawn: (blocks: [AgentMarkdownText.Block], textStyle: NSFont.TextStyle, isSecondary: Bool)?
+        var blocks: [AgentMarkdownText.Block] = []
+        var textStyle: NSFont.TextStyle?
+        var isSecondary = false
+        // TextKit uses UTF-16. The accessibility label expands markers and formulas independently.
+        var ends: [(storage: Int, label: Int)] = []
+        var label = ""
+        var measured: CGSize?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -77,38 +85,79 @@ struct AgentProseText: NSViewRepresentable {
     func updateNSView(_ view: AgentMathTextView, context: Context) {
         view.openLink = { openURL($0) }
         view.join(context.environment)
-        // A streaming reply updates often; the text is built again only when its blocks change.
-        if let drawn = context.coordinator.drawn, drawn.blocks == blocks, drawn.textStyle == textStyle, drawn.isSecondary == isSecondary { return }
-        context.coordinator.drawn = (blocks, textStyle, isSecondary)
-        let content = Self.attributedText(blocks: blocks, inline: inline, textStyle: textStyle, isSecondary: isSecondary)
-        view.textStorage?.setAttributedString(content)
-        view.setAccessibilityLabel(AgentMathTextView.plainText(of: content, in: NSRange(location: 0, length: content.length)))
+        update(view, coordinator: context.coordinator)
+    }
+
+    func update(_ view: AgentMathTextView, coordinator: Coordinator) {
+        guard let storage = view.textStorage else { return }
+        // A later delimiter or footnote can change earlier blocks. Keep only the identical prefix.
+        var first = 0
+        if coordinator.textStyle == textStyle, coordinator.isSecondary == isSecondary {
+            while first < min(blocks.count, coordinator.blocks.count), blocks[first] == coordinator.blocks[first] {
+                first += 1
+            }
+            if first == blocks.count, first == coordinator.blocks.count { return }
+        }
+        coordinator.blocks = blocks
+        coordinator.textStyle = textStyle
+        coordinator.isSecondary = isSecondary
+        coordinator.ends.removeSubrange(first...)
+        let offset = coordinator.ends.last?.storage ?? 0
+        let labelLength = coordinator.ends.last?.label ?? 0
+        let labelEnd = coordinator.label.utf8.index(coordinator.label.startIndex, offsetBy: labelLength)
+        coordinator.label.removeSubrange(labelEnd...)
+        let tail = attributedText(from: first, after: storage, offset: offset, coordinator: coordinator)
+        let replaced = NSRange(location: offset, length: storage.length - offset)
+        // After a partial deletion TextKit can retain the height of the removed lines.
+        if tail.length < replaced.length {
+            let content = NSMutableAttributedString(attributedString: storage.attributedSubstring(from: NSRange(location: 0, length: offset)))
+            content.append(tail)
+            storage.setAttributedString(content)
+        } else {
+            storage.replaceCharacters(in: replaced, with: tail)
+        }
+        view.setAccessibilityLabel(coordinator.label)
+        coordinator.measured = nil
         view.invalidateIntrinsicContentSize()
         view.contentDidChange()
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView view: AgentMathTextView, context: Context) -> CGSize? {
-        view.fittingSize(for: proposal)
+        if let measured = context.coordinator.measured, proposal.width == measured.width, view.frame.size == measured {
+            return measured
+        }
+        let size = view.fittingSize(for: proposal)
+        context.coordinator.measured = size
+        return size
     }
 
     /// The space a list's nesting adds per level, as the SwiftUI layout pads it.
     static let depthIndent: CGFloat = 16
 
     /// The blocks as one attributed string: each block a paragraph whose spacing before it is the panel's spacing between the two blocks, with a line break inside a block kept as a line separator so that it does not start a paragraph.
-    static func attributedText(blocks: [AgentMarkdownText.Block], inline: @escaping (String) -> AttributedString, textStyle: NSFont.TextStyle, isSecondary: Bool) -> NSAttributedString {
+    private func attributedText(from first: Int, after storage: NSTextStorage, offset: Int, coordinator: Coordinator) -> NSAttributedString {
         let result = NSMutableAttributedString()
-        for (index, block) in blocks.enumerated() {
-            let piece = NSMutableAttributedString(attributedString: text(of: block, inline: inline, textStyle: textStyle, isSecondary: isSecondary))
+        for index in first..<blocks.count {
+            let block = blocks[index]
+            let start = result.length
+            defer {
+                let range = NSRange(location: start, length: result.length - start)
+                coordinator.label += AgentMathTextView.plainText(of: result, in: range)
+                coordinator.ends.append((offset + result.length, coordinator.label.utf8.count))
+            }
+            let piece = NSMutableAttributedString(attributedString: Self.text(of: block, inline: inline, textStyle: textStyle, isSecondary: isSecondary))
             piece.mutableString.replaceOccurrences(of: "\n", with: "\u{2028}", options: [], range: NSRange(location: 0, length: piece.length))
             guard piece.length > 0 else { continue }
             // TextKit 2 adds a paragraph's line spacing above its first line too, so the spacing before it is what remains of the panel's spacing.
             let style = (piece.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
-            if index > 0, result.length > 0 {
+            if index > 0, offset + result.length > 0 {
                 let previous = blocks[index - 1]
                 let spacing = AgentMarkdownText.spacing(before: block, after: previous)
                 style.paragraphSpacingBefore = max(0, spacing - style.lineSpacing)
                 // Copied text keeps a list's items on consecutive lines and puts a blank line between other blocks.
-                var separator = result.attributes(at: result.length - 1, effectiveRange: nil)
+                var separator = result.length > 0
+                    ? result.attributes(at: result.length - 1, effectiveRange: nil)
+                    : storage.attributes(at: offset - 1, effectiveRange: nil)
                 separator[.attachment] = nil
                 separator[.link] = nil
                 separator[.backgroundColor] = nil

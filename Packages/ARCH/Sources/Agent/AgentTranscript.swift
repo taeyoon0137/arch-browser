@@ -94,6 +94,7 @@ struct AgentTranscript: Equatable {
     /// Where the turn before the running one began.
     private var previousTurnStartIndex = 0
     private var growing: Growing?
+    var isStreaming: Bool { growing != nil }
 
     /// The kind of the last item while streamed text still grows it.
     private enum Growing: Equatable {

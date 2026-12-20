@@ -413,13 +413,10 @@ struct AgentThinkingLine: View {
     /// Whether the thinking may still be arriving: the transcript's newest item while the turn runs. Until it ends, a line with no text yet says only Thinking, not that the provider shared none.
     var isOngoing = false
 
-    private var trimmed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var preview: String {
-        trimmed.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
-    }
-    private var note: String { trimmed.isEmpty ? (isOngoing ? "" : localized("The provider did not share its thinking")) : preview }
-
     var body: some View {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let preview = trimmed.prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+        let note = trimmed.isEmpty && !isOngoing ? localized("The provider did not share its thinking") : preview
         AgentDisclosureLine(title: note.isEmpty ? localized("Thinking") : localized("Thinking") + ", " + note, canOpen: !trimmed.isEmpty) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "brain")
