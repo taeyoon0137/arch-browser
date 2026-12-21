@@ -17,6 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+import review
 from git_guard import check_attribution, check_commits, git, require, run
 
 REPOSITORY = "taeyoon0137/arch-browser"
@@ -90,7 +91,8 @@ def check(specs):
                                  "--json", "number"], "Check gh auth status and the network, then retry."))
         require(not listed, f"{branch} already has the open PR #{listed[0]['number'] if listed else ''}. Update that "
                 "PR instead, or close it before opening a new one.")
-        pulls.append({"branch": branch, "rev": rev, "parent": parent, "title": title, "body": body})
+        pulls.append({"branch": branch, "rev": rev, "parent": parent, "parent_rev": parent_rev, "title": title,
+                      "body": body})
         parent, parent_rev = branch, rev
     if len(pulls) > 1:
         run(["gh", "stack", "--help"], "Install GitHub's stack extension: gh extension install github/gh-stack.")
@@ -130,10 +132,15 @@ def main():
     pulls = check(specs)
     for pull in pulls:
         print(f"ok  {pull['branch']} ({pull['rev'][:8]}) into {pull['parent']}: {pull['title']}")
+    # The open review of each branch (scripts/review.py): prepared here, and required before anything is pushed.
+    incomplete = review.pull_requests("open", [(p["branch"], p["parent_rev"], p["rev"], p["title"], p["body"])
+                                               for p in pulls])
     if not open_them:
         print("Checked only; nothing was pushed or opened. Show this with the scope and wait for approval, then "
               "run the same command with --open.")
         return
+    require(not incomplete, f"{incomplete} open review(s) above lack rows. Fill them in the files named there and "
+            "run this again; nothing was pushed or opened.")
     publish(pulls)
 
 

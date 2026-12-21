@@ -9,11 +9,11 @@ Arch's release notes begin with changesets in `.changeset/`. For each user-facin
 
 ## With each change: the changeset
 
-For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request. A `Feat` or `Fix` pull request adds a changeset other than `.changeset/README.md`. No script enforces this. The pull request review checks it (`.claude/skills/arch-pr/SKILL.md`).
+For each user-facing change you make, add one changeset on the same branch so both reach `develop` in the same pull request. A `Feat` or `Fix` pull request adds a changeset other than `.changeset/README.md`. `scripts/open_prs.py` checks only that such a pull request adds a `.md` file in `.changeset/`. Only the pull request review can check that every user-visible change is covered (`.claude/skills/arch-pr/SKILL.md`).
 
 - Choose `.changeset/templates/feature.md` for a feature or `.changeset/templates/fix.md` for a fix. Copy the template into `.changeset/`. Name the copy after the change, using lowercase words separated by hyphens, as in `.changeset/keep-mac-awake.md`. Leave out the rank number.
 - In the front matter, use `bump: minor` for something new or `bump: patch` for a fix.
-- For a feature, write the full note in both `## en` and `## ko`. Include a `### ` title, one or two paragraphs, and a how-to guide in each section. Add a credit line in each language if the screenshots show someone else's page or asset. Decide whether an image helps the user understand the change (see Screenshots). Follow the guidance below for the text, guide, translations, and screenshots.
+- For a feature, write the full note in both `## en` and `## ko`. Include a `### ` title, one or two paragraphs, and a how-to guide in each section. Add a credit line in each language if the screenshots show someone else's page or asset. Decide whether an image helps the user understand the change, and keep the reason (see Screenshots). Follow the guidance below for the text, guide, translations, and screenshots.
 - For a fix, write one or two plain sentences in each language. Explain what changed for users and where to find it, if relevant. Use the names shown in the interface. Omit the title, screenshot, and guide.
 - Describe what the build does and check your description against the code.
 
@@ -111,6 +111,8 @@ Give every feature one to three `> ` lines explaining how to start using it.
 
 Choose an image when the change matters to users and seeing it helps them recognize or use it. Show the experience itself. For example, illustrate update announcements with Arch Changes open and a running agent with the agents card expanded at the top right. Put the path to the setting in the guide. A minor addition such as a list of licenses can use text alone.
 
+Make this decision for every feature and state its reason, also when the answer is text alone. A feature with no image and no stated reason is an omission, not a decision. The criterion above is unchanged: recording the decision does not make any feature need a screenshot.
+
 For illustrated features, name the screenshot pair in the front matter with `image: <name>`. Save the pair as `.changeset/images/<name>-light.png` and `<name>-dark.png`. If the screenshots show interface text, save a Korean pair alongside them as `<name>-ko-light.png` and `<name>-ko-dark.png`. The Korean notes use the Korean pair when available and the English pair otherwise. Do not include screenshots for fixes.
 
 - Build an isolated review app from the change and use it to capture screenshots as you write the feature's changeset. Never use the user's own Arch. Stamp the binary with the current SDK by running `xcrun vtool -set-build-version macos <min> "$(xcrun --sdk macosx --show-sdk-version)" -replace` and then re-signing it, as `scripts/bundle_app.sh` does. Verify that `otool -l` shows the current SDK. Without the stamp, the window uses the old design.
@@ -156,6 +158,18 @@ Ask the user to review the presented material. Wait for explicit approval before
 
 - Read every sentence as a user who has never seen the code. Would they know what to try or what no longer happens?
 - Run `scripts/changeset.py status` to see all pending changes and the resulting version. Run `scripts/changeset.py release --dry-run` to read the notes in both languages as they will appear on the page. Check that no two entries say the same thing.
+
+## Record the evidence
+
+Opening, merging and releasing each need a complete private review checklist, built from the actual commits and changesets (`AGENTS.md`, Account for every item in a review checklist). Prepare it with the command named there and take file names and fields from its output. Keep it out of the repository and the pull request. Its rows are generated: fill them, and never add or remove one. For each changeset they ask for what this skill already has you decide:
+
+- The screenshot decision and its reason, for every feature.
+- Each behavior the note promises, as its own observation inside the row's `evidence`, with its kind of evidence as `AGENTS.md` names the kinds. A note that covers two engines, several states or several steps of the guide promises several behaviors. One observation does not stand for the others.
+- Both languages: `## en` and `## ko` read side by side, with the interface names checked against the string catalogs.
+- Every image that ships with the entry, by variant: light, dark, and the Korean pair when there is one. Each was inspected at full size, or the row stays `pending` and says which was not.
+- The user's approval, with the versions of the text and images they saw. It goes in the private approval row only, never in the notes or the pull request.
+
+The checklist records decisions and honest evidence. It makes no screenshot, test or check by hand mandatory. A row that does not apply is `pass` with the reason in `evidence`. A row you could not do stays `pending`, says what is missing, and goes to the user.
 
 ## Before a release: order and summary
 

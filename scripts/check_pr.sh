@@ -13,6 +13,10 @@ merge=${2:-}
 git fetch --prune origin || fail "Could not fetch origin (see Git's message above). Check the network and your GitHub access (gh auth status), then retry."
 base=$(git rev-parse refs/remotes/origin/develop) || fail "This clone has no origin/develop. Check that origin is $GITHUB_REPOSITORY, fetch and retry."
 revision=$(git rev-parse HEAD) || fail "HEAD does not name a commit. Check out the head of PR #$number and retry."
+# The merge review of each pull request that would merge (scripts/review.py), before the slower checks; git_guard.py
+# requires it again for the revision they ran on.
+python3 -B scripts/review.py merge "$number" \
+  || fail "The merge review of PR #$number is incomplete or could not be read (see above). Fill the rows in the files it names and run this again."
 ./scripts/verify.sh --since "$base" \
   || fail "The local checks failed at ${revision:0:8} (see above). Fix them, commit, push, and run this again."
 # The pull request and develop must still be what was just checked.
