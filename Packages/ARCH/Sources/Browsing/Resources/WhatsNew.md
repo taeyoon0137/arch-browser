@@ -14,6 +14,10 @@ Arch opens the page once after an update whose newest version the user has not s
 
 #### Attach Files Anywhere on the Agent Panel
 
+![Attach Files Anywhere on the Agent Panel](panel-attachments)
+
+^ Website from Swift.org contributors.
+
 Files, folders, links, text and pictures can now be dropped anywhere on the agent panel, not only on its message field, and the panel shows a ring while a drop can land. Files you attach, with Attach, by dropping or by pasting, show as previews above the message field instead of as file paths in its text: a picture shows its thumbnail, and any other file its icon, name and size, each with a button to remove it. Your sent messages show the same previews, also in sessions you reopen.
 
 While a task runs, a new thought, a step such as running a command, or a note now fades in as it slides into place instead of appearing at once. With Reduce Motion on, it only fades in.
@@ -22,11 +26,17 @@ While a task runs, a new thought, a step such as running a command, or a note no
 
 #### Outside Programs in the Agent Panel
 
+![Outside Programs in the Agent Panel](outside-programs)
+
+^ Website from Swift.org contributors.
+
 Programs that use Arch from outside, such as `arch-cli`, now show in the agent panel like Arch's own agent tasks. The panel's list of tasks shows each connected program, with a spinner while it works and a dot while it waits for you, and a program's steps open in the panel beside that list. A request it waits on stays pinned below its steps, as for a task. Tasks a program starts with `arch-cli task` are in the list too. The indicator at the top right of the page shows only while a program is working or waiting, not just because it is connected, and the browser sidebar no longer lists connected programs above the Persona's name.
 
 > Open the agent panel's list of tasks to see the programs connected to Arch.
 
 #### Order and Name Your AI Connections
+
+![Order and Name Your AI Connections](ai-connections)
 
 Saved connections can now be put in the order you want. The model menus list them in that order, and while a feature has no model of its own, it uses the first connection that has one. A Claude Code or Codex connection also shows its alias on the first step, so two connections of one service are easy to tell apart.
 
@@ -35,11 +45,19 @@ Saved connections can now be put in the order you want. The model menus list the
 
 #### Form Controls That Match macOS
 
+![Form Controls That Match macOS](macos-controls)
+
+^ Google Advanced Search from Google. Sidebar icons from Apple, Swift.org and WebKit.org.
+
 Buttons, text fields, menus, checkboxes, sliders, date fields and the other controls on Chromium pages are redesigned to follow the look they have on WebKit pages, in light and dark, so a form looks much the same on either engine. A site's own styling still comes first.
 
 > To see a site with the engine's original controls and font, turn on Compatibility Mode in Site Settings in the address bar.
 
 #### Screenshots from the Developer Tools
+
+![Screenshots from the Developer Tools](devtools-capture)
+
+^ Website from Swift.org contributors. Sidebar icons from Apple, Swift.org and WebKit.org.
 
 The Chromium developer tools can now take screenshots: what you see, the full page, one element or an area you draw. Each picture is saved as a download, following your download settings.
 
