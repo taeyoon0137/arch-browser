@@ -6,6 +6,13 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ## 2026. 12. 21.
 
+
+### 1.1.1
+
+* Arch Changes now shows screenshots for version 1.1.0.
+
+- Arch Changes now shows screenshots under version 1.1.0.
+
 ### 1.1.0
 
 * Arch now lets you attach files anywhere on the Agent Panel and show previews.

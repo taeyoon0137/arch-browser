@@ -6,6 +6,13 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ## 2026. 12. 21.
 
+
+### 1.1.1
+
+* 이제 Arch Changes의 1.1.0 버전에 스크린샷이 표시됩니다.
+
+- 이제 Arch Changes의 1.1.0 버전에 스크린샷이 표시됩니다.
+
 ### 1.1.0
 
 * 이제 에이전트 패널 어디에나 파일을 첨부하고 미리보기를 볼 수 있습니다.
