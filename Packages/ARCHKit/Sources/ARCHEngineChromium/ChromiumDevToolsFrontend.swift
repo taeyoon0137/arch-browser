@@ -14,7 +14,7 @@ enum ChromiumDevToolsFrontend {
     static let seeThroughFeatureID = "chromium.devToolsSeeThrough"
 
     /// The names of the scripts in the module's resources, in the order they run.
-    static let scriptNames = ["DevToolsFrontend", "DevToolsDOM3D", "DevToolsExpand"]
+    static let scriptNames = ["DevToolsFrontend", "DevToolsDOM3D", "DevToolsExpand", "DevToolsCommands"]
 
     /// The scripts, read once. One that the bundle lacks is left out, and the tools go without its part.
     static let scripts: [String] = scriptNames.compactMap { name in
@@ -31,7 +31,7 @@ enum ChromiumDevToolsFrontend {
         flags.register(PrivateAPI(id: modulesAPIID, name: "Developer tools front-end modules (ui/legacy, core/sdk, core/common, core/host, core/i18n, ui/legacy/components/data_grid, ui/components/code_highlighter, third_party/codemirror.next, panels/elements, panels/console, panels/sources)",
                                   framework: "Chromium developer tools", check: check))
         flags.register(PrivateAPIFeature(id: lookFeatureID, name: "Arch's fonts, colors, controls, and icons in Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
-        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, Expand All, and Wrap Lines in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
+        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, Expand All, Wrap Lines, and native context menus in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
         flags.register(PrivateAPIFeature(id: seeThroughFeatureID, name: "The window's own background behind Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
     }
 

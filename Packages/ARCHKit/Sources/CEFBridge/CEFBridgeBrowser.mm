@@ -3405,6 +3405,24 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     }];
 }
 
+- (void)evaluateInDevToolsFrontend:(NSString *)script returningString:(void (^)(NSString *_Nullable))completion {
+    __weak ARCHCEFBrowser *owner = self;
+    [self attachToDevToolsFrontend:^(NSString *session, void (^detach)(void)) {
+        ARCHCEFBrowser *browser = owner;
+        if (!session || !browser || !browser->_browser || !browser->_devToolsObserver) {
+            if (detach) { detach(); }
+            return completion(nil);
+        }
+        browser->_devToolsObserver->SessionCall(browser->_browser->GetHost(), session, @"Runtime.evaluate", @{@"expression": script, @"returnByValue": @YES, @"awaitPromise": @YES}, ^(NSDictionary *evaluated) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                detach();
+                id value = [evaluated isKindOfClass:NSDictionary.class] && !evaluated[@"exceptionDetails"] ? evaluated[@"result"][@"value"] : nil;
+                completion([value isKindOfClass:NSString.class] ? value : nil);
+            });
+        });
+    }];
+}
+
 - (void)setPageScale:(double)scale width:(double)width height:(double)height {
     if (!_browser || !(scale > 0) || !(width > 0) || !(height > 0)) return;
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
