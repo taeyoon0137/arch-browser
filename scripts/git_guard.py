@@ -274,6 +274,10 @@ def main():
                 + USAGE)
         pulls = review_prefix(os.environ.get("GITHUB_REPOSITORY", REPOSITORY), int(args[0]))
         check_final_pr(pulls, args[1], args[2])
+        import review  # Only this command needs it; the hooks never load it.
+        require(not review.pull_requests("merge", review.published(pulls)),
+                "The merge review above lacks rows for the revision that was checked. Fill them in the files named "
+                "there and run check_pr.sh again.")
     else:
         raise ValueError(f"{command!r} is not a command. " + USAGE)
 

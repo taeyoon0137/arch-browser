@@ -1,7 +1,8 @@
 #!/bin/bash
 # Before a release button is pressed, checks from this machine everything that would otherwise fail in the
 # Release notes or Release workflow and can be known beforehand (docs/updates.md, Release pipeline).
-# It reads GitHub and the remote develop tip, and changes nothing. It ends by naming what only the run can show.
+# It reads GitHub and the remote develop tip, and changes nothing but the private review record that
+# scripts/review.py keeps outside the checkout. It ends by naming what only the run can show.
 # Each FAIL line names the cause and what to do next.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -11,6 +12,11 @@ ok() { echo "ok    $1"; }
 bad() { echo "FAIL  $1"; failed=1; }
 has() { grep -qx "$2" <<< "$1"; }
 first() { head -n 1 <<< "$1"; }
+# Requires the review of everything since the last release (scripts/review.py), from this checkout's script.
+reviewed() {
+  if python3 -B scripts/review.py "$1"; then ok "the $1 review covers every commit and changeset since the last release"
+  else bad "the $1 review is incomplete or could not be read (see above); fill the rows in the file it names, then rerun"; fi
+}
 # Runs gh, keeping its answer in $out and its first error line in $err.
 ask() { local status; out=$(gh "$@" 2> "$errfile"); status=$?; err=$(head -n 1 "$errfile"); return "$status"; }
 
@@ -57,6 +63,7 @@ if [ "${pending:-0}" != 0 ]; then
   prompt=$(python3 -I -B "$tree/scripts/release_notes.py" prompt 2>&1 > /dev/null) \
     && ok "the ranking prompt builds from the pending changesets" \
     || bad "scripts/release_notes.py prompt fails on develop: $(tail -n 1 <<< "$prompt"); fix the changeset it names in a PR to develop"
+  reviewed notes
   echo "Only the run can show: the OpenAI key's quota (429) and whether the model's answer passes release_notes.py apply. Run it again if either fails; nothing is changed before the pull request opens."
 else
   echo "Next step: Release (no changesets pending on develop ${develop:0:8})."
@@ -88,6 +95,7 @@ else
   if ask run list -R "$REPO" --workflow release.yml --status in_progress --json databaseId --jq '.[].databaseId'; then
     [ -z "$out" ] && ok "no Release run is in progress" || bad "Release run $(first "$out") is in progress; wait for it to finish, then rerun"
   else bad "cannot list the Release runs: $err; check gh auth status, then rerun"; fi
+  reviewed release
   echo "Only the run can show: a macOS runner being available, the values of the signing, notary, and engine secrets (expiry), Apple's notarization, and the release build itself (swift build -c release, about 13 minutes)."
 fi
 exit "$failed"
