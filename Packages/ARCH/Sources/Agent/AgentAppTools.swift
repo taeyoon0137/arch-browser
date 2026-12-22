@@ -11,6 +11,8 @@ public struct AgentWindowInfo: Equatable, Sendable {
     /// The window's Persona and space; nil for a private window.
     public var personaID: UUID?
     public var spaceID: UUID?
+    /// Identifies a private window even when it has no selected tab. Never included in tool output.
+    package var privateSessionID: UUID?
     public var selectedTabID: UUID?
     public var isSidebarVisible: Bool
 
@@ -157,10 +159,21 @@ public enum AgentAppCommand: Equatable, Sendable {
     /// Before another folder, or last at the top level of the pinned (true) or open (false) list.
     case placeFolder(UUID, before: UUID?, pinned: Bool?)
     case setRemoteTabsShown(Bool)
-    case openRemoteTab(spaceID: UUID, group: String, index: Int)
+    /// Opens the tab at `index` of another Mac's group only while it still has `expectedURL`, the address the step showed, since that Mac can change its list at any time.
+    case openRemoteTab(spaceID: UUID, group: String, index: Int, expectedURL: URL)
     case runPluginCommand(plugin: String, command: String, personaID: UUID, tab: UUID?, spaceID: UUID?, argument: String?)
     /// Replaces what the clipboard holds.
     case writeClipboard(AgentClipboard)
+
+    /// Whether this command, made again after the user answered, is the change that the card showed. The spaces in reach are no part of the card, and the newer command carries the ones of now.
+    func isSameChange(as reviewed: AgentAppCommand) -> Bool {
+        switch (self, reviewed) {
+        case let (.openLink(url, space, small, _, _), .openLink(reviewedURL, reviewedSpace, reviewedSmall, _, _)):
+            return url == reviewedURL && space == reviewedSpace && small == reviewedSmall
+        case let (.keepAgentTabs(owner, _), .keepAgentTabs(reviewedOwner, _)): return owner == reviewedOwner
+        default: return self == reviewed
+        }
+    }
 }
 
 /// What a change came to: a reason it did not happen, or the window, tab, or Persona it made.
@@ -204,6 +217,10 @@ extension AgentToolHost {
         var sentence: String
         var shown: String
         var done: String
+        /// The target that the sentence leaves out, which the card names under it.
+        var detail: AgentCardDetail?
+        /// What else the change deletes, in the language Arch runs in, which the card shows under the target.
+        var note: String?
     }
 
     /// Runs an app tool. Reads run in every mode; the mode decides each change.
@@ -225,15 +242,78 @@ extension AgentToolHost {
         case .value(let value): change = value
         }
         let decision: AgentActivityEntry.Decision?
-        switch await approveAppChange(client, sentence: change.sentence, shown: change.shown, box: box) {
+        var shown = change.shown
+        var details = [change.detail]
+        var exactText: String?
+        var reviewedTab: AgentTabInfo?
+        if let id = arguments["window"]?.stringValue.flatMap({ state.handles.windows.id(for: $0) }), let window = app.appWindows().first(where: { $0.id == id }) {
+            // The card names a window by the page it shows, or by its place while it shows none.
+            reviewedTab = window.selectedTabID.flatMap { host.tabs(withIDs: [$0]).first }
+            details.append(.window(AgentCardText.rowName(reviewedTab) ?? window.personaID.map { placeNames(ofPersona: $0, spaceID: window.spaceID) }))
+        }
+        if let handle = arguments["tab"]?.stringValue, let id = state.handles.tabs.id(for: handle), let tab = host.tabs(withIDs: [id]).first {
+            reviewedTab = tab
+            if ["set_space_home", "saved_page", "run_plugin_command"].contains(name) { details.append(.tab(tab)) }
+        }
+        if ["small_window", "open_link", "run_plugin_command"].contains(name),
+           let handle = arguments["space"]?.stringValue, let id = state.handles.spaces.id(for: handle),
+           let space = appSpaces(client).first(where: { $0.id == id }) {
+            details.append(.space(placeName(of: space)))
+        }
+        switch change.command {
+        case .openLink(let url, _, _, _, _), .openRemoteTab(_, _, _, let url):
+            exactText = url.absoluteString
+        case .savedPage(_, _, .setAddress(let address)):
+            exactText = address
+        case .setSpaceHome, .savedPage(_, _, .useCurrentPage):
+            exactText = reviewedTab?.url?.absoluteString
+        case .renameTab(_, let newName):
+            exactText = newName
+        case .editFavorite(_, let newName, let address):
+            exactText = [newName, address].filter { !$0.isEmpty }.joined(separator: "\n")
+        case .runPluginCommand(_, _, _, _, _, let argument):
+            exactText = argument
+        case .writeClipboard(let clipboard):
+            // The sentence quotes a short text whole. A longer text, or one with HTML or an address, is in the box instead of being quoted twice.
+            let parts = [clipboard.text, clipboard.html, clipboard.url?.absoluteString].compactMap { $0 }.filter { !$0.isEmpty }
+            if parts.count > 1 || !change.sentence.contains(parts.first ?? "") {
+                shown = localized("Copy to the clipboard")
+                exactText = parts.joined(separator: "\n")
+            }
+        default:
+            break
+        }
+        if exactText?.isEmpty == true { exactText = nil }
+        // Personas can share a name, so the card tells one chosen by its ID by its spaces.
+        func spaces(ofPersona key: String) -> String? { arguments[key]?.stringValue.flatMap(UUID.init(uuidString:)).map { placeNames(ofPersona: $0) } }
+        details += [.space(spaces(ofPersona: "persona")), .destination(spaces(ofPersona: "into"))]
+        switch await approveAppChange(client, sentence: change.sentence, shown: shown, details: details, exactText: exactText, note: change.note, box: box) {
         case .refused(let outcome): return outcome
         case .allowed(let answer): decision = answer
         }
         guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        if let reviewedTab, !stillHas(reviewedTab, for: change.command) {
+            return Self.error("stale", "The reviewed tab changed. Call list_tabs again.")
+        }
+        if case .openRemoteTab(let space, let group, let index, let expectedURL) = change.command {
+            guard let current = app.remoteTabGroups(inSpace: space).first(where: { $0.id == group }),
+                  current.tabs.indices.contains(index), current.tabs[index].url == expectedURL else {
+                return Self.error("remoteTabNotFound", "The remote tab changed. Call list_remote_tabs again.")
+            }
+        }
+        var command = change.command
+        if decision != nil {
+            guard case .value(let current) = appChange(name, arguments, client, state: state, app: app),
+                  current.command.isSameChange(as: command) else {
+                return Self.error("stale", "The target changed while waiting for approval.")
+            }
+            command = current.command
+        }
         // The change is made, so its result goes back even when the turn ended meanwhile.
-        let result = await app.perform(change.command)
+        let result = await app.perform(command)
         if let problem = result.problem {
-            return Outcome(result: AgentToolResult(status: .refused, code: "notChanged", text: "Arch could not do it: \(problem)"), decision: decision)
+            return Outcome(result: AgentToolResult(status: .refused, code: "notChanged", text: "Arch could not do it: \(problem)"),
+                           step: change.sentence, shownStep: change.shown, decision: decision)
         }
         var text = change.done
         var structured: [String: AgentJSON] = [:]
@@ -260,12 +340,34 @@ extension AgentToolHost {
                        step: change.sentence, shownStep: change.shown, decision: decision)
     }
 
+    /// Whether the tab still has the page or space the change takes from it. Any other change is the same whatever the tab or its window shows by the time the user answers.
+    private func stillHas(_ reviewed: AgentTabInfo, for command: AgentAppCommand) -> Bool {
+        let current = host.tabs(withIDs: [reviewed.id]).first
+        return switch command {
+        case .setSpaceHome, .savedPage(_, _, .useCurrentPage), .savePage, .printPage, .page(_, .print, _), .runPluginCommand: current?.url == reviewed.url
+        case .smallWindow(_, .alwaysOpenInRegularWindow, _): current?.url?.host == reviewed.url?.host
+        case .closeOtherTabs: current?.spaceID == reviewed.spaceID
+        default: true
+        }
+    }
+
+    /// A space as the interface names it, with its Persona, since Personas can have spaces of one name.
+    func placeName(of space: AgentSpaceInfo) -> String {
+        host.personas.first { persona in host.spaces(in: persona.id).contains { $0.id == space.id } }.map { "\($0.name) / \(space.name)" } ?? space.name
+    }
+
+    /// A Persona's spaces, or only the one with `spaceID`, as the interface names them.
+    func placeNames(ofPersona id: UUID, spaceID: UUID? = nil) -> String {
+        let persona = host.personas.first { $0.id == id }?.name ?? ""
+        return host.spaces(in: id).filter { spaceID == nil || $0.id == spaceID }.map { "\(persona) / \($0.name)" }.joined(separator: ", ")
+    }
+
     // MARK: Planning a change
 
     /// The change a call asks for, with its targets resolved within the tab range, or the error or refusal that answers it without a card.
     private func appChange(_ name: String, _ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, app: AgentAppHost) -> Resolved<AppChange> {
-        func change(_ command: AgentAppCommand, _ sentence: String, _ shown: String, _ done: String) -> Resolved<AppChange> {
-            .value(AppChange(command: command, sentence: sentence, shown: shown, done: done))
+        func change(_ command: AgentAppCommand, _ sentence: String, _ shown: String, _ done: String, detail: AgentCardDetail? = nil, note: String? = nil) -> Resolved<AppChange> {
+            .value(AppChange(command: command, sentence: sentence, shown: shown, done: done, detail: detail, note: note))
         }
         func text(_ key: String) -> String { Self.appName(arguments[key]) }
         switch name {
@@ -279,7 +381,7 @@ extension AgentToolHost {
                 guard case .value(let found) = appSpace(arguments["space"], client, state: state) else { return .outcome(Self.appSpaceNotFound(arguments["space"])) }
                 space = found
             } else {
-                guard let own = appSpaces(client).first(where: { $0.id == client.spaceID }) ?? appSpaces(client).first else { return .outcome(Self.appSpaceNotFound(nil)) }
+                guard let own = appSpaces(client).first(where: { $0.id == (privateOrigin(of: client)?.spaceID ?? client.spaceID) }) ?? appSpaces(client).first else { return .outcome(Self.appSpaceNotFound(nil)) }
                 space = own
             }
             return change(.openWindow(isPrivate: false, spaceID: space.id), "Open a new window on \u{201C}\(space.name)\u{201D}", localized("Open a new window on \u{201C}\(space.name)\u{201D}"),
@@ -309,12 +411,14 @@ extension AgentToolHost {
         case "delete_persona":
             guard case .value(let persona) = appPersona(arguments["persona"], client, required: true) else { return .outcome(Self.personaNotReached(arguments["persona"])) }
             return change(.deletePersona(persona.id), "Delete the Persona \u{201C}\(persona.name)\u{201D}", localized("Delete the Persona \u{201C}\(persona.name)\u{201D}"),
-                          "Deleted the Persona \u{201C}\(persona.name)\u{201D} with its spaces, tabs, plugins, and website data.")
+                          "Deleted the Persona \u{201C}\(persona.name)\u{201D} with its spaces, tabs, plugins, agent conversations, and website data.",
+                          note: localized("Its agent conversations are deleted too, with their scheduled pings."))
         case "merge_persona":
             guard case .value(let persona) = appPersona(arguments["persona"], client, required: true) else { return .outcome(Self.personaNotReached(arguments["persona"])) }
             guard case .value(let target) = appPersona(arguments["into"], client, required: true), target.id != persona.id else { return .outcome(Self.personaNotReached(arguments["into"])) }
             return change(.mergePersona(persona.id, into: target.id), "Merge the Persona \u{201C}\(persona.name)\u{201D} into \u{201C}\(target.name)\u{201D}",
-                          localized("Merge the Persona \u{201C}\(persona.name)\u{201D} into \u{201C}\(target.name)\u{201D}"), "Merged the Persona \u{201C}\(persona.name)\u{201D} into \u{201C}\(target.name)\u{201D}.")
+                          localized("Merge the Persona \u{201C}\(persona.name)\u{201D} into \u{201C}\(target.name)\u{201D}"), "Merged the Persona \u{201C}\(persona.name)\u{201D} into \u{201C}\(target.name)\u{201D} and deleted its agent conversations.",
+                          note: localized("Its agent conversations are deleted too, with their scheduled pings."))
         // Spaces
         case "set_space_style":
             guard case .value(let space) = appSpace(arguments["space"], client, state: state) else { return .outcome(Self.appSpaceNotFound(arguments["space"])) }
@@ -370,7 +474,7 @@ extension AgentToolHost {
                 : actionName == "use_current_page" ? localized("Use a pinned tab's current page as its saved page") : localized("Edit a pinned tab's saved address")
             if arguments["favorite"] != nil {
                 guard case .value(let favorite) = appFavorite(arguments["favorite"], client, state: state) else { return .outcome(Self.appFavoriteNotFound(arguments["favorite"])) }
-                return change(.savedPage(tab: nil, favorite: favorite.id, action), sentence, shown, "Done.")
+                return change(.savedPage(tab: nil, favorite: favorite.id, action), sentence, shown, "Done.", detail: .tab(title: favorite.title, url: favorite.url))
             }
             switch appTab(arguments["tab"], client, state: state) {
             case .outcome(let outcome): return .outcome(outcome)
@@ -393,8 +497,10 @@ extension AgentToolHost {
                 guard let id = UUID(uuidString: given) else { return .outcome(Self.error("sessionNotFound", "No session has that id. Call list_sessions.")) }
                 ownerID = id
             }
+            let folder = client.id == ownerID ? client.folderName
+                : grantService?.session(withID: ownerID)?.title ?? grantService?.savedSessions.first { $0.id == ownerID }?.title
             return change(.keepAgentTabs(ownerID: ownerID, spaceIDs: Set(appSpaces(client).map(\.id))), "Keep an agent folder's tabs", localized("Keep an agent folder's tabs"),
-                          "The agent folder is the user's folder now, with its tabs.")
+                          "The agent folder is the user's folder now, with its tabs.", detail: .folder(folder))
         case "small_window":
             guard case .value(let window) = appWindow(arguments["window"], app, client, state: state) else { return .outcome(appWindowMissing(arguments["window"], app, client, state: state)) }
             guard window.kind == "small" else { return .outcome(Self.error("invalidArguments", "\(arguments["window"]?.stringValue ?? "") is not a small window.")) }
@@ -418,8 +524,9 @@ extension AgentToolHost {
                 spaceID = space.id
             }
             let spaces = appSpaces(client)
+            guard !spaces.isEmpty else { return .outcome(Self.appSpaceNotFound(nil)) }
             let allowed: Set<UUID>? = reachesEveryPersona(client) ? nil : Set(spaces.map(\.id))
-            let fallback = spaces.first { $0.id == client.spaceID }?.id ?? spaces.first?.id
+            let fallback = spaces.first { $0.id == (privateOrigin(of: client)?.spaceID ?? client.spaceID) }?.id ?? spaces.first?.id
             let site = url.host ?? url.absoluteString
             return change(.openLink(url, spaceID: spaceID, smallWindow: arguments["small_window"] == .bool(true), allowedSpaceIDs: allowed, fallbackSpaceID: fallback),
                           "Open \(site) in a tab of yours", localized("Open \(site) in a tab of yours"), "Opened the address as Arch opens a link.")
@@ -476,8 +583,10 @@ extension AgentToolHost {
             guard let found = app.remoteTabGroups(inSpace: space.id).first(where: { $0.id == group }), found.tabs.indices.contains(index) else {
                 return .outcome(Self.error("remoteTabNotFound", "No tab from another Mac has that group and index in the space. Call list_remote_tabs."))
             }
-            let site = found.tabs[index].url.host ?? found.tabs[index].url.absoluteString
-            return change(.openRemoteTab(spaceID: space.id, group: group, index: index), "Open \(site) from \(found.device)", localized("Open \(site) from \(found.device)"), "Opened the tab from \(found.device).")
+            let url = found.tabs[index].url
+            let site = url.host ?? url.absoluteString
+            return change(.openRemoteTab(spaceID: space.id, group: group, index: index, expectedURL: url), "Open \(site) from \(found.device)",
+                          localized("Open \(site) from \(found.device)"), "Opened the tab from \(found.device).")
         // Plugin commands
         case "run_plugin_command":
             let personaID: UUID
@@ -595,7 +704,7 @@ extension AgentToolHost {
         if let url = clipboard.url { lines.append("Address: \(url.absoluteString)") }
         if let text { lines.append("Text:\n\(text)") }
         if let html { lines.append("HTML:\n\(html)") }
-        return AgentToolResult(status: .ok, text: lines.joined(separator: "\n"), structured: ["text": text.map(AgentJSON.string) ?? .null, "html": html.map(AgentJSON.string) ?? .null,
+        return AgentToolResult(status: .ok, text: AgentUntrusted.wrap(lines.joined(separator: "\n"), url: nil), structured: ["text": text.map(AgentJSON.string) ?? .null, "html": html.map(AgentJSON.string) ?? .null,
                                                                                             "url": clipboard.url.map { .string($0.absoluteString) } ?? .null])
     }
 
@@ -628,18 +737,18 @@ extension AgentToolHost {
         for persona in allowedPersonas(for: client) {
             let spaces = app.spaceDetails(inPersona: persona.id).filter { reached.contains($0.id) }
             guard !spaces.isEmpty else { continue }
-            lines.append("Persona \u{201C}\(persona.name)\u{201D}\(persona.id == client.personaID ? " (the session's)" : ""):")
+            lines.append("Persona \u{201C}\(persona.name)\u{201D} \(persona.id.uuidString)\(persona.id == (privateOrigin(of: client)?.personaID ?? client.personaID) ? " (the session's)" : ""):")
             var spaceRows: [AgentJSON] = []
             for space in spaces {
                 let handle = state.handles.spaces.handle(for: space.id)
                 var line = "  \(handle) \u{201C}\(space.name)\u{201D} tint \(space.tint), icon \(space.icon)"
                 if let home = space.home { line += ", home \(home.absoluteString)" }
-                if space.id == client.spaceID { line += " (the session's)" }
+                if space.id == (privateOrigin(of: client)?.spaceID ?? client.spaceID) { line += " (the session's)" }
                 lines.append(line)
                 spaceRows.append(["space": .string(handle), "name": .string(space.name), "tint": .string(space.tint), "icon": .string(space.icon),
                                   "home": space.home.map { .string($0.absoluteString) } ?? .null])
             }
-            rows.append(["name": .string(persona.name), "spaces": .array(spaceRows)])
+            rows.append(["id": .string(persona.id.uuidString), "name": .string(persona.name), "spaces": .array(spaceRows)])
         }
         if lines.isEmpty { return AgentToolResult(status: .ok, text: "The tab range reaches no Persona.", structured: ["personas": []]) }
         return AgentToolResult(status: .ok, text: AgentUntrusted.wrap(lines.joined(separator: "\n"), url: nil), structured: ["personas": .array(rows)])
@@ -695,7 +804,8 @@ extension AgentToolHost {
     func appSpaces(_ client: AgentToolClient) -> [AgentSpaceInfo] {
         let spaces = allowedSpaces(for: client)
         guard client.session != nil, client.grantScope == nil, client.tabRange == .space else { return spaces }
-        return spaces.filter { $0.id == client.spaceID }
+        let spaceID = client.privateSessionID == nil ? client.spaceID : privateOrigin(of: client)?.spaceID
+        return spaces.filter { $0.id == spaceID }
     }
 
     /// Whether the client reaches every Persona: a session with All Personas, or an outside client's grant that names no Personas or spaces.
@@ -707,6 +817,10 @@ extension AgentToolHost {
     }
 
     private func windowInRange(_ window: AgentWindowInfo, _ client: AgentToolClient) -> Bool {
+        if window.kind == "private", let sessionID = client.privateSessionID {
+            if let owner = window.privateSessionID { return owner == sessionID }
+            return window.selectedTabID.map { selected in host.privateTabs(in: sessionID).contains { $0.id == selected } } ?? false
+        }
         guard let spaceID = window.spaceID, window.personaID != nil else { return reachesEveryPersona(client) }
         return appSpaces(client).contains { $0.id == spaceID }
     }
@@ -718,14 +832,20 @@ extension AgentToolHost {
         return host.personas.first { persona in host.spaces(in: persona.id).contains { $0.id == spaceID } }?.id ?? client.personaID
     }
 
+    static func uniquePersona(_ name: String, in personas: [AgentPersonaInfo]) -> AgentPersonaInfo? {
+        if let id = UUID(uuidString: name) { return personas.first { $0.id == id } }
+        let matches = personas.filter { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+        return matches.count == 1 ? matches.first : nil
+    }
+
     /// A Persona of the range by name, or the client's own when the call names none and none is required.
     func appPersona(_ value: AgentJSON?, _ client: AgentToolClient, required: Bool) -> Resolved<AgentPersonaInfo> {
         let personas = allowedPersonas(for: client)
         guard let named = value?.stringValue, !named.isEmpty else {
-            guard !required, let own = personas.first(where: { $0.id == client.personaID }) else { return .outcome(Self.personaNotReached(value)) }
+            guard !required, let own = personas.first(where: { $0.id == (privateOrigin(of: client)?.personaID ?? client.personaID) }) else { return .outcome(Self.personaNotReached(value)) }
             return .value(own)
         }
-        guard let match = personas.first(where: { $0.name.localizedCaseInsensitiveCompare(named) == .orderedSame }) else { return .outcome(Self.personaNotReached(value)) }
+        guard let match = Self.uniquePersona(named, in: personas) else { return .outcome(Self.personaNotReached(value)) }
         return .value(match)
     }
 
@@ -790,7 +910,7 @@ extension AgentToolHost {
     }
 
     static func personaNotReached(_ value: AgentJSON?) -> Outcome {
-        error("personaNotFound", "No Persona named \u{201C}\(value?.stringValue ?? "")\u{201D} is in this session's reach. Call list_personas for the Personas.")
+        error("personaNotFound", "No unique Persona named \u{201C}\(value?.stringValue ?? "")\u{201D} is in this session's reach. Call list_personas for the Personas.")
     }
 
     static func appSpaceNotFound(_ value: AgentJSON?) -> Outcome {

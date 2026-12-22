@@ -17,7 +17,7 @@ public struct AgentStep: Equatable, Sendable {
     public var sourceSentence: String? = nil
     /// The first `AgentStepText.resultLimit` bytes of the result's text, which the panel shows when the user opens the step. It stays in memory for display only: no task event, kept conversation, or model gets it.
     public var resultText: String? = nil
-    /// An `ask_user` step's question and the user's answer, which the panel keeps in view as the conversation's own words (`AgentTurn.kept`); nil for every other tool.
+    /// An `ask_user` step's question and the user's answer, or what a step asked to do and the instruction the user wrote instead of allowing it. The panel keeps both in view as the conversation's own words (`AgentTurn.kept`); nil for every other step.
     public var question: AgentStepQuestion? = nil
 }
 
@@ -210,11 +210,14 @@ enum AgentStepText {
     /// `hostStep` is the tool host's sentence for a step that acts or navigates, such as "Clicked “Next” on example.org", whose page names stand in quotes.
     static func step(for call: AgentToolCall, result: AgentToolResult, tabHandle: String?, tabID: UUID?, hostStep: String? = nil, shownStep: String? = nil) -> AgentStep {
         AgentStep(tool: call.name, sentence: sentence(for: call, result: result, hostStep: shownStep ?? hostStep), tabHandle: tabHandle, tabID: tabID, status: result.status,
-                  sourceSentence: sentence(for: call, result: result, hostStep: hostStep, localizes: false), resultText: shownResult(result.text), question: question(for: call, result: result))
+                  sourceSentence: sentence(for: call, result: result, hostStep: hostStep, localizes: false), resultText: shownResult(result.text), question: question(for: call, result: result, shownStep: shownStep ?? hostStep))
     }
 
-    /// An `ask_user` call's question and the answer its result carries, or nil for any other tool.
-    static func question(for call: AgentToolCall, result: AgentToolResult) -> AgentStepQuestion? {
+    /// An `ask_user` call's question and the answer its result carries, or, for a step whose card the user answered with an instruction, what the step asked to do and that instruction. Nil for any other call.
+    static func question(for call: AgentToolCall, result: AgentToolResult, shownStep: String?) -> AgentStepQuestion? {
+        if let reply = result.structured?.objectValue?["reply"]?.stringValue {
+            return AgentStepQuestion(text: call.name == "request_approval" ? call.arguments["summary"]?.stringValue ?? "" : sentence(for: call, result: result, hostStep: shownStep, tellsOutcome: false), answer: reply)
+        }
         guard call.name == "ask_user" else { return nil }
         let answer = result.status == .ok ? result.structured?.objectValue?["answer"]?.stringValue : nil
         return AgentStepQuestion(text: call.arguments["question"]?.stringValue ?? "", answer: answer)
@@ -296,7 +299,7 @@ enum AgentStepText {
     }
 
     /// Names the tool step and translates known result states into a short panel sentence, in the language Arch runs in, or in English with `localizes` false for the task events that outside clients read.
-    static func sentence(for call: AgentToolCall, result: AgentToolResult, hostStep: String? = nil, localizes: Bool = true) -> String {
+    static func sentence(for call: AgentToolCall, result: AgentToolResult, hostStep: String? = nil, localizes: Bool = true, tellsOutcome: Bool = true) -> String {
         func text(_ key: String.LocalizationValue) -> String { localizes ? localized(key) : sourceText(key) }
         let done: String
         switch call.name {
@@ -347,12 +350,15 @@ enum AgentStepText {
             guard let tool = AgentToolCatalog.tool(named: call.name) else { return text("Unrecognized tool") }
             done = hostStep ?? requested(tool.name, text)
         }
-        // A step that the user's Take Over cut off, or that the user chose to do on its card, says so rather than naming the turn or a rule.
-        let tookOver = result.code == "takenOver" || result.text.hasPrefix("The user took over") || result.text.hasPrefix("The user chose to do this step")
+        guard tellsOutcome else { return done }
+        // A step that the user's Take Over cut off says so rather than naming the turn or a rule.
+        let tookOver = result.code == "takenOver" || result.text.hasPrefix("The user took over")
         // The sentence names a known code in words and never quotes the result's text; the activity log keeps the code.
         let coded: String? = switch result.code {
         case "stopped", "ended": text("stopped with the turn")
         case "limitReached": text("the result was too long")
+        // Arch tried and could not, which neither the user nor a rule refused.
+        case "notChanged", "settingRefused": text("failed")
         case "tabNotFound": text("the tab is gone")
         case "pageChanged": text("the page changed")
         case "invalidArguments", "unknownTool", "notAvailable": text("not available in this session")

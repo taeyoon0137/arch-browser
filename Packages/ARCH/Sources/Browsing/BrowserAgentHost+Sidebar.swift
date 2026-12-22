@@ -77,6 +77,11 @@ extension BrowserAgentHost: AgentSidebarHost {
         var folderID = folderID
         if let spaceID, spaceID != folder.spaceID {
             guard session.canMoveFolder(folderID, toSpace: spaceID) else { return false }
+            if let parentID {
+                var projected = FolderTree(folders: session.folders, tabs: [])
+                projected.moveFolder(folderID, toSpace: spaceID)
+                guard projected.canMoveFolder(folderID, into: parentID) else { return false }
+            }
             // In a space of another Persona the folder takes a new ID, which the rest of the move follows.
             let before = Set(session.folders.map(\.id))
             session.moveFolder(folderID, toSpace: spaceID, windowsFollow: false)
@@ -146,10 +151,10 @@ extension BrowserAgentHost: AgentSidebarHost {
         return session.favorites.first { !before.contains($0.id) }?.id
     }
 
-    public func removeUserFavorite(_ favoriteID: UUID) -> Bool {
+    public func removeUserFavorite(_ favoriteID: UUID) async -> Bool {
         guard let favorite = session.favorites.first(where: { $0.id == favoriteID }) else { return false }
         session.removeFavorite(favorite)
-        return true
+        return await gone { !self.session.favorites.contains { $0.id == favoriteID } }
     }
 
     public func moveUserFavorite(_ favoriteID: UUID, to targetID: UUID) -> Bool {
@@ -162,6 +167,11 @@ extension BrowserAgentHost: AgentSidebarHost {
     public func lastClosedTabID(within spaceIDs: Set<UUID>) -> UUID? {
         guard let spaceID = session.lastClosedTabSpaceID, spaceIDs.contains(spaceID) else { return nil }
         return session.lastClosedTabID
+    }
+
+    public func lastClosedPage(within spaceIDs: Set<UUID>) -> (title: String, url: URL?)? {
+        guard let spaceID = session.lastClosedTabSpaceID, spaceIDs.contains(spaceID) else { return nil }
+        return session.lastClosedPage
     }
 
     public func reopenLastClosedTab(within spaceIDs: Set<UUID>) -> AgentTabInfo? {
@@ -189,23 +199,21 @@ extension BrowserAgentHost: AgentSidebarHost {
 
     public func switchUserTab(_ tabID: UUID, to engine: EngineKind) -> Bool {
         guard let tab = userSidebarTab(tabID), tab.isLoaded else { return false }
-        if tab.engineKind != engine { session.switchEngine(of: tab, to: engine) }
-        return true
+        session.switchEngine(of: tab, to: engine)
+        return tab.engineKind == engine || tab.requestedEngineSwitch == engine
     }
 
     /// On a user's tab, or on an agent's tab that the tool host checked is the caller's.
-    public func controlUserMedia(_ tabID: UUID, _ action: String) -> Bool {
+    public func controlUserMedia(_ tabID: UUID, _ action: String) async -> Bool {
         guard let tab = userSidebarTab(tabID) ?? session.allTabs.first(where: { $0.id == tabID && $0.agentOwnerID != nil }) else { return false }
         switch action {
         case "play": tab.webContents.mediaSession.play()
         case "pause": tab.webContents.mediaSession.pause()
-        case "mute": tab.setAudioMuted(true)
-        case "unmute": tab.setAudioMuted(false)
+        case "mute", "unmute": return tab.webContents.setAudioMuted(action == "mute")
         case "picture_in_picture":
             let mains = session.windows.filter { !$0.isPrivate && $0.kind == .main }
-            guard let window = mains.first(where: { $0.shows(tab) }) ?? mains.first(where: { $0.personaID == tab.personaID }) ?? mains.first,
-                  window.canTogglePictureInPicture(tab) else { return false }
-            window.togglePictureInPicture(tab)
+            guard let window = mains.first(where: { $0.shows(tab) }) ?? mains.first(where: { $0.personaID == tab.personaID }) ?? mains.first else { return false }
+            return await window.togglePictureInPicture(tab, showing: tab.documentID)
         default: return false
         }
         return true

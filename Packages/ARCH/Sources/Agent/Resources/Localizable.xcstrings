@@ -231,6 +231,16 @@
         }
       }
     },
+    "Action" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동작"
+          }
+        }
+      }
+    },
     "Add a tab to your pinned tabs" : {
       "localizations" : {
         "ko" : {
@@ -281,12 +291,42 @@
         }
       }
     },
+    "Agent Runs per Day" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하루 에이전트 실행 횟수"
+          }
+        }
+      }
+    },
+    "All Spaces" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 Space"
+          }
+        }
+      }
+    },
     "Allow Once gives the page the files above, and Deny gives it none." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "한 번 허용하면 위 파일을 페이지에 보내고, 거부하면 아무 파일도 보내지 않습니다."
+          }
+        }
+      }
+    },
+    "Answer requests to %@ in %@ in the site's place" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 사이트 대신 %1$@ 요청에 응답"
           }
         }
       }
@@ -311,6 +351,16 @@
         }
       }
     },
+    "any address" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모든 주소"
+          }
+        }
+      }
+    },
     "Attached file: %@" : {
       "localizations" : {
         "ko" : {
@@ -327,6 +377,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "첨부 파일: %@, %@"
+          }
+        }
+      }
+    },
+    "Block requests to %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 요청 차단"
+          }
+        }
+      }
+    },
+    "button" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "버튼"
           }
         }
       }
@@ -351,6 +421,26 @@
         }
       }
     },
+    "Change cookies for %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 쿠키 변경"
+          }
+        }
+      }
+    },
+    "checkbox" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "체크상자"
+          }
+        }
+      }
+    },
     "Choose a time after now." : {
       "localizations" : {
         "ko" : {
@@ -367,6 +457,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "요일을 하나 이상 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose files" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "파일 선택"
           }
         }
       }
@@ -431,12 +531,42 @@
         }
       }
     },
+    "control" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컨트롤"
+          }
+        }
+      }
+    },
+    "Copy to the clipboard" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클립보드에 복사"
+          }
+        }
+      }
+    },
     "Copy “%@” to the clipboard" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” 클립보드에 복사"
+          }
+        }
+      }
+    },
+    "Dark" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다크"
           }
         }
       }
@@ -497,6 +627,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "캐시를 비우고 “%@” 새로고침"
+          }
+        }
+      }
+    },
+    "Engine" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "엔진"
           }
         }
       }
@@ -621,6 +761,16 @@
         }
       }
     },
+    "Favorite Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "즐겨찾기 탭"
+          }
+        }
+      }
+    },
     "Finish the step in the handed tab" : {
       "localizations" : {
         "ko" : {
@@ -666,7 +816,17 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@에 플러그인 설치"
+            "value" : "%@의 플러그인 설치"
+          }
+        }
+      }
+    },
+    "Its agent conversations are deleted too, with their scheduled pings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona의 에이전트 대화도 예약된 핑과 함께 삭제됩니다."
           }
         }
       }
@@ -691,6 +851,26 @@
         }
       }
     },
+    "Light" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이트"
+          }
+        }
+      }
+    },
+    "link" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "링크"
+          }
+        }
+      }
+    },
     "Location" : {
       "localizations" : {
         "ko" : {
@@ -707,6 +887,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "기본 창"
+          }
+        }
+      }
+    },
+    "menu" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메뉴"
           }
         }
       }
@@ -751,6 +941,16 @@
         }
       }
     },
+    "Move To" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "옮길 곳"
+          }
+        }
+      }
+    },
     "Moved a pinned tab" : {
       "localizations" : {
         "ko" : {
@@ -761,12 +961,62 @@
         }
       }
     },
+    "Mute" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음소거"
+          }
+        }
+      }
+    },
+    "New Value" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 값"
+          }
+        }
+      }
+    },
+    "New window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 윈도우"
+          }
+        }
+      }
+    },
+    "Next to %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 옆으로"
+          }
+        }
+      }
+    },
     "No matching skills" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "일치하는 스킬이 없습니다"
+          }
+        }
+      }
+    },
+    "No shortcut" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단축키 없음"
           }
         }
       }
@@ -791,6 +1041,16 @@
         }
       }
     },
+    "Off" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끔"
+          }
+        }
+      }
+    },
     "Offered answers" : {
       "localizations" : {
         "ko" : {
@@ -801,12 +1061,82 @@
         }
       }
     },
+    "On" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "켬"
+          }
+        }
+      }
+    },
     "Once on %@ at %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ %2$@에 한 번"
+          }
+        }
+      }
+    },
+    "Only the first %@ characters are shown." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음 %@자만 표시됩니다."
+          }
+        }
+      }
+    },
+    "Open Tabs" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "열린 탭"
+          }
+        }
+      }
+    },
+    "Pause" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일시 정지"
+          }
+        }
+      }
+    },
+    "Permission Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "권한 모드"
+          }
+        }
+      }
+    },
+    "Picture in Picture" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PIP"
+          }
+        }
+      }
+    },
+    "Play" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "재생"
           }
         }
       }
@@ -867,6 +1197,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”에서 비밀번호와 결제 정보를 포함한 필드 값 읽기"
+          }
+        }
+      }
+    },
+    "Record requests to %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 요청 기록"
+          }
+        }
+      }
+    },
+    "Redirect requests to %@ in %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@ 요청을 다른 주소로 보내기"
           }
         }
       }
@@ -1081,6 +1431,16 @@
         }
       }
     },
+    "Site" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트"
+          }
+        }
+      }
+    },
     "Skills" : {
       "localizations" : {
         "ko" : {
@@ -1097,6 +1457,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작은 윈도우"
+          }
+        }
+      }
+    },
+    "Start agent tasks" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 작업 시작"
           }
         }
       }
@@ -1141,6 +1511,26 @@
         }
       }
     },
+    "System" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템"
+          }
+        }
+      }
+    },
+    "text field" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "텍스트 필드"
+          }
+        }
+      }
+    },
     "The message is too long." : {
       "localizations" : {
         "ko" : {
@@ -1181,12 +1571,42 @@
         }
       }
     },
+    "The record includes what the requests send and receive." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청으로 주고받는 내용도 함께 기록합니다."
+          }
+        }
+      }
+    },
     "The selected mode approved: %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "선택한 모드에 따라 승인됨: %@"
+          }
+        }
+      }
+    },
+    "Unmute" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "음소거 해제"
+          }
+        }
+      }
+    },
+    "Window" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "윈도우"
           }
         }
       }
@@ -1711,12 +2131,12 @@
         }
       }
     },
-    "Allow on This Page" : {
+    "Allow on %@ for This Session lets the site receive whatever the agent types there without asking again." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 페이지에서 허용"
+            "value" : "‘이 세션 동안 %@에서 허용’을 선택하면, 에이전트가 이 사이트에 입력하는 내용이 다시 묻지 않고 전달됩니다."
           }
         }
       }
@@ -2581,16 +3001,6 @@
         }
       }
     },
-    "Deny and Stop" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "거부 및 중단"
-          }
-        }
-      }
-    },
     "Describe the task" : {
       "localizations" : {
         "ko" : {
@@ -3227,16 +3637,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "모델: %@. 다른 모델을 고르면 다음 메시지부터 그 모델이 이어받습니다."
-          }
-        }
-      }
-    },
-    "More Ways to Allow" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 허용 방법"
           }
         }
       }
@@ -3921,16 +4321,6 @@
         }
       }
     },
-    "Reply…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "답장…"
-          }
-        }
-      }
-    },
     "Requested %@" : {
       "localizations" : {
         "ko" : {
@@ -4177,6 +4567,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "답장 보내기"
+          }
+        }
+      }
+    },
+    "Send Reply (↩)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "답장 보내기 (↩)"
           }
         }
       }
@@ -4711,12 +5111,12 @@
         }
       }
     },
-    "The agent's text mentions a password or code. If you would rather not give it to the agent, type it into the page yourself after Take Over." : {
+    "The agent's text mentions a password or code. If you would rather not give it to the agent, type it into the page yourself." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트의 글에 비밀번호나 코드가 언급되어 있습니다. 에이전트에게 알려 주고 싶지 않다면 직접 제어를 누른 뒤 페이지에 직접 입력하세요."
+            "value" : "에이전트의 글에 비밀번호나 코드가 언급되어 있습니다. 에이전트에게 알려 주고 싶지 않다면 페이지에 직접 입력하세요."
           }
         }
       }
@@ -4866,7 +5266,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "에이전트가 %1$@ 주소를 열려고 합니다 — %2$@."
+            "value" : "에이전트가 %1$@ 주소를 열려고 합니다(%2$@)."
           }
         }
       }
@@ -5536,7 +5936,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용자를 기다리는 중"
+            "value" : "응답 대기 중"
           }
         }
       }
@@ -5616,7 +6016,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "브라우저 이벤트 확인"
+            "value" : "브라우저 이벤트 보기"
           }
         }
       }
@@ -5936,7 +6336,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "어떤 페이지에도 표시되지 않은 주소"
+            "value" : "어떤 페이지에도 나오지 않은 주소"
           }
         }
       }

@@ -87,6 +87,7 @@ public struct AgentMCPServer {
     private var link = Link.disconnected
     /// Requests waiting for a connection to Arch.
     private var waiting: [Request] = []
+    private var revocation: AgentClientError?
     /// Requests sent to Arch, by the control request's ID.
     private var pending: [Int: Request] = [:]
     private var nextControlID = 1
@@ -241,6 +242,8 @@ public struct AgentMCPServer {
 
     /// No connection could be made, or the open one closed. A session's server ends with it; an outside client's tool calls get the reason as an error result and its tool lists come from the catalog until a later request connects again.
     public mutating func connectionFailed(_ error: AgentClientError) -> [Effect] {
+        let error = revocation ?? error
+        revocation = nil
         if case .session = mode { return [.log(error.message), .exit(error.exitCode)] }
         link = .disconnected
         let requests = waiting + pending.sorted { $0.key < $1.key }.map(\.value)
@@ -275,8 +278,9 @@ public struct AgentMCPServer {
             return progressed(progress)
         case .notification(AgentControlMethod.toolsChangedNotification, _):
             return listChanged()
-        case .notification(AgentControlMethod.revokedNotification, _):
-            return [.log("Arch ended this client's grant.")]
+        case .notification(AgentControlMethod.revokedNotification, let params):
+            revocation = .revoked(params?["message"]?.stringValue ?? "Your access to Arch ended.")
+            return []
         case .request(let id, let method, _):
             return [.send(.error(id: id, error: .methodNotFound(method)))]
         default:

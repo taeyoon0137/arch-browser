@@ -8,6 +8,7 @@ import AppKit
 import ARCHEngine
 import ARCHPrivateAPI
 import Browsing
+import Controls
 import Foundation
 import Hooks
 import Plugins
@@ -58,6 +59,8 @@ import Sync
 
     private func general() -> [AgentSetting] {
         [
+            Self.toggle("general.soundEffects", localized("Play Sound Effects"), pane: "General ▸ Sound",
+                        defaultsKey: SoundEffects.defaultsKey, default: SoundEffects.enabledByDefault),
             Self.toggle("general.openLinksInSmallWindow", localized("Open Links from Other Apps in a Small Window"), pane: "Tabs & Appearance ▸ Opening Links",
                         defaultsKey: BrowserSession.opensLinksInSmallWindowKey, default: BrowserSession.opensLinksInSmallWindowByDefault),
             Self.toggle("general.automaticPictureInPicture", AutomaticPictureInPictureSetting.title, pane: "Tabs & Appearance ▸ Video",
@@ -255,7 +258,7 @@ import Sync
         [
             Self.toggle("plugins.askForTouchIDWhenGrantingBroadAccess", localized("Ask for Touch ID Before Broad Plugin Access"), pane: "Extensions ▸ Installation and Redirect Access",
                         defaultsKey: PluginInstallTouchID.key, default: false),
-            AgentSetting("plugins.redirectsToFollow", "Redirects to Follow", pane: "Extensions ▸ Installation and Redirect Access", kind: .number(0...1_000), canReset: true,
+            AgentSetting("plugins.redirectsToFollow", localized("Redirects to Follow"), pane: "Extensions ▸ Installation and Redirect Access", kind: .number(0...1_000), canReset: true,
                          note: "How many redirects a plugin's network request follows; 0 follows any number.",
                          read: { _ in .number(UserDefaults.standard.object(forKey: PluginRedirectSetting.key) as? Int ?? PluginRedirectSetting.defaultValue) },
                          write: { value, _ in
@@ -323,7 +326,7 @@ import Sync
     private func aiUsage() -> [AgentSetting] {
         let settings = ai.settings
         return [
-            AgentSetting("ai.automaticRequestsPerDay", "Automatic Requests per Day", pane: "AI ▸ Usage and Limits", kind: .number(10...10_000), canReset: true,
+            AgentSetting("ai.automaticRequestsPerDay", localized("Automatic Requests per Day"), pane: "AI ▸ Usage and Limits", kind: .number(10...10_000), canReset: true,
                          note: "For each feature that runs on its own; a multiple of 10.",
                          read: { _ in .number(settings.limits.automaticRequestsPerDay) },
                          write: { value, _ in
@@ -343,7 +346,7 @@ import Sync
                              settings.limits.monthlySpendingLimit = AIMoney(currency: AIMoney.normalizedCurrency(String(parts[1])), amount: amount)
                          }),
             AgentSetting("ai.excludedSites", localized("Sites Excluded from AI Features"), pane: "AI ▸ Sites Excluded from AI Features", kind: .list, canReset: true,
-                         note: "Hosts, which include their subdomains, and file: for local files and local-network for this Mac and the local network. Nothing from these sites goes to any provider.",
+                         note: "Hosts, which include their subdomains, and file: for local files and local-network for this Mac and the local network. These exclusions apply to AI features. They do not block Agent Tasks or agent runs.",
                          read: { _ in .list(settings.excludedSites.map(\.value)) },
                          write: { value, _ in
                              guard case .list(let items) = value else { settings.excludedSites = AISitePattern.defaultExclusions; return }
@@ -402,7 +405,7 @@ import Sync
                   read: { .text(String(agents.settings.toolServerStartSeconds)) }, write: { _ = number($0).map(agents.setToolServerStartSeconds) }),
             entry("agents.instructions", localized("Instructions for Every Task"), kind: .text,
                   read: { .text(agents.settings.instructions) }, write: { _ = text($0).map(agents.setInstructions) }),
-            entry("agents.siteInstructions", "Page-Specific Instructions", kind: .text,
+            entry("agents.siteInstructions", localized("Page-Specific Instructions"), kind: .text,
                   note: "A JSON array of rules, each with kind (glob or regex), pattern, and text, as Settings ▸ AI ▸ Agent Tasks ▸ Page-Specific Instructions lists them.",
                   read: {
                       let rules = agents.settings.siteInstructions.map { ["kind": $0.kind.rawValue, "pattern": $0.pattern, "text": $0.text] }
@@ -511,7 +514,7 @@ import Sync
             return .success("Arch is checking for updates and shows what it finds.")
         case "resumeAIFeature":
             let paused = ai.hooks.pausedFeatures
-            guard let feature = paused.first(where: { $0.rawValue == argument }) ?? (paused.count == 1 ? paused.first : nil) else {
+            guard let feature = paused.first(where: { $0.rawValue == argument }) ?? (argument == nil && paused.count == 1 ? paused.first : nil) else {
                 return .failure(AgentSettingRefusal("Name the feature: \(paused.map(\.rawValue).sorted().joined(separator: ", "))."))
             }
             ai.hooks.resume(feature)
@@ -564,20 +567,35 @@ import Sync
     public func setSitePermission(_ decision: String?, permission: String, origin: String, inPersona personaID: UUID) -> Result<String, AgentSettingRefusal> {
         guard let session else { return .failure(AgentSettingRefusal("Arch is not ready.")) }
         guard let type = EnginePermissionType(rawValue: permission) else { return .failure(AgentSettingRefusal("Arch has no permission named \(permission).")) }
-        guard let url = URL(string: origin.contains("://") ? origin : "https://\(origin)"), let scheme = url.scheme, let host = url.host else {
-            return .failure(AgentSettingRefusal("\(origin) is not a site's origin."))
-        }
-        let key = "\(scheme)://\(host)\(url.port.map { ":\($0)" } ?? "")"
-        let site = session.sitePermissions.decisions(in: personaID).keys.first { $0 == origin } ?? key
+        let canonical = URL(string: origin.contains("://") ? origin : "https://\(origin)").flatMap(SitePermissionStore.origin(of:))
         guard let decision else {
-            guard session.sitePermissions.decision(for: type, origin: site, in: personaID) != nil else {
+            let answers = session.sitePermissions.decisions(in: personaID)
+            let site = canonical ?? origin
+            let matches = answers.keys.filter { key in
+                guard answers[key]?[type] != nil else { return false }
+                return key == site || URL(string: key).flatMap(SitePermissionStore.origin(of:)) == site
+            }
+            guard !matches.isEmpty else {
                 return .failure(AgentSettingRefusal("The Persona has no remembered \(permission) answer for \(site)."))
             }
-            session.sitePermissions.set(nil, for: [type], origin: site, in: personaID)
+            for key in matches {
+                session.sitePermissions.set(nil, for: [type], origin: key, in: personaID)
+            }
             return .success("Forgot the \(permission) answer for \(site); the site asks again.")
+        }
+        guard let site = canonical else { return .failure(AgentSettingRefusal("\(origin) is not a site's origin.")) }
+        guard session.personasWithRememberedAnswers.contains(where: { $0.id == personaID }) else {
+            return .failure(AgentSettingRefusal("This Persona does not remember site permissions."))
+        }
+        guard SitePermissionStore.remembers(type) else {
+            return .failure(AgentSettingRefusal("Arch asks every time for \(permission)."))
         }
         guard let answer = SitePermissionStore.Decision(rawValue: decision) else { return .failure(AgentSettingRefusal("decision takes allow or deny.")) }
         session.sitePermissions.set(answer, for: [type], origin: site, in: personaID)
+        // The store takes no answer while it cannot read the ones it saved.
+        guard session.sitePermissions.decision(for: type, origin: site, in: personaID) == answer else {
+            return .failure(AgentSettingRefusal("Arch could not read permissions.json, so it did not save the answer."))
+        }
         // Allowing notifications asks macOS too, as the Websites row does.
         if type == .notifications, answer == .allow { session.notificationAuthorization.request { _ in } }
         return .success("\(site) is now \(answer == .allow ? "allowed" : "not allowed") \(permission).")
@@ -628,12 +646,14 @@ import Sync
             return .failure(AgentSettingRefusal("A shortcut needs a name, a keyword without spaces, and a web address with \(SiteSearchShortcut.placeholder) where the query goes."))
         }
         store.save(shortcut)
+        if let error = store.writeError { return .failure(AgentSettingRefusal("Arch could not save the shortcut: \(error.localizedDescription)")) }
         return .success(shortcut.id)
     }
 
     public func removeSiteSearch(_ id: UUID) -> Result<Void, AgentSettingRefusal> {
         guard let store = session?.siteSearch, let shortcut = store.shortcuts.first(where: { $0.id == id }) else { return .failure(AgentSettingRefusal("No such shortcut.")) }
         store.remove(shortcut)
+        if let error = store.writeError { return .failure(AgentSettingRefusal("Arch could not remove the shortcut: \(error.localizedDescription)")) }
         return .success(())
     }
 
@@ -647,6 +667,8 @@ import Sync
                               defaultShortcut: command.defaultShortcut?.displayName, isChanged: shortcuts.isChanged(command))
         }
     }
+
+    public func shownShortcut(_ written: String) -> String? { KeyShortcut(writing: written)?.displayName }
 
     public func setKeyboardShortcut(_ commandID: String, shortcut text: String?) -> Result<String, AgentSettingRefusal> {
         guard let command = shortcutCommands.first(where: { $0.id == commandID }) else { return .failure(AgentSettingRefusal("No command \(commandID).")) }

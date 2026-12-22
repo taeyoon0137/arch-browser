@@ -17,6 +17,8 @@ import Plugins
         let tab: Tab
         /// The extension's versions, a pair's both.
         let pluginIDs: Set<PluginID>
+        /// The extension's name, which stands for the title of a page that has none.
+        let name: String
         let page: any EngineExtensionPopupPage
         let window: NSWindow
     }
@@ -27,6 +29,7 @@ import Plugins
         let ownerID: UUID
         let tab: Tab
         let pluginIDs: Set<PluginID>
+        let name: String
         let deadline: Date
         /// Whether one of the extension's versions is still on; a popup closes once none is.
         let isEnabled: AnyPublisher<Bool, Never>?
@@ -34,10 +37,11 @@ import Plugins
         /// The call stopped waiting: a popup that opens later reaches the owner as an event.
         var callEnded = false
 
-        init(ownerID: UUID, tab: Tab, pluginIDs: Set<PluginID>, deadline: Date, isEnabled: AnyPublisher<Bool, Never>?) {
+        init(ownerID: UUID, tab: Tab, pluginIDs: Set<PluginID>, name: String, deadline: Date, isEnabled: AnyPublisher<Bool, Never>?) {
             self.ownerID = ownerID
             self.tab = tab
             self.pluginIDs = pluginIDs
+            self.name = name
             self.deadline = deadline
             self.isEnabled = isEnabled
         }
@@ -62,9 +66,10 @@ import Plugins
     var now: () -> Date = Date.init
 
     /// The next popup of the extension on the tab goes to the owner, within `expectationSeconds`. It replaces the owner's earlier expectation of that extension.
-    func expect(ownerID: UUID, tab: Tab, plugins: Set<PluginID>, isEnabled: AnyPublisher<Bool, Never>? = nil) -> UUID {
+    func expect(ownerID: UUID, tab: Tab, plugins: Set<PluginID>, name: String, isEnabled: AnyPublisher<Bool, Never>? = nil) -> UUID {
         for earlier in expectations where earlier.ownerID == ownerID && !earlier.pluginIDs.isDisjoint(with: plugins) { end(earlier) }
-        let expectation = Expectation(ownerID: ownerID, tab: tab, pluginIDs: plugins, deadline: now().addingTimeInterval(TimeInterval(Self.expectationSeconds)), isEnabled: isEnabled)
+        closePopups(of: plugins, on: tab, for: ownerID)
+        let expectation = Expectation(ownerID: ownerID, tab: tab, pluginIDs: plugins, name: name, deadline: now().addingTimeInterval(TimeInterval(Self.expectationSeconds)), isEnabled: isEnabled)
         expectations.append(expectation)
         return expectation.id
     }
@@ -84,7 +89,7 @@ import Plugins
         page.view.frame = NSRect(origin: .zero, size: Self.size)
         page.view.autoresizingMask = [.width, .height]
         window.contentView = page.view
-        let hosted = Popup(id: UUID(), ownerID: expectation.ownerID, tab: tab, pluginIDs: expectation.pluginIDs, page: page, window: window)
+        let hosted = Popup(id: UUID(), ownerID: expectation.ownerID, tab: tab, pluginIDs: expectation.pluginIDs, name: expectation.name, page: page, window: window)
         popups.append(hosted)
         // The popup closes once the extension is off or removed, at once if it already is.
         if let isEnabled = expectation.isEnabled {
@@ -134,6 +139,11 @@ import Plugins
         popups.first { $0.id == id }
     }
 
+    /// The tab Show Tab leads to: a popup shows in no window, so for one it is the tab its action ran on.
+    func shownTabID(for id: UUID) -> UUID {
+        popup(id)?.tab.id ?? id
+    }
+
     func popups(of ownerID: UUID) -> [Popup] {
         popups.filter { $0.ownerID == ownerID }
     }
@@ -157,6 +167,14 @@ import Plugins
     /// The user runs the extension's action on the tab: no agent's expectation of it there takes the popup, which shows for the user.
     func userWillRunAction(of plugins: Set<PluginID>, on tab: Tab) {
         for expectation in expectations where expectation.tab === tab && !expectation.pluginIDs.isDisjoint(with: plugins) { end(expectation) }
+        closePopups(of: plugins, on: tab)
+    }
+
+    /// The engine opens one popup of an extension on a tab, so the next action there opens none until an agent's earlier popup closes, which its owner hears of unless the owner runs the action itself.
+    private func closePopups(of plugins: Set<PluginID>, on tab: Tab, for ownerID: UUID? = nil) {
+        for popup in popups where popup.tab === tab && !popup.pluginIDs.isDisjoint(with: plugins) {
+            if popup.ownerID == ownerID { close(popup.id) } else { close(popup.id, because: .actionRanAgain) }
+        }
     }
 
     /// The owner ended: its popups close, and the popups its actions still wait for show for the user.
@@ -189,10 +207,10 @@ import Plugins
         waiter?.resume(returning: popup)
     }
 
-    /// The popup as the agents' service sees one of the owner's tabs.
+    /// The popup as the agents' service sees one of the owner's tabs. Engines report no new document of a popup, so its own ID stands for the one it shows.
     static func info(of popup: Popup) -> AgentTabInfo {
-        let title = popup.page.title.isEmpty ? "Extension popup" : popup.page.title
+        let title = popup.page.title.isEmpty ? popup.name : popup.page.title
         return AgentTabInfo(id: popup.id, spaceID: popup.tab.spaceID, title: title, url: popup.page.url, isLoading: false, engine: popup.tab.engineKind,
-                            agentOwnerID: popup.ownerID, isPrivate: popup.tab.isPrivate)
+                            agentOwnerID: popup.ownerID, documentID: popup.id, isPrivate: popup.tab.isPrivate)
     }
 }

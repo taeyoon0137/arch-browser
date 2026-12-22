@@ -11,23 +11,23 @@ extension AgentToolCatalog {
         AgentTool("list_windows", .reads, [], "Lists Arch's windows front to back: handle, kind (main, small, or private), Persona and space, the selected tab's handle, and whether the sidebar shows. Windows of Personas outside the tab range are left out; private windows are listed when the range reaches every Persona.", []),
         AgentTool("open_window", .interacts, [.waitsForUser], "Opens a new window as File ▸ New Window does, on a space of the tab range, or a private window for the user as New Private Window does.", [
             AgentToolParameter("private", .boolean, "true opens a private window."),
-            appSpace(required: false, "The space the new main window shows; the front window's space when left out."),
+            appSpace(required: false, "The space the new main window shows; the session's space when left out, or the first available space if needed."),
         ]),
         AgentTool("close_window", .interacts, [.waitsForUser, .destructive], "Closes a window as its close button does. A private window's tabs and data go with it; a small window's tab closes.", [appWindow()]),
         AgentTool("set_sidebar_shown", .interacts, [.waitsForUser], "Shows or hides a main window's sidebar, as View ▸ Toggle Sidebar does.", [
             appWindow(), AgentToolParameter("shown", .boolean, required: true, "true shows the sidebar."),
         ]),
         // Personas
-        AgentTool("list_personas", .reads, [], "Lists the Personas the tab range reaches with their spaces: each space's handle, name, tint, icon, home page, and whether it is the session's.", []),
+        AgentTool("list_personas", .reads, [], "Lists the Personas the tab range reaches, their IDs and their spaces. Use the ID when names match. Each space includes its handle, name, tint, icon, home page, and whether it is the session's.", []),
         AgentTool("create_persona", .interacts, [.waitsForUser], "Makes a Persona with one space, as New Persona… does. Needs a tab range that reaches every Persona.", [
             AgentToolParameter("name", .string, required: true, "The new Persona's name."),
         ]),
         AgentTool("rename_persona", .interacts, [.waitsForUser], "Renames a Persona, as Rename Persona… does.", [
             appPersona(required: true), AgentToolParameter("name", .string, required: true, "The new name."),
         ]),
-        AgentTool("delete_persona", .interacts, [.waitsForUser, .destructive], "Deletes a Persona with its spaces, tabs, pinned tabs, plugins, cookies, and website data, as Delete Persona… does. The default Persona stays.", [appPersona(required: true)]),
-        AgentTool("merge_persona", .interacts, [.waitsForUser, .destructive], "Merges a Persona into another, as Merge Persona Into… does: its spaces, pinned tabs, plugins, history, and site permissions move, and the Persona goes with its cookies and website data.", [
-            appPersona(required: true), AgentToolParameter("into", .string, required: true, "The Persona to merge into, by name."),
+        AgentTool("delete_persona", .interacts, [.waitsForUser, .destructive], "Deletes a Persona with its spaces, tabs, pinned tabs, plugins, agent conversations, cookies, and website data, as Delete Persona… does. The default Persona stays.", [appPersona(required: true)]),
+        AgentTool("merge_persona", .interacts, [.waitsForUser, .destructive], "Merges a Persona into another, as Merge Persona Into… does: its spaces, pinned tabs, plugins, history, and site permissions move, and the Persona goes with its agent conversations, cookies, and website data.", [
+            appPersona(required: true), AgentToolParameter("into", .string, required: true, "The Persona to merge into, by unique name or ID."),
         ]),
         // Spaces
         AgentTool("set_space_style", .interacts, [.waitsForUser], "Sets a space's tint and icon, as the space menu's Tint and Icon do. Give tint, icon, or both.", [
@@ -140,7 +140,7 @@ extension AgentToolCatalog {
     ]
 
     static func appWindow() -> AgentToolParameter {
-        AgentToolParameter("window", .string, required: true, "A window's handle from list_windows, such as w1.")
+        AgentToolParameter("window", .string, required: true, "A window's handle from list_windows, such as win1.")
     }
 
     static func appSpace(required: Bool = true, _ description: String = "A space's handle from list_spaces or list_personas.") -> AgentToolParameter {
@@ -156,6 +156,6 @@ extension AgentToolCatalog {
     }
 
     static func appPersona(required: Bool) -> AgentToolParameter {
-        AgentToolParameter("persona", .string, required: required, required ? "The Persona, by name, among those the session's tab range reaches." : "The Persona, by name, among those the session's tab range reaches; the session's own when left out.")
+        AgentToolParameter("persona", .string, required: required, required ? "The Persona, by unique name or ID from list_personas, among those the session's tab range reaches." : "The Persona, by unique name or ID from list_personas, among those the session's tab range reaches; the session's own when left out.")
     }
 }

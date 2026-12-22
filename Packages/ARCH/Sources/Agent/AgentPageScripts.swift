@@ -125,8 +125,8 @@ enum AgentPageOperation: Encodable {
     case frameText(limit: Int)
     /// How many visible fields of a sign-in or verification step the page and its same-origin frames show: password fields and fields for a one-time code (`AgentSignInFields`), which `hand_to_user`'s sign-in check reads.
     case signInFields
-    /// Where the document of the frame at `path`, frame indexes down from this document's window, starts in this document's viewport, as far as frames of this origin go (`AgentFrameOriginReply`).
-    case frameOrigin(path: [Int])
+    /// Where the document of the frame at `path`, frame indexes down from this document's window, starts in this document's viewport, as far as frames of this origin go (`AgentFrameOriginReply`). With `scroll`, a frame outside its document's viewport scrolls into view first.
+    case frameOrigin(path: [Int], scroll: Bool)
     /// The frame path of the document the script runs in.
     case framePath
 
@@ -174,9 +174,10 @@ enum AgentPageOperation: Encodable {
             try container.encode(limit, forKey: .limit)
         case .signInFields:
             try container.encode("signInFields", forKey: .op)
-        case .frameOrigin(let path):
+        case .frameOrigin(let path, let scroll):
             try container.encode("frameOrigin", forKey: .op)
             try container.encode(path, forKey: .path)
+            try container.encode(scroll, forKey: .scroll)
         case .framePath:
             try container.encode("framePath", forKey: .op)
         }
@@ -349,8 +350,9 @@ struct AgentElementReply: Decodable {
     var facts: AgentElementFacts?
     /// `stale`, `notFound`, `hidden`, `disabled`, `covered`, `offscreen`, or `detached`.
     var problem: String?
-    /// The element on top of it, as `button "Accept cookies"`.
+    /// The element on top of it, as `button "Accept cookies"`, and whether the covered element has the focus, so that text still reaches it.
     var cover: String?
+    var hasFocus: Bool?
     var viewport: AgentSize?
     /// For `elementAt`: the visual viewport, which maps the point to the view for the pointer's glide.
     var visual: AgentVisualViewport?
@@ -471,7 +473,9 @@ public enum AgentPageScripts {
       let state = null, serial = 0;
       const call = (getter, node) => { try { return apply(getter, node, []); } catch (error) { return null; } };
       const attribute = (node, name) => { try { return apply(attributeOf, node, [name]); } catch (error) { return null; } };
-      const up = (node) => call(parentOf, node) || call(hostOf, node);
+      const slotOf = describe(Element.prototype, "assignedSlot").get;
+      const textSlotOf = describe(Text.prototype, "assignedSlot").get;
+      const up = (node) => call(slotOf, node) || call(textSlotOf, node) || call(parentOf, node) || call(hostOf, node);
       // The first token of the role attribute, in lower case.
       const roleOf = (node) => {
         const value = attribute(node, "role");
@@ -594,6 +598,10 @@ public enum AgentPageScripts {
     // A form's named fields shadow its own properties, as a field named "action" does `form.action`, so the form's action and fields are read through the prototype's getters.
     const FORM_ACTION = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "action").get;
     const FORM_ELEMENTS = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "elements").get;
+    // A climb out of shadow trees reads each step the same way: a form or frame named "host" shadows the document's, and a link's own `host` is its address's.
+    const SLOT_OF = Object.getOwnPropertyDescriptor(Element.prototype, "assignedSlot").get;
+    const PARENT_OF = Object.getOwnPropertyDescriptor(Node.prototype, "parentNode").get;
+    const SHADOW_HOST_OF = Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "host").get;
     const SKIPPED = new Set(["script", "style", "template", "noscript", "head", "meta", "link", "title"]);
     const INTERACTIVE = new Set(["link", "button", "textbox", "searchbox", "checkbox", "radio", "combobox", "listbox", "slider", "spinbutton", "switch", "tab", "menuitem",
       "menuitemcheckbox", "menuitemradio", "option", "treeitem", "gridcell"]);
@@ -611,7 +619,7 @@ public enum AgentPageScripts {
     };
     const cut = (text, length) => {
       const t = String(text || "").replace(/\s+/g, " ").trim();
-      return t.length > length ? t.slice(0, length - 1) + "…" : t;
+      return t.length > length ? t.slice(0, length - 1).replace(/[\uD800-\uDBFF]$/, "") + "…" : t;
     };
     const windowOf = (el) => el.ownerDocument.defaultView;
     /// Scrolls at once, whatever the page's `scroll-behavior`, so that boxes read afterward are final.
@@ -636,7 +644,8 @@ public enum AgentPageScripts {
       const tag = tagOf(el);
       if (tag === "textarea") return true;
       if (tag === "input") return TEXT_TYPES.has(typeOf(el));
-      return el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable);
+      // An SVG element has no isContentEditable, and the facts need an answer.
+      return !!el.isContentEditable && !(el.parentElement && el.parentElement.isContentEditable);
     }
 
     function roleOf(el) {
@@ -678,16 +687,16 @@ public enum AgentPageScripts {
         if (SKIPPED.has(tag) || ["input", "select", "textarea"].includes(tag) || n.getAttribute("aria-hidden") === "true") return;
         if (tag === "img") { text += " " + (n.getAttribute("alt") || "") + " "; return; }
         if (styleOf(n).display === "none") return;
-        const children = n.shadowRoot ? n.shadowRoot.childNodes : n.childNodes;
-        for (const child of children) visit(child);
+        for (const child of childrenOf(n)) visit(child);
         if (styleOf(n).display !== "inline") text += " ";
       };
-      for (const child of (node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes)) visit(child);
+      for (const child of childrenOf(node)) visit(child);
       return text.replace(/\s+/g, " ").trim();
     }
 
     function nameOf(el, role) {
-      const doc = el.ownerDocument;
+      // An element the page took out of its document has a root without `getElementById`.
+      const root = el.getRootNode(), doc = root.getElementById ? root : el.ownerDocument;
       const labelledBy = el.getAttribute("aria-labelledby");
       if (labelledBy) {
         const text = labelledBy.split(/\s+/).map((id) => doc.getElementById(id)).filter(Boolean).map((l) => textOf(l)).join(" ").trim();
@@ -769,15 +778,16 @@ public enum AgentPageScripts {
     function formKeyOf(el, frame) {
       const form = el.form;
       if (!form) return null;
-      return frame + ":" + Array.prototype.indexOf.call(el.ownerDocument.forms, form);
+      const path = framePathOf(windowOf(el));
+      return (path ? path.join(".") : frame) + ":" + Array.prototype.indexOf.call(el.ownerDocument.forms, form);
     }
 
     function hostOf(address, base) {
-      try { return new URL(address, base).host || null; } catch (error) { return null; }
+      try { return new URL(address, base).hostname || null; } catch (error) { return null; }
     }
 
     function fingerprintOf(el, role, name) {
-      return [tagOf(el), role, typeOf(el) || "", name.slice(0, 40)].join("|");
+      return [tagOf(el), role, typeOf(el) || "", name.slice(0, 40).replace(/[\uD800-\uDBFF]$/, "")].join("|");
     }
 
     function describe(el) {
@@ -945,7 +955,9 @@ public enum AgentPageScripts {
           const node = { depth, role, name, ref: (frame ? "f" + frame : "") + "e" + index, fingerprint, valueClass, value: valueOf(el, valueClass),
             inputType: type, isEditable: isEditable(el), isFileInput: type === "file", disabled: el.matches(":disabled") || el.getAttribute("aria-disabled") === "true" || null };
           if (role === "checkbox" || role === "radio" || role === "switch") node.checked = !!(el.checked || el.getAttribute("aria-checked") === "true");
-          if (role === "link" && el.href) node.href = String(el.href);
+          if (role === "link" && el.href) {
+            try { node.href = new URL(el.href.baseVal ?? el.href, el.baseURI).href; } catch (error) {}
+          }
           if (submitsForm(el)) { node.submits = true; node.formFields = formFieldsOf(el.form); }
           emit(node);
         },
@@ -959,7 +971,8 @@ public enum AgentPageScripts {
         otherFrame(el, depth, parent, offset, index) { emit({ depth, role: "frame", name: nameOf(el, "frame"), otherSite: true, frameURL: el.src || null, frame: index, path: childPath(el) }); },
         text(node, depth) {
           // A label's text is its field's name already.
-          if (!op.full || !inTarget || !node.parentElement || node.parentElement.closest("label") || !isVisible(node.parentElement)) return;
+          const parent = node.parentElement || node.getRootNode().host;
+          if (!op.full || !inTarget || !parent || parent.closest("label") || !isVisible(parent)) return;
           const data = node.data.replace(/\s+/g, " ");
           if (!data.trim()) { if (pending) pending.text += " "; return; }
           if (!pending || pending.depth !== depth || pending.text.length >= MAX_TEXT) { flush(); pending = { depth, text: "" }; }
@@ -992,16 +1005,20 @@ public enum AgentPageScripts {
     function offsetOf(el) {
       let x = 0, y = 0, win = windowOf(el);
       while (win && win !== window && win.frameElement) {
-        const rect = win.frameElement.getBoundingClientRect();
-        x += rect.left + win.frameElement.clientLeft;
-        y += rect.top + win.frameElement.clientTop;
+        const origin = contentOrigin(win.frameElement);
+        x += origin.x;
+        y += origin.y;
         win = win.parent;
       }
       return { x, y };
     }
 
+    const read = (getter, node) => { try { return getter.call(node); } catch (error) { return null; } };
+    /// The node above one as the page shows it: its slot, its parent, or, for a shadow root, its host. Null above the document and above an element taken out of it.
+    const above = (node) => read(SLOT_OF, node) || read(PARENT_OF, node) || read(SHADOW_HOST_OF, node);
+
     function contains(outer, inner) {
-      for (let node = inner; node; node = node.parentNode || node.host) if (node === outer) return true;
+      for (let node = inner; node; node = above(node)) if (node === outer) return true;
       return false;
     }
 
@@ -1013,21 +1030,51 @@ public enum AgentPageScripts {
       return null;
     }
 
+    function centerOf(el) {
+      const root = el.getRootNode();
+      const rects = el.getClientRects();
+      if (rects.length > 1 && root.elementFromPoint) {
+        for (const rect of rects) {
+          if (!rect.width || !rect.height) continue;
+          const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+          if (contains(el, root.elementFromPoint(x, y))) return { x, y };
+        }
+      }
+      const rect = el.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+
     /// Why an action cannot reach the element, after it scrolls into view, or null when it can: it must be usable and on top at its center. A hidden file input has no center, and its click goes through `click()` alone.
     function blocked(el) {
       const reason = unusable(el);
       if (reason) return reason;
       if (isHiddenFileInput(el)) return null;
       scrollIntoView(el);
-      const rect = el.getBoundingClientRect();
-      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      const { x, y } = centerOf(el);
       const root = el.getRootNode();
       const hit = (root.elementFromPoint ? root.elementFromPoint(x, y) : null) || el.ownerDocument.elementFromPoint(x, y);
       if (!hit) return { problem: "offscreen" };
+      if (read(SHADOW_HOST_OF, root) === hit) {
+        for (const slot of el.querySelectorAll("slot")) {
+          for (const text of slot.assignedNodes({ flatten: true })) {
+            if (text.nodeType !== 3) continue;
+            const range = el.ownerDocument.createRange();
+            range.selectNodeContents(text);
+            if (Array.from(range.getClientRects()).some(r => r.left <= x && x < r.right && r.top <= y && y < r.bottom)) return null;
+          }
+        }
+      }
       if (contains(el, hit) || contains(hit, el) && hit.localName === "label") return null;
       if (el.labels && Array.from(el.labels).some((label) => contains(label, hit))) return null;
       if (hit.localName === "label" && hit.control === el) return null;
-      return { problem: "covered", cover: describe(hit) };
+      return { problem: "covered", cover: describe(hit), hasFocus: root.activeElement === el };
+    }
+
+    /// Why an action cannot reach the element. Keys and text go to the focused element whatever lies over it, as in a field whose suggestions the page shows on top of it.
+    function unreachable(el, kind) {
+      if (kind === "press") return unusable(el);
+      const reason = blocked(el);
+      return kind === "type" && reason && reason.hasFocus ? null : reason;
     }
 
     /// The element at a point of the viewport, through open shadow roots and frames of the page's origin, and the control it is in, or the element itself when it is in none: what a press there reaches, with where its document starts in this one's viewport. A point outside the viewport is a problem; one in a frame of another site is `inOtherFrame`, with the frame's path and the point in that frame's viewport, since that frame's own script answers for it.
@@ -1056,7 +1103,7 @@ public enum AgentPageScripts {
           return { problem: "inOtherFrame", cover: describe(hit), path: childPath(hit), local: { x: x - start.x, y: y - start.y } };
         }
         let control = null;
-        for (let node = hit; node && node.nodeType === 1; node = node.parentNode && node.parentNode.nodeType === 1 ? node.parentNode : node.parentNode && node.parentNode.host) {
+        for (let node = hit; node; node = above(node)) {
           if (isControl(node)) { control = node; break; }
         }
         const el = control || hit;
@@ -1083,6 +1130,7 @@ public enum AgentPageScripts {
           if (!inner) return { url: location.href, focusPath: childPath(el), viewport: { w: innerWidth, h: innerHeight } };
           if (!inner.activeElement) break;
           el = inner.activeElement;
+          while (el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
         }
         if (!el || el === document.body || el === document.documentElement) return { url: location.href, viewport: { w: innerWidth, h: innerHeight } };
         return { url: location.href, facts: factsOf(el, roleOf(el) || tagOf(el), 0, offsetOf(el)), viewport: { w: innerWidth, h: innerHeight } };
@@ -1126,24 +1174,35 @@ public enum AgentPageScripts {
     const BUTTONS = { left: { button: 0, buttons: 1 }, middle: { button: 1, buttons: 4 }, right: { button: 2, buttons: 2 } };
 
     /// Dispatches pointer and mouse events on the element, at its center or at `at`; `held` names the button that a move or a press holds.
-    function pointer(el, kinds, modifiers, detail, at, button, held) {
+    function pointer(el, kinds, modifiers, detail, at, button, held, related) {
       const win = windowOf(el);
-      const rect = el.getBoundingClientRect();
+      const point = at || centerOf(el);
       const press = BUTTONS[button || "left"], hold = held ? BUTTONS[held].buttons : 0;
-      const init = Object.assign({ bubbles: true, cancelable: true, composed: true, view: win, clientX: at ? at.x : rect.left + rect.width / 2, clientY: at ? at.y : rect.top + rect.height / 2,
+      const init = Object.assign({ bubbles: true, cancelable: true, composed: true, view: win, clientX: point.x, clientY: point.y,
         button: press.button, detail: detail || 1, pointerId: 1, pointerType: "mouse", isPrimary: true }, modifiers);
       let proceed = true;
       for (const kind of kinds) {
-        const bubbles = !kind.endsWith("enter");
+        const bubbles = !kind.endsWith("enter") && !kind.endsWith("leave");
         const Event = kind.startsWith("pointer") && win.PointerEvent ? win.PointerEvent : win.MouseEvent;
-        proceed = el.dispatchEvent(new Event(kind, Object.assign({}, init, { bubbles, buttons: kind.endsWith("down") ? press.buttons : hold }))) && proceed;
+        const targets = [];
+        for (let node = el; node; node = above(node)) {
+          if (!bubbles && related && contains(node, related)) break;
+          if (node.nodeType === 1) targets.push(node);
+          if (bubbles) break;
+        }
+        if (kind.endsWith("enter")) targets.reverse();
+        for (const target of targets) {
+          const options = { bubbles, composed: bubbles, cancelable: bubbles, relatedTarget: related || null, buttons: kind.endsWith("down") ? press.buttons : hold };
+          proceed = target.dispatchEvent(new Event(kind, Object.assign({}, init, options))) && proceed;
+        }
       }
       return proceed;
     }
 
     /// Whether a press on the element starts the page's HTML drag and drop: it, or an element it is in, is draggable, as links and images are by default.
     function startsDrag(el) {
-      for (let node = el; node && node.nodeType === 1; node = node.parentElement || (node.getRootNode && node.getRootNode().host)) {
+      for (let node = el; node; node = above(node)) {
+        if (node.nodeType !== 1) continue;
         if (node.draggable === true) return true;
         if (node.getAttribute && node.getAttribute("draggable") === "false") return false;
       }
@@ -1190,8 +1249,8 @@ public enum AgentPageScripts {
           drag(el, "dragover", p);
         } else {
           if (el !== last) {
-            pointer(last, ["pointerout", "pointerleave", "mouseout", "mouseleave"], {}, 0, p, "left", "left");
-            pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter"], {}, 0, p, "left", "left");
+            pointer(last, ["pointerout", "pointerleave", "mouseout", "mouseleave"], {}, 0, p, "left", "left", el);
+            pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter"], {}, 0, p, "left", "left", last);
           }
           pointer(el, ["pointermove", "mousemove"], {}, 0, p, "left", "left");
         }
@@ -1264,8 +1323,8 @@ public enum AgentPageScripts {
         };
         const el = at(action.point), before = at(action.from);
         if (!el) return reply;
-        if (before && before !== el) pointer(before, ["pointerout", "pointerleave", "mouseout", "mouseleave"], {}, 0, action.point);
-        if (before !== el) pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter"], {}, 0, action.point);
+        if (before && before !== el) pointer(before, ["pointerout", "pointerleave", "mouseout", "mouseleave"], {}, 0, action.point, null, null, el);
+        if (before !== el) pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter"], {}, 0, action.point, null, null, before);
         pointer(el, ["pointermove", "mousemove"], {}, 0, action.point);
         return reply;
       }
@@ -1292,11 +1351,14 @@ public enum AgentPageScripts {
         const resolved = resolve(action.ref);
         if (!resolved.found) return Object.assign(reply, { problem: resolved.problem });
         el = resolved.found.el;
-        const reason = action.kind === "scroll" ? (el.isConnected ? null : { problem: "detached" }) : blocked(el);
+        const reason = action.kind === "scroll" ? (el.isConnected ? null : { problem: "detached" }) : unreachable(el, action.kind);
         if (reason) return Object.assign(reply, reason);
       } else {
-        el = document.activeElement || document.body;
-        while (el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+        el = focusedElement() || document.body;
+        while ((tagOf(el) === "iframe" || tagOf(el) === "frame") && el.contentDocument?.activeElement) {
+          el = el.contentDocument.activeElement;
+          while (el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+        }
       }
       reply.hit = describe(el);
       const modifiers = {};
@@ -1317,7 +1379,7 @@ public enum AgentPageScripts {
             pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointerdown", "mousedown"], modifiers, count, at);
             if (el.focus) el.focus();
             pointer(el, ["pointerup", "mouseup"], modifiers, count, at);
-            if (Object.keys(modifiers).length || count > 1 || at) pointer(el, ["click"], modifiers, count, at);
+            if (Object.keys(modifiers).length || count > 1 || at || typeof el.click !== "function") pointer(el, ["click"], modifiers, count, at);
             else el.click();
           }
           if ((action.count || 1) > 1) pointer(el, ["dblclick"], modifiers, 2, at);
@@ -1325,8 +1387,7 @@ public enum AgentPageScripts {
         }
         case "hover": pointer(el, ["pointerover", "pointerenter", "mouseover", "mouseenter", "pointermove", "mousemove"], {}, 0, action.point || null); break;
         case "drag": {
-          const rect = el.getBoundingClientRect();
-          const from = action.point || { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+          const from = action.point || centerOf(el);
           const to = action.to;
           if (!to || to.x < 0 || to.y < 0 || to.x >= innerWidth || to.y >= innerHeight) return Object.assign(reply, { problem: "offscreen" });
           const dragged = dragThrough(el, from, to, Math.max(1, Math.min(action.steps || 12, 60)));
@@ -1414,16 +1475,17 @@ public enum AgentPageScripts {
 
     /// Whether a press at the element's center would reach another control first, such as a button inside a grid cell, whose facts the policy did not read. The hit follows open shadow roots, as the event's target does.
     function controlAtCenter(el) {
-      const rect = el.getBoundingClientRect();
-      const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2;
+      const { x, y } = centerOf(el);
       const root = el.getRootNode();
       let hit = (root.elementFromPoint ? root.elementFromPoint(x, y) : null) || el.ownerDocument.elementFromPoint(x, y);
+      // A hit on the host for bare slotted text cannot identify the control to the trusted event check.
+      if (hit && read(SHADOW_HOST_OF, root) === hit) return true;
       for (let depth = 0; hit && hit.shadowRoot && depth < 32; depth += 1) {
         const inner = hit.shadowRoot.elementFromPoint(x, y);
         if (!inner || inner === hit) break;
         hit = inner;
       }
-      for (let node = hit; node; node = node.parentNode || node.host) {
+      for (let node = hit; node; node = above(node)) {
         if (node === el || (tagOf(node) === "label" && node.control === el)) return false;
         if (isControl(node)) return true;
       }
@@ -1465,8 +1527,7 @@ public enum AgentPageScripts {
         if (!resolved.found) return Object.assign(reply, { problem: resolved.problem });
         if (resolved.found.frame !== 0) return Object.assign(reply, { problem: "inFrame", path: framePathOf(windowOf(resolved.found.el)) });
         el = resolved.found.el;
-        // A key goes to the focused element whatever lies over it, as after typed text that shows the page's suggestions.
-        const reason = action.kind === "press" ? unusable(el) : blocked(el);
+        const reason = unreachable(el, action.kind);
         if (reason) return Object.assign(reply, reason);
         if (action.kind === "click" && isHiddenFileInput(el)) return Object.assign(reply, { problem: "invisible" });
         if (action.kind === "click" && controlAtCenter(el)) return Object.assign(reply, { problem: "inner" });
@@ -1504,13 +1565,12 @@ public enum AgentPageScripts {
       }
       const keyTarget = exact ? null : focusedElement();
       reply.editable = !!keyTarget && isEditable(keyTarget);
-      const rect = el.getBoundingClientRect();
-      reply.point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      reply.point = centerOf(el);
       reply.token = check.arm(el, exact, action.kinds, action.need, action.holdMs, !!action.menu);
       return reply;
     }
 
-    /// Where a frame's document starts in this document's viewport: down the path of frame indexes, through the frames of this origin, which this script can read. `consumed` says how many steps it took; a frame of another site stops it, and that frame's own script goes on from there. A frame element outside this document's viewport scrolls into view first, as far as it must.
+    /// Where a frame's document starts in this document's viewport: down the path of frame indexes, through the frames of this origin, which this script can read. `consumed` says how many steps it took; a frame of another site stops it, and that frame's own script goes on from there. With `scroll`, a frame element outside this document's viewport scrolls into view first, as far as it must.
     function frameOrigin() {
       let doc = document, x = 0, y = 0, consumed = 0;
       const steps = op.path || [];
@@ -1519,7 +1579,7 @@ public enum AgentPageScripts {
         if (!el) return { url: location.href, problem: "notFound", visual: visual() };
         const win = doc.defaultView;
         let rect = el.getBoundingClientRect();
-        if (rect.bottom <= 0 || rect.right <= 0 || rect.top >= win.innerHeight || rect.left >= win.innerWidth) {
+        if (op.scroll && (rect.bottom <= 0 || rect.right <= 0 || rect.top >= win.innerHeight || rect.left >= win.innerWidth)) {
           try { el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" }); } catch (error) { el.scrollIntoView(false); }
         }
         const start = contentOrigin(el);
@@ -1568,7 +1628,7 @@ public enum AgentPageScripts {
         let text = "";
         const visit = (node) => {
           if (node.nodeType === 3) {
-            const parent = node.parentElement;
+            const parent = node.parentElement || node.getRootNode().host;
             if (parent && styleOf(parent).visibility === "visible") text += node.data;
             return;
           }

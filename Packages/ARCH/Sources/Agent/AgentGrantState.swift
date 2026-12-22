@@ -15,8 +15,8 @@ struct AgentGrantHandles {
     var folders = AgentHandleTable(prefix: "f")
     /// `v1`, `v2` for the user's favorites that `list_sidebar` named.
     var favorites = AgentHandleTable(prefix: "v")
-    /// `w1`, `w2` for the windows that `list_windows` named.
-    var windows = AgentHandleTable(prefix: "w")
+    /// `win1`, `win2` for the windows that `list_windows` named.
+    var windows = AgentHandleTable(prefix: "win")
     /// `d1`, `d2` for the downloads that `list_all_downloads` named.
     var downloads = AgentHandleTable(prefix: "d")
     /// Whether the user allowed the sidebar tools on their card for this session or grant's launch.
@@ -187,7 +187,7 @@ struct AgentEvent: Equatable {
 struct AgentTabActivity: Equatable {
     /// The documents the main frame finished loading, which navigations wait for.
     var documents = 0
-    /// The pages the tab showed: one more at each change of the main frame's address other than in its fragment, which comes as a navigation starts or commits, before its document finishes loading, and at each finished document, as after a reload. Snapshots, Allow on This Page, cards, and the forms the client typed into belong to one page.
+    /// The pages the tab showed: one more at each change of the main frame's address other than in its fragment, which comes as a navigation starts or commits, before its document finishes loading, and at each finished document, as after a reload. Snapshots, cards, and the forms the client typed into belong to one page.
     var pages = 0
     /// The address the last page counted, without its fragment.
     var address: URL?
@@ -211,8 +211,6 @@ struct AgentTabActivity: Equatable {
     var writtenLoads: [UUID: AgentWrittenLoad] = [:]
     /// A redirect hop of a written address's navigation that the scope stopped, by tab, which the call that waits for that navigation asks the user about.
     var heldHops: [UUID: AgentHeldHop] = [:]
-    /// Allow on This Page: the tab's page count when the user allowed it, which lasts until the tab shows another page.
-    var pageAllowances: [UUID: Int] = [:]
     /// Allow on <site> for This Session, and Allow Downloads from This Site for This Session, by host.
     var siteAllowances: Set<String> = []
     var downloadSites: Set<String> = []

@@ -75,8 +75,8 @@ extension AgentResultStatus {
 
     var tint: Color { self == .ok ? ArchColor.secondaryLabel : ArchColor.warning }
 
-    /// How the step ended, in a word or two, which an open step line shows.
-    var word: String {
+    /// How the step ended, in a word or two, which an open step line and the activity log show.
+    package var word: String {
         switch self {
         case .ok: return localized("Done")
         case .denied: return localized("You declined")

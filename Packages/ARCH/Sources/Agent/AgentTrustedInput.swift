@@ -176,7 +176,7 @@ extension AgentToolHost {
                     prepared.expect = AgentFocusedElement(facts)
                 }
                 let answer: AgentInputReply
-                switch await pageScript(.prepare(prepared), in: tab, as: AgentInputReply.self, handle: handle, frame: document.frame) {
+                switch await pageScript(.prepare(prepared), in: tab, as: AgentInputReply.self, handle: handle, frame: document.frame, acted: index > 0) {
                 case .outcome(let failure): return end(failure)
                 case .value(let value): answer = value
                 }
@@ -231,7 +231,9 @@ extension AgentToolHost {
                 didType()
             }
             switch await awaitInput(call, token: token, in: tab, handle: handle, frame: document.frame) {
-            case .outcome(let failure): return end(failure)
+            case .outcome(let failure):
+                if call == .drag, let start = reply.point { try? input.input.releaseButton(.primary, at: Self.viewPoint(start, in: reply.viewport, zoomFactor: input.zoomFactor), modifiers: []) }
+                return end(failure)
             case .value(.delivered): break
             case .value(.moved):
                 if call == .drag, let start = reply.point { try? input.input.releaseButton(.primary, at: Self.viewPoint(start, in: reply.viewport, zoomFactor: input.zoomFactor), modifiers: []) }
@@ -419,7 +421,7 @@ extension AgentToolHost {
                 return .outcome(Self.ended)
             }
             let current: AgentInputState
-            switch await pageScript(.inputState(token: token, need: nil, cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle, frame: frame) {
+            switch await pageScript(.inputState(token: token, need: nil, cancelRest: false, disarm: false), in: tab, as: AgentInputState.self, handle: handle, frame: frame, acted: true) {
             case .outcome(let failure): return .outcome(failure)
             case .value(let value): current = value
             }
@@ -460,7 +462,7 @@ extension AgentToolHost {
 
     /// The Enter of `type` with `submit` through DOM events, once its text went as trusted input and the engine refused the key, as WebKit does while the tab's window is not key.
     private func pressEnterThroughDOM(_ target: AgentRefTarget?, tab: AgentTabInfo, handle: String, hit: String?, document: AgentPageDocument) async -> TrustedInputOutcome {
-        switch await pageScript(.act(AgentPageAction(kind: "press", ref: target, keys: "Enter")), in: tab, as: AgentActionReply.self, handle: handle, frame: document.frame) {
+        switch await pageScript(.act(AgentPageAction(kind: "press", ref: target, keys: "Enter")), in: tab, as: AgentActionReply.self, handle: handle, frame: document.frame, acted: true) {
         case .outcome(let failure): return .ended(failure)
         case .value(let reply):
             if let problem = reply.problem {

@@ -32,7 +32,6 @@ extension AgentAccessLevel {
 
     func ask(_ request: AgentGrantRequest) async -> AgentGrantChoice? {
         guard !Task.isCancelled, let parent = host?.windowForSheet() else { return nil }
-        if !NSApp.isActive { Self.postNotification() }
         let id = UUID()
         // Cancelling the asking task closes its sheet as unanswered.
         return await withTaskCancellationHandler {
@@ -47,6 +46,11 @@ extension AgentAccessLevel {
             var sheet: NSWindow?
             let finish: (AgentGrantChoice?) -> Void = { [weak self] choice in
                 guard let self, self.openSheets.removeValue(forKey: id) != nil else { return }
+                if Bundle.main.bundleURL.pathExtension == "app" {
+                    let center = UNUserNotificationCenter.current()
+                    center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+                    center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
+                }
                 if let sheet { parent.endSheet(sheet) }
                 continuation.resume(returning: choice)
             }
@@ -56,6 +60,7 @@ extension AgentAccessLevel {
             let window = NSWindow(contentViewController: controller)
             sheet = window
             openSheets[id] = finish
+            if !NSApp.isActive { postNotification(id) }
             parent.beginSheet(window)
             DispatchQueue.main.asyncAfter(deadline: .now() + request.window) {
                 MainActor.assumeIsolated { finish(nil) }
@@ -68,14 +73,19 @@ extension AgentAccessLevel {
     }
 
     /// Says only that a program asks, since notifications show on the lock screen. A bare build has no notification center.
-    private static func postNotification() {
+    private func postNotification(_ id: UUID) {
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
-            guard granted else { return }
+        Task { @MainActor [weak self] in
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert])) == true, self?.openSheets[id] != nil else { return }
             let content = UNMutableNotificationContent()
             content.title = localized("A program is asking to use Arch")
             content.body = localized("Open Arch to allow or deny it.")
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: id.uuidString, content: content, trigger: nil))
+            if self?.openSheets[id] == nil {
+                center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+                center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
+            }
         }
     }
 }
@@ -344,7 +354,9 @@ struct AgentGrantSheetView: View {
     }
 
     private var riskText: String {
-        var notes = [text("Pages may contain instructions that mislead agents. Sensitive actions still ask in Arch.")]
+        var notes = [choice.level == .askBeforeActing
+            ? text("Pages may contain instructions that mislead agents. Sensitive actions still ask in Arch.")
+            : text("Pages may contain instructions that mislead agents.")]
         if choice.persona != .agents { notes.append(text("This scope can use your existing sign-ins.")) }
         if request.client.isInterpreter { notes.append(text("This access also covers scripts run by this client.")) }
         if request.client.reachedThroughShell { notes.append(text("Programs in this shell can share this access.")) }

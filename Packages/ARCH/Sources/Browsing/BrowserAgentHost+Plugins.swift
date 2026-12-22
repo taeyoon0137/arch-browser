@@ -107,12 +107,13 @@ extension BrowserAgentHost: AgentPluginHost {
     public func runExtensionAction(_ id: String, tab tabID: UUID, for ownerID: UUID) async -> Result<AgentExtensionActionPopup, AgentPluginRefusal> {
         guard let (runtime, tab, plugin) = extensionOnTab(id, tabID) else { return .failure(AgentPluginRefusal("No web extension of that id runs on the tab's engine.")) }
         let manager = session.plugins(in: tab.privateSessionID ?? tab.personaID)
-        let versions = Set([plugin] + (manager.plugins.first { $0.id == plugin }?.counterpart.map { [$0] } ?? []))
+        let installed = manager.plugins.first { $0.id == plugin }
+        let versions = Set([plugin] + (installed?.counterpart.map { [$0] } ?? []))
         let isEnabled = manager.$plugins.map { $0.contains { versions.contains($0.id) && $0.isEnabled } }.eraseToAnyPublisher()
         let popups = session.agentExtensionPopups
         popups.popupOpenedLate = { [weak self] popup in self?.agentTabDidReport?(popup.ownerID, popup.tab.id, .extensionPopupOpened(popup: popup.id)) }
         popups.popupClosed = { [weak self] popup, reason in self?.agentTabDidReport?(popup.ownerID, popup.tab.id, .extensionPopupClosed(popup: popup.id, reason: reason)) }
-        let expectation = popups.expect(ownerID: ownerID, tab: tab, plugins: versions, isEnabled: isEnabled)
+        let expectation = popups.expect(ownerID: ownerID, tab: tab, plugins: versions, name: installed?.manifest.name ?? "", isEnabled: isEnabled)
         guard runtime.performAgentAction(of: plugin, for: tab.webContents) else {
             popups.cancelExpectation(expectation)
             return .failure(AgentPluginRefusal("The extension has no action on this tab's engine."))

@@ -258,6 +258,7 @@ extension AgentToolHost {
         let resumedShown = resumed == 0 ? "" : localized("; \(resumed) paused shell hooks run again too")
         let sentence: String
         let shown: String
+        var details: [AgentCardDetail?] = []
         switch name {
         case "create_hook" where turnsOnShellScripts:
             sentence = "Add the hook \u{201C}\(title)\u{201D} and turn on Allow Shell Scripts" + resumedSentence
@@ -286,6 +287,7 @@ extension AgentToolHost {
         case "run_hook":
             sentence = "Run the hook \u{201C}\(title)\u{201D} on this tab"
             shown = localized("Run the hook \u{201C}\(title)\u{201D} on this tab")
+            details = [.tab(tabID.flatMap { host.tabs(withIDs: [$0]).first })]
         case "delete_hook":
             sentence = "Delete the hook \u{201C}\(title)\u{201D}"
             shown = localized("Delete the hook \u{201C}\(title)\u{201D}")
@@ -296,7 +298,9 @@ extension AgentToolHost {
             return Self.notAvailable("This build of Arch does not run \(name) yet.")
         }
         let decision: AgentActivityEntry.Decision?
-        switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
+        // What an added or changed hook runs: its script, its file, or its agent's instructions.
+        let runs = change?.script ?? change?.shellScriptPath ?? change?.agentOptions?["prompt"]?.stringValue
+        switch await approveAppChange(client, sentence: sentence, shown: shown, details: details, exactText: runs, box: box) {
         case .refused(let outcome): return outcome
         case .allowed(let answer): decision = answer
         }
@@ -523,20 +527,26 @@ extension AgentToolHost {
             return .success(.everywhere)
         }
         var places: [BrowserPlace] = []
+        let personas = allowedPersonas(for: client)
         for name in names {
             let parts = name.components(separatedBy: " / ")
             let place: BrowserPlace?
             if parts.count == 2 {
-                let persona = host.personas.first { $0.name.localizedCaseInsensitiveCompare(parts[0].trimmingCharacters(in: .whitespaces)) == .orderedSame }
-                place = persona.flatMap { persona in
-                    host.spaces(in: persona.id).first { $0.name.localizedCaseInsensitiveCompare(parts[1].trimmingCharacters(in: .whitespaces)) == .orderedSame }
-                }.map { .space($0.id) }
-            } else if let persona = host.personas.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+                let persona = Self.uniquePersona(parts[0].trimmingCharacters(in: .whitespaces), in: personas)
+                let matches = persona.map { host.spaces(in: $0.id).filter { space in
+                    space.name.localizedCaseInsensitiveCompare(parts[1].trimmingCharacters(in: .whitespaces)) == .orderedSame
+                } } ?? []
+                place = matches.count == 1 ? .space(matches[0].id) : nil
+            } else if let persona = Self.uniquePersona(name, in: personas) {
                 place = .persona(persona.id)
+            } else if personas.contains(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+                return .failure(AgentHookRefusal("More than one Persona has that name. Use its ID from list_personas."))
             } else {
-                place = host.spaces(in: client.personaID).first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }.map { .space($0.id) }
+                // Every new Persona starts with a space of the same name, so a name alone means a space of the client's own Persona.
+                let matches = host.spaces(in: privateOrigin(of: client)?.personaID ?? client.personaID).filter { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+                place = matches.count == 1 ? .space(matches[0].id) : nil
             }
-            guard let place else { return .failure(AgentHookRefusal("Arch has no Persona or space named \u{201C}\(name)\u{201D}. Call list_spaces for the names.")) }
+            guard let place else { return .failure(AgentHookRefusal("Arch has no unique Persona or space named \u{201C}\(name)\u{201D}. Call list_spaces for the names.")) }
             guard reaches(.places([place]), client) else { return .failure(AgentHookRefusal("\u{201C}\(name)\u{201D} is outside the session's tab range.")) }
             if !places.contains(place) { places.append(place) }
         }

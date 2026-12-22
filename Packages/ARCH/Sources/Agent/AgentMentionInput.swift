@@ -537,7 +537,8 @@ enum AgentMentionReturn {
 }
 
 @MainActor final class AgentMentionTextView: NSTextView {
-    var placeholder = ""
+    /// VoiceOver reads it too, since it says when the field answers a card.
+    var placeholder = "" { didSet { if placeholder != oldValue { setAccessibilityPlaceholderValue(placeholder) } } }
     var wantsFocus = false
     var keyHandler: ((NSEvent) -> Bool)?
     /// Whether the "@" or "/" list shows, and whether it showed as the last key went down, before an input method committed anything.

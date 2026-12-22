@@ -158,6 +158,8 @@ public enum AgentExtensionPopupCloseReason: String, Equatable, Sendable {
     case extensionOff
     /// The tab the action ran on closed.
     case tabClosed
+    /// The user or another session ran the extension's action on the tab again, where the engine opens one popup of it at a time.
+    case actionRanAgain
 }
 
 /// The kind of page dialog that waits for the user on an agent tab.
@@ -172,6 +174,14 @@ public enum AgentDialogKind: String, Equatable, Sendable {
     case passkey
     /// A page's federated sign-in request, whose account the agent chooses, or which it cancels, with answer_dialog, as the session's mode allows.
     case federatedSignIn
+
+    /// Whether the page's scripts wait for the answer. A page goes on while it waits for a sign-in, a passkey, or an account.
+    var holdsPage: Bool {
+        switch self {
+        case .confirm, .prompt, .leavePage: true
+        case .signIn, .signInForAgent, .passkey, .federatedSignIn: false
+        }
+    }
 }
 
 /// A page question that the agent may answer with `answer_dialog`, or with `answer_sign_in` for HTTP authentication (rule P9).

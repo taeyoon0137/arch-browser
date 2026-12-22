@@ -25,8 +25,11 @@ extension BrowserAgentHost: AgentNetworkHost {
     private weak var session: BrowserSession?
     private var owners: [UUID: (rules: [AgentNetworkRule], isActive: @MainActor () -> Bool)] = [:]
     /// The tabs whose pages run the rules' script, the content rules each WebKit tab has, and the engine's rules each Chromium tab's web contents has, so that a change reaches the tabs that lose rules too.
-    private var scriptedTabs: Set<UUID> = []
-    private var blockingRules: [UUID: String] = [:]
+    private var scriptedTabs: [UUID: (contents: ObjectIdentifier, rules: [AgentNetworkRule])] = [:]
+    private var blockingRules: [ObjectIdentifier: String] = [:]
+    private var installing: [ObjectIdentifier: (generation: UUID, encoded: String?, task: Task<Bool, Never>)] = [:]
+    private var scheduled = false
+    private var sharedLists: [ObjectIdentifier: Set<UUID>] = [:]
     private var engineRules: [UUID: (contents: ObjectIdentifier, rules: [EngineRequestRule])] = [:]
     private var tabsSubscription: AnyCancellable?
     /// Checks while rules exist whether their owners still run.
@@ -38,7 +41,7 @@ extension BrowserAgentHost: AgentNetworkHost {
         self.session = session
         // A tab that joins takes the rules' script with its other page scripts (`PluginPages`), and its content rules or the engine's rules here.
         tabsSubscription = session.$tabs.combineLatest(session.$favoriteTabs).sink { [weak self] _, _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.scheduleBlockingRules() } }
+            MainActor.assumeIsolated { self?.scheduleRefresh() }
         }
     }
 
@@ -50,26 +53,62 @@ extension BrowserAgentHost: AgentNetworkHost {
     func set(_ rules: [AgentNetworkRule], of ownerID: UUID, isActive: @escaping @MainActor () -> Bool) async -> AgentNetworkApplication {
         owners[ownerID] = rules.isEmpty ? nil : (rules, isActive)
         followOwners()
-        let blocking = await apply()
-        let tabs = session?.allTabs.filter { tab in rules.contains { Self.reaches($0, tab) } } ?? []
-        return AgentNetworkApplication(tabs: tabs.count, blockingTabs: tabs.filter { blocking.contains($0.id) }.count)
+        await apply()
+        // add_network_rule appends the new rule. Removal ignores the application counts.
+        guard let rule = rules.last, owners[ownerID]?.rules.contains(rule) == true else {
+            return AgentNetworkApplication(tabs: 0, blockingTabs: 0)
+        }
+        let current = session?.allTabs ?? []
+        let tabs = current.filter { Self.reaches(rule, $0) }
+        let groups = Dictionary(grouping: current.filter { $0.isLoaded && !$0.webContents.appliesRequestRules }) { $0.webContents.pageScriptListID }
+        let blocked = tabs.count { tab in
+            guard rule.action == .block, tab.isLoaded else { return false }
+            if tab.webContents.appliesRequestRules {
+                return engineRules[tab.id]?.contents == ObjectIdentifier(tab.webContents)
+                    && engineRules[tab.id]?.rules.contains(Self.engineRule(rule)) == true
+            }
+            let list = tab.webContents.pageScriptListID
+            guard rule.methods.isEmpty, let installed = blockingRules[list] else { return false }
+            return installed == blockingRules(ofSharing: groups[list] ?? [])
+        }
+        // `pageScripts(for:)` leaves these rules out of the scripts of later pages.
+        let currentPageOnly = rule.action == .block && rule.methods.isEmpty ? 0 : tabs.count { tab in
+            tab.isLoaded && !tab.webContents.appliesRequestRules && (groups[tab.webContents.pageScriptListID] ?? []).contains { !Self.reaches(rule, $0) }
+        }
+        return AgentNetworkApplication(tabs: tabs.count, blockingTabs: blocked, currentPageTabs: currentPageOnly)
     }
 
-    /// The rules' page script for the tab, or none when no rule reaches it. A tab that takes the script is noted, so that a later change also reaches a tab that joined after the last one. A tab whose engine applies the rules takes them here instead, also after its engine changed, and no script, so that no request is handled twice.
+    /// Shared controllers can run only scripts that reach every page on the controller. Chromium takes native rules instead.
     func pageScripts(for tab: Tab) -> [EnginePageScript] {
         if tab.webContents.appliesRequestRules {
             applyEngineRules(to: tab)
             return []
         }
-        let rules = rules(reaching: tab)
-        if !rules.isEmpty { scriptedTabs.insert(tab.id) }
-        return rules.isEmpty ? [] : [EnginePageScript(world: AgentNetworkRule.pageWorld, source: Self.pageSource(rules), injectionTime: .documentStart, mainFrameOnly: true)]
+        let list = tab.webContents.pageScriptListID
+        let rules = self.rules(reaching: tab)
+        guard !rules.isEmpty else { return [] }
+        let peers = session?.allTabs.filter { $0 !== tab && $0.webContents.pageScriptListID == list } ?? []
+        let shared = rules.filter { rule in peers.allSatisfy { Self.reaches(rule, $0) } }
+        return Self.scripts(shared)
+    }
+
+    func initialScripts(for tab: Tab) -> [EnginePageScript] {
+        Self.scripts(rules(reaching: tab))
+    }
+
+    private static func scripts(_ rules: [AgentNetworkRule]) -> [EnginePageScript] {
+        rules.isEmpty ? [] : [EnginePageScript(world: AgentNetworkRule.pageWorld, source: pageSource(rules), injectionTime: .documentStart, mainFrameOnly: true)]
     }
 
     // MARK: Applying
 
     private func rules(reaching tab: Tab) -> [AgentNetworkRule] {
         owners.values.flatMap(\.rules).filter { Self.reaches($0, tab) }
+    }
+
+    /// The one list of block rules for the tabs on a content controller, as a page and the popups it opens are: every rule that reaches one of them, so that opening a popup ends no rule. A popup takes its opener's rules on Chromium too.
+    private func blockingRules(ofSharing tabs: [Tab]) -> String? {
+        Self.blockingRules(owners.values.flatMap(\.rules).filter { rule in tabs.contains { Self.reaches(rule, $0) } })
     }
 
     /// Whether the rule reaches the tab: its own tab, or a tab whose pages run in one of its Personas or private window sessions, in its spaces or the owner's agent tab. A private tab counts by its private window's session, never by the Persona it opened from. A site rule's script checks the page's host.
@@ -80,43 +119,74 @@ extension BrowserAgentHost: AgentNetworkHost {
         return tab.agentOwnerID == rule.ownerID || tab.spaceID.map(spaceIDs.contains) == true
     }
 
-    /// Gives the tabs whose rules changed their page scripts again, for their next documents, runs the script in their current documents, and sets their content rules or the engine's rules. Returns the tabs where the engine blocks every load a block rule matches.
-    private func apply() async -> Set<UUID> {
-        guard let session else { return [] }
-        let tabs = session.allTabs
-        let reached = Set(tabs.filter { !$0.webContents.appliesRequestRules && !rules(reaching: $0).isEmpty }.map(\.id))
-        let changed = reached.union(scriptedTabs)
-        scriptedTabs = []
-        session.refreshPageScripts(ofTabs: changed)
-        for tab in tabs where changed.contains(tab.id) && !tab.webContents.appliesRequestRules {
-            // The current document takes the rules at once; the script updates a page it already wrapped and wraps nothing where no rule reaches it.
-            tab.webContents.executeJavaScript(Self.pageSource(rules(reaching: tab)), inWorld: AgentNetworkRule.pageWorld) { _ in }
-        }
-        return await applyBlockingRules()
-    }
-
-    /// Sets each tab's engine rules, or its content rules to the block rules that reach it, where they changed.
-    @discardableResult private func applyBlockingRules() async -> Set<UUID> {
-        guard let session else { return [] }
-        var applied: Set<UUID> = []
-        for tab in session.allTabs {
-            if tab.webContents.appliesRequestRules {
-                if applyEngineRules(to: tab).contains(where: { $0.action == .block }) { applied.insert(tab.id) }
-                continue
-            }
-            let encoded = Self.blockingRules(rules(reaching: tab))
-            guard blockingRules[tab.id] != encoded else {
-                if encoded != nil { applied.insert(tab.id) }
-                continue
-            }
-            blockingRules[tab.id] = encoded
-            let didApply = await withCheckedContinuation { continuation in tab.webContents.setBlockingRules(encoded) { continuation.resume(returning: $0) } }
-            if didApply, encoded != nil { applied.insert(tab.id) }
-        }
-        let open = Set(session.allTabs.map(\.id))
-        blockingRules = blockingRules.filter { open.contains($0.key) }
+    private func apply() async {
+        guard let session else { return }
+        let tabs = session.allTabs.filter { $0.isLoaded }
+        let groups = Dictionary(grouping: tabs.filter { !$0.webContents.appliesRequestRules }) { $0.webContents.pageScriptListID }
+        let open = Set(tabs.map(\.id))
         engineRules = engineRules.filter { open.contains($0.key) }
-        return applied
+        blockingRules = blockingRules.filter { groups[$0.key] != nil }
+        installing = installing.filter { groups[$0.key] != nil }
+        var changed: Set<UUID> = []
+        var scripts: [UUID: (contents: ObjectIdentifier, rules: [AgentNetworkRule])] = [:]
+        for tab in tabs {
+            if tab.webContents.appliesRequestRules {
+                if engineRules[tab.id] != nil || !owners.isEmpty { applyEngineRules(to: tab) }
+                continue
+            }
+            engineRules[tab.id] = nil
+            let rules = self.rules(reaching: tab)
+            let page = ObjectIdentifier(tab.webContents)
+            if !rules.isEmpty { scripts[tab.id] = (page, rules) }
+            let old = scriptedTabs[tab.id]
+            if (old?.rules ?? []) != rules || (!rules.isEmpty && old?.contents != page) {
+                changed.insert(tab.id)
+            }
+        }
+        let shared = groups.filter { $0.value.count > 1 }.mapValues { Set($0.map(\.id)) }
+        let membershipChanged = shared != sharedLists
+        sharedLists = shared
+        scriptedTabs = scripts
+        if membershipChanged {
+            for tab in tabs where !tab.webContents.appliesRequestRules && (scripts[tab.id] != nil || shared[tab.webContents.pageScriptListID] != nil) {
+                changed.insert(tab.id)
+            }
+        }
+        session.refreshPageScripts(ofTabs: changed)
+        for tab in tabs where changed.contains(tab.id) {
+            tab.webContents.executeJavaScript(Self.pageSource(scripts[tab.id]?.rules ?? []), inWorld: AgentNetworkRule.pageWorld) { _ in }
+        }
+
+        var work: [Task<Bool, Never>] = []
+        for (list, peers) in groups {
+            guard let first = peers.first else { continue }
+            let desired = blockingRules(ofSharing: peers)
+            if let pending = installing[list], pending.encoded == desired {
+                work.append(pending.task)
+                continue
+            }
+            guard installing[list] != nil || blockingRules[list] != desired else { continue }
+            blockingRules[list] = nil
+            let generation = UUID()
+            let task = Task { @MainActor [weak self, weak first] in
+                guard let self, self.installing[list]?.generation == generation else { return false }
+                guard let first, first.webContents.pageScriptListID == list else {
+                    self.installing[list] = nil
+                    self.scheduleRefresh()
+                    return false
+                }
+                let ok = await withCheckedContinuation { continuation in
+                    first.webContents.setBlockingRules(desired) { continuation.resume(returning: $0) }
+                }
+                guard self.installing[list]?.generation == generation else { return false }
+                self.installing[list] = nil
+                if ok { self.blockingRules[list] = desired }
+                return ok
+            }
+            installing[list] = (generation, desired, task)
+            work.append(task)
+        }
+        for task in work { _ = await task.value }
     }
 
     /// Gives the tab's web contents the engine's form of the rules that reach it, where they changed, and returns them.
@@ -124,14 +194,24 @@ extension BrowserAgentHost: AgentNetworkHost {
         let rules = rules(reaching: tab).map(Self.engineRule)
         let contents = ObjectIdentifier(tab.webContents as AnyObject)
         if let current = engineRules[tab.id], current.contents == contents, current.rules == rules { return rules }
-        engineRules[tab.id] = (contents, rules)
+        engineRules[tab.id] = rules.isEmpty ? nil : (contents, rules)
         tab.webContents.setRequestRules(rules)
         return rules
     }
 
-    private func scheduleBlockingRules() {
-        guard !owners.isEmpty || !blockingRules.isEmpty || !engineRules.isEmpty else { return }
-        Task { await applyBlockingRules() }
+    func contentsChanged(_ tab: Tab) {
+        if tab.webContents.appliesRequestRules { applyEngineRules(to: tab) }
+        scheduleRefresh()
+    }
+
+    func scheduleRefresh() {
+        guard !scheduled, !owners.isEmpty || !scriptedTabs.isEmpty || !blockingRules.isEmpty || !installing.isEmpty || !engineRules.isEmpty else { return }
+        scheduled = true
+        Task { [weak self] in
+            guard let self else { return }
+            self.scheduled = false
+            await self.apply()
+        }
     }
 
     /// Drops the rules of owners that ended, every two seconds while any rules exist.
@@ -149,7 +229,7 @@ extension BrowserAgentHost: AgentNetworkHost {
                 guard !ended.isEmpty else { return }
                 ended.forEach { self.owners[$0] = nil }
                 self.followOwners()
-                Task { _ = await self.apply() }
+                self.scheduleRefresh()
             }
         }
     }
@@ -263,8 +343,32 @@ extension BrowserAgentHost: AgentNetworkHost {
       const update = (list, name) => { rules = compile(list); eventName = name; document.dispatchEvent(new CustomEvent(eventName, { detail: "ready" })); };
       Object.defineProperty(window, "__archAgentNetworkHook", { value: { update }, configurable: false, enumerable: false });
       const emit = (entry) => { try { document.dispatchEvent(new CustomEvent(eventName, { detail: JSON.stringify(entry) })); } catch (error) {} };
-      const absolute = (url) => { try { return new URL(String(url), location.href).href; } catch (error) { return String(url); } };
-      const clip = (text) => typeof text === "string" ? (text.length > 8192 ? text.slice(0, 8192) + "\u2026" : text) : undefined;
+      const absolute = (url) => { try { return new URL(String(url), document.baseURI).href; } catch (error) { return String(url); } };
+      const limit = 8192;
+      const clip = (text) => {
+        if (typeof text !== "string") return undefined;
+        const bytes = new Uint8Array(limit);
+        const { written } = new TextEncoder().encodeInto(text, bytes);
+        return new TextDecoder().decode(bytes.subarray(0, written));
+      };
+      const prefix = async (message) => {
+        let reader;
+        try {
+          reader = message.clone().body?.getReader();
+          if (!reader) return "";
+          const bytes = new Uint8Array(limit);
+          let count = 0;
+          while (count < limit) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            const part = value.subarray(0, limit - count);
+            bytes.set(part, count);
+            count += part.length;
+          }
+          return clip(new TextDecoder().decode(bytes.subarray(0, count), { stream: count === limit }));
+        } catch (error) { return undefined; }
+        finally { if (reader) reader.cancel().catch(() => {}); }
+      };
       const bodyText = (body) => body == null ? undefined : typeof body === "string" ? body : body instanceof URLSearchParams ? body.toString() : "[" + ((body.constructor && body.constructor.name) || typeof body) + "]";
       const plan = (url, method) => {
         const out = { ids: [], block: false, mock: null, redirect: null, set: {}, remove: [], body: undefined, bodies: false };
@@ -310,54 +414,115 @@ extension BrowserAgentHost: AgentNetworkHost {
           } catch (error) { entry.changeFailed = String(error); }
         }
         entry.requestHeaders = Object.fromEntries(request.headers);
-        if (p.bodies && !["GET", "HEAD"].includes(method)) { try { entry.requestBody = clip(await request.clone().text()); } catch (error) {} }
+        const captured = p.bodies && !["GET", "HEAD"].includes(method) ? prefix(request) : undefined;
         try {
           const response = await originalFetch.call(this, request);
           entry.status = response.status; entry.responseHeaders = Object.fromEntries(response.headers);
-          if (p.bodies) { try { entry.responseBody = clip(await response.clone().text()); } catch (error) {} }
-          emit(entry);
+          if (p.bodies) {
+            Promise.all([captured, prefix(response)]).then(([requestBody, responseBody]) => emit({ ...entry, requestBody, responseBody }));
+          } else emit(entry);
           return response;
-        } catch (error) { entry.error = String(error); emit(entry); throw error; }
+        } catch (error) {
+          entry.error = String(error);
+          if (captured) captured.then((requestBody) => emit({ ...entry, requestBody }));
+          else emit(entry);
+          throw error;
+        }
       };
 
       const XHR = XMLHttpRequest.prototype, open = XHR.open, send = XHR.send, setHeader = XHR.setRequestHeader;
+      const abort = XHR.abort;
+      const reset = (xhr) => {
+        const info = xhr.__archAgentNetwork;
+        if (!info) return;
+        if (info.listener) xhr.removeEventListener("loadend", info.listener);
+        if (info.synthetic) for (const name of info.synthetic) delete xhr[name];
+        xhr.__archAgentNetwork = undefined;
+      };
+      XHR.abort = function () {
+        if (this.__archAgentNetwork?.pending) reset(this);
+        return abort.call(this);
+      };
       XHR.open = function (method, url, ...rest) {
         const target = absolute(url), p = plan(target, String(method));
-        this.__archAgentNetwork = { method: String(method).toUpperCase(), url: target, plan: p, headers: {} };
-        return open.call(this, method, p.redirect || url, ...rest);
+        reset(this);
+        this.__archAgentNetwork = { method: String(method).toUpperCase(), url: target, plan: p, headers: Object.create(null), sync: rest.length > 0 && !rest[0] };
+        return open.call(this, method, p.redirect || target, ...rest);
+      };
+      const recordHeader = (info, name, value) => {
+        const key = Object.keys(info.headers).find((n) => n.toLowerCase() === String(name).toLowerCase());
+        const text = String(value).trim();
+        if (key === undefined) info.headers[name] = text;
+        else info.headers[key] += ", " + text;
       };
       XHR.setRequestHeader = function (name, value) {
         const info = this.__archAgentNetwork;
-        if (info) { if (removes(info.plan, name)) return; info.headers[name] = String(value); }
-        return setHeader.call(this, name, value);
+        if (info && removes(info.plan, name)) return;
+        setHeader.call(this, name, value);
+        if (info) recordHeader(info, name, value);
       };
       XHR.send = function (body) {
         const info = this.__archAgentNetwork;
         if (!info || !info.plan.ids.length) return send.call(this, body);
         const p = info.plan, entry = { kind: "xhr", method: info.method, url: info.url, time: Date.now(), rules: p.ids, requestHeaders: info.headers };
-        const finish = (fields, headers) => setTimeout(() => {
-          for (const [name, value] of Object.entries(fields)) Object.defineProperty(this, name, { configurable: true, get: () => value });
-          this.getAllResponseHeaders = () => Object.entries(headers).map(([n, v]) => n.toLowerCase() + ": " + v).join("\r\n");
-          this.getResponseHeader = (name) => { const found = Object.keys(headers).find((n) => n.toLowerCase() === String(name).toLowerCase()); return found === undefined ? null : headers[found]; };
-          this.dispatchEvent(new Event("readystatechange"));
-          for (const type of [fields.status ? "load" : "error", "loadend"]) this.dispatchEvent(new ProgressEvent(type));
-        });
+        const finish = (fields, headers) => {
+          info.pending = true;
+          const complete = () => {
+            if (this.__archAgentNetwork !== info) return;
+            info.pending = false;
+            info.synthetic = [...Object.keys(fields), "getAllResponseHeaders", "getResponseHeader"];
+            for (const [name, value] of Object.entries(fields)) Object.defineProperty(this, name, { configurable: true, get: () => value });
+            this.getAllResponseHeaders = () => Object.entries(headers).map(([n, v]) => n.toLowerCase() + ": " + v).join("\r\n");
+            this.getResponseHeader = (name) => { const found = Object.keys(headers).find((n) => n.toLowerCase() === String(name).toLowerCase()); return found === undefined ? null : headers[found]; };
+            this.dispatchEvent(new Event("readystatechange"));
+            for (const type of [fields.status ? "load" : "error", "loadend"]) {
+              if (this.__archAgentNetwork !== info) return;
+              this.dispatchEvent(new ProgressEvent(type));
+            }
+          };
+          if (info.sync) complete();
+          else setTimeout(complete);
+        };
         if (p.block) { entry.blocked = true; emit(entry); finish({ readyState: 4, status: 0 }, {}); return; }
         if (p.mock) {
           entry.mocked = true; entry.status = p.mock.status; emit(entry);
-          const text = p.mock.body || "";
-          finish({ readyState: 4, status: p.mock.status, statusText: "", responseText: text, response: this.responseType === "json" ? (() => { try { return JSON.parse(text); } catch (error) { return null; } })() : text, responseURL: info.url }, p.mock.headers || {});
+          const text = noBody(p.mock.status) ? "" : p.mock.body || "";
+          const headers = p.mock.headers || {};
+          const type = new Headers(headers).get("Content-Type")?.split(";")[0].trim().toLowerCase();
+          let response = text;
+          switch (this.responseType) {
+            case "arraybuffer": response = new TextEncoder().encode(text).buffer; break;
+            case "blob": response = new Blob([text], { type: type || "" }); break;
+            case "json": try { response = JSON.parse(text); } catch (error) { response = null; } break;
+            case "document":
+              response = null;
+              if (text && (type === "text/html" || type?.endsWith("xml"))) {
+                const doc = new DOMParser().parseFromString(text, type === "text/html" ? type : "application/xml");
+                if (!doc.querySelector("parsererror")) response = doc;
+              }
+              break;
+          }
+          const fields = { readyState: 4, status: p.mock.status, statusText: "", response, responseURL: info.url };
+          if (!this.responseType || this.responseType === "text") fields.responseText = text;
+          if (this.responseType === "document") fields.responseXML = response;
+          finish(fields, headers);
           return;
         }
         if (p.redirect) entry.redirectedTo = p.redirect;
-        for (const [name, value] of Object.entries(p.set)) setHeader.call(this, name, value);
+        for (const [name, value] of Object.entries(p.set)) {
+          setHeader.call(this, name, value);
+          recordHeader(info, name, value);
+        }
         const sent = p.body !== undefined ? p.body : body;
         if (p.bodies) entry.requestBody = clip(bodyText(sent));
-        this.addEventListener("loadend", () => {
+        if (info.listener) this.removeEventListener("loadend", info.listener);
+        info.listener = () => {
+          if (this.__archAgentNetwork !== info) return;
           entry.status = this.status; entry.responseHeaders = this.getAllResponseHeaders();
           if (p.bodies && (this.responseType === "" || this.responseType === "text")) entry.responseBody = clip(this.responseText);
           emit(entry);
-        });
+        };
+        this.addEventListener("loadend", info.listener, { once: true });
         return send.call(this, sent);
       };
       update(initialRules, initialEvent);

@@ -529,7 +529,7 @@ public final class AgentRunner: ObservableObject {
             return AgentToolResult(status: .refused, code: rule?.rawValue ?? AgentPolicy.readOnlyCode, text: sentence)
         case .ask(let ask) where !run.request.options.dryRun:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .renameSharedTab,
-                                     rules: ask.rules, isSensitive: ask.isSensitive, offers: [.allowOnTab, .deny, .denyAndStop],
+                                     rules: ask.rules, isSensitive: ask.isSensitive, offers: [.allowOnTab, .deny],
                                      action: "Rename the run's tab \(handle)", tabID: id, tabHandle: handle,
                                      createdAt: tools.now(), deadline: tools.now().addingTimeInterval(tools.approvalWindow))
             card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(tab: access, allowedOnce: false, mode: $0)) }

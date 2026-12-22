@@ -72,9 +72,9 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
         }
     }
 
-    /// Whether the title or a message or reply contains every word of `query`, ignoring case and accents.
+    /// Whether the title, a message, a reply, or the user's answer to a card contains every word of `query`, ignoring case and accents.
     func matches(_ query: String) -> Bool {
-        AgentSavedSession.text(title, items.compactMap { $0.kind == "user" || $0.kind == "reply" ? $0.text : nil }, contains: query)
+        AgentSavedSession.text(title, items.compactMap { $0.kind == "user" || $0.kind == "reply" ? $0.text : $0.answer }, contains: query)
     }
 
     static func text(_ title: String, _ texts: [String], contains query: String) -> Bool {
@@ -92,13 +92,16 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
         Self.earlierConversation(transcriptItems, context: "which Arch reopened after it quit, without tool results. Your agent tabs and tab handles from then are gone; continue from it.")
     }
 
-    /// The messages, replies, and Arch's notices in `items` for a runner that did not hold them, with `context` after "The conversation so far in this session,".
+    /// The messages, replies, answers to cards, and Arch's notices in `items` for a runner that did not hold them, with `context` after "The conversation so far in this session,".
     static func earlierConversation(_ items: [AgentTranscriptItem], context: String) -> String? {
         let lines = items.compactMap { item -> String? in
             switch item.kind {
             case .user(let text): return "User: \(text)"
             case .reply(let text): return "Agent: \(text)"
             case .notice(let text): return "Arch: \(text)"
+            case .step(let step):
+                guard let question = step.question, let answer = question.answer else { return nil }
+                return "Agent asked: \(question.text)\nUser: \(answer)"
             default: return nil
             }
         }

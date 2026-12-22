@@ -43,7 +43,7 @@ extension AgentToolHost {
             if reply == .withdrawn, host.waitingDialog(in: tabID) == nil { return Self.questionEnded(handle) }
             if let ended = answerOutcome(reply, card: card, handle: handle, client: client) {
                 // Deny answers the question with Cancel, as the card says; a card that ends otherwise leaves it waiting.
-                if reply == .deny || reply == .denyAndStop { _ = host.answerDialog(in: tabID, .cancel) }
+                if reply == .deny { _ = host.answerDialog(in: tabID, .cancel) }
                 return ended
             }
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
@@ -80,7 +80,7 @@ extension AgentToolHost {
             let reply = await request(card, for: client)
             if reply == .withdrawn, host.waitingDialog(in: tabID) == nil { return Self.questionEnded(handle) }
             if let ended = answerOutcome(reply, card: card, handle: handle, client: client) {
-                if reply == .deny || reply == .denyAndStop { _ = host.answerDialog(in: tabID, .cancel) }
+                if reply == .deny { _ = host.answerDialog(in: tabID, .cancel) }
                 return ended
             }
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
@@ -95,7 +95,7 @@ extension AgentToolHost {
     private func dialogCard(rules: [AgentRule], action: String, shown: String, exactText: String?, tabID: UUID, handle: String, client: AgentToolClient, state: AgentGrantState) -> AgentApproval {
         let site = host.tabs(withIDs: [tabID]).first?.url?.host?.lowercased()
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: rules, isSensitive: false,
-                                 offers: [.allowOnce, .deny, .denyAndStop], action: action, tabID: tabID, tabHandle: handle, site: site, exactText: exactText,
+                                 offers: [.allowOnce, .deny], action: action, tabID: tabID, tabHandle: handle, site: site, exactText: exactText,
                                  connectionID: connectionID, document: state.activity(of: tabID).pages, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.displayAction = shown
         let kind = client.kind

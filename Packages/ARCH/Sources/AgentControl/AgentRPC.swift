@@ -105,9 +105,9 @@ public enum AgentRPCMessage: Equatable, Sendable {
             return .result(id: id, result: result)
         }
         guard case .object(let errorObject)? = error,
-              case .number(let code)? = errorObject["code"], code.rounded() == code,
+              case .number(let number)? = errorObject["code"], let code = Int(exactly: number),
               let message = errorObject["message"]?.stringValue
         else { throw AgentRPCError.invalidRequest("An error must carry an integer code and a message.") }
-        return .error(id: id, error: AgentRPCError(code: Int(code), message: message, data: errorObject["data"]))
+        return .error(id: id, error: AgentRPCError(code: code, message: message, data: errorObject["data"]))
     }
 }

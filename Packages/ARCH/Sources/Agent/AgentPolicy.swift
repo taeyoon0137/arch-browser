@@ -100,13 +100,11 @@ public struct AgentNavigationFacts: Equatable, Sendable {
     }
 }
 
-/// What the user allowed earlier that covers an interaction without a new card: Allow on This Page until the document changes, and Allow on <site> for This Session.
+/// What the user allowed earlier that covers an interaction without a new card: Allow on <site> for This Session.
 public struct AgentAllowances: Equatable, Sendable {
-    public var page = false
     public var site = false
 
-    public init(page: Bool = false, site: Bool = false) {
-        self.page = page
+    public init(site: Bool = false) {
         self.site = site
     }
 }
@@ -115,15 +113,12 @@ public struct AgentAllowances: Equatable, Sendable {
 public struct AgentAsk: Equatable, Sendable {
     public var rules: [AgentRule]
     public var isSensitive: Bool
-    /// Allow on This Page, for the interactions Ask Before Acting asks about.
-    public var offersPage: Bool
     /// Allow on <site> for This Session, for interactions that Ask Before Acting asks about.
     public var offersSite: Bool
 
-    public init(rules: [AgentRule], isSensitive: Bool, offersPage: Bool = false, offersSite: Bool = false) {
+    public init(rules: [AgentRule], isSensitive: Bool, offersSite: Bool = false) {
         self.rules = rules
         self.isSensitive = isSensitive
-        self.offersPage = offersPage
         self.offersSite = offersSite
     }
 }
@@ -263,7 +258,7 @@ public enum AgentPolicy {
         case .readOnly:
             return .refuse(nil, readOnlySentence)
         case .askBeforeActing:
-            return allowances.page || allowances.site ? .allow : .ask(AgentAsk(rules: [], isSensitive: false, offersPage: true, offersSite: true))
+            return allowances.site ? .allow : .ask(AgentAsk(rules: [], isSensitive: false, offersSite: true))
         case .alwaysAllow:
             return .allow
         case .actInAgentTabs:
@@ -312,7 +307,7 @@ public enum AgentPolicy {
     /// Words that name a secret in a field's label, name, or ID (P1), and in the text of the user's cards. The caller's mode decides whether its value is masked.
     public static let secretWords = [
         "password", "passwords", "passwd", "pwd", "passcode", "passphrase", "pin", "pin code", "cvv", "cvc", "cvv2", "csc", "security code", "verification code", "one time code",
-        "one time password", "otp", "2fa", "token", "api key", "secret", "social security number", "ssn", "card number", "credit card", "card no",
+        "one time password", "otp", "2 fa", "token", "api key", "secret", "social security number", "ssn", "card number", "credit card", "card no",
         "비밀번호", "암호", "패스워드", "인증번호", "인증 번호", "인증코드", "보안코드", "보안 코드", "주민등록번호", "주민번호", "카드번호", "카드 번호",
     ]
 
@@ -368,7 +363,7 @@ public enum AgentPolicy {
     }
 
     /// The line an Arch card leads with when the agent's text on an `ask_user`, `hand_to_user`, or `request_approval` card names a secret (P1's words), in the modes where `showsSecretWarning(in:)` holds.
-    public static let secretWarning = "The agent's text mentions a password or code. If you would rather not give it to the agent, type it into the page yourself after Take Over."
+    public static let secretWarning = "The agent's text mentions a password or code. If you would rather not give it to the agent, type it into the page yourself."
 
     /// Whether a card whose text names a secret leads with `secretWarning`: in Read Only and Ask Before Acting. In Act in Agent Tabs and Always Allow the agent types into secret fields itself (P1), so the card shows the agent's words alone.
     public static func showsSecretWarning(in mode: AgentAccessLevel) -> Bool {

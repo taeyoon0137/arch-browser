@@ -16,13 +16,11 @@ extension AgentToolHost {
             return Self.error("notAPlugin", "\(folder.path) has no plugin.json or manifest.json. Write the plugin's files there first.")
         }
         // The plugin goes in the Persona the agent names among those its range reaches, or in the session's own.
-        var personaID = client.personaID
-        if let named = arguments["persona"]?.stringValue, !named.isEmpty {
-            guard let match = allowedPersonas(for: client).first(where: { $0.name.localizedCaseInsensitiveCompare(named) == .orderedSame }) else {
-                return Self.error("personaNotFound", "No Persona named \u{201C}\(named)\u{201D} is in this session's reach. Call list_spaces for the Personas.")
-            }
-            personaID = match.id
+        guard case .value(let persona) = appPersona(arguments["persona"], client, required: false) else {
+            return Self.personaNotReached(arguments["persona"])
         }
+        let personaID = persona.id
+        let spaceID = pluginGrantSpace(in: personaID, for: client)
         let sentence = "Install the plugin in \(folder.path)"
         var decision: AgentActivityEntry.Decision?
         switch AgentModeVerdict.standard(client.level) {
@@ -30,7 +28,7 @@ extension AgentToolHost {
             return Outcome(result: AgentPolicy.readOnlyRefusal)
         case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
-                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, exactText: folder.path,
+                                     offers: [.allowOnce, .deny, .reply("")], action: sentence, exactText: folder.path,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = localized("Install the plugin in \(folder.path)")
             card.modeDecides = AgentModeVerdict.standard
@@ -42,16 +40,17 @@ extension AgentToolHost {
         case .runs, .skips:
             break
         }
+        guard allowedPersonas(for: client).contains(where: { $0.id == personaID }) else { return Self.ended }
         switch await install(folder, personaID) {
         case .success(let plugin):
             var text = "Installed and enabled the plugin \(plugin.id) in the Persona \u{201C}\(host.personas.first { $0.id == personaID }?.name ?? "")\u{201D}."
             var structured: [String: AgentJSON] = ["plugin": .string(plugin.id)]
             if plugin.usesAgentTools, let choice = AgentPluginGrantChoice.implied(by: client.level, searchesHistory: client.scopes.searchHistory),
-               let spaceID = personaID == client.personaID ? client.spaceID : host.spaces(in: personaID).first?.id,
+               !Task.isCancelled, client.isCurrent, let spaceID, pluginGrantSpace(in: personaID, for: client) == spaceID,
                let grantor = pluginGrantor {
                 let granted = await grantor(choice, plugin, personaID, spaceID)
                 structured["agentAccess"] = .bool(granted)
-                text += granted ? " It has browser access as this session's mode allows." : " Arch could not give it browser access; the user can give it in Settings > Plugins."
+                text += granted ? " It has browser access as this session's mode allows." : " Arch could not give it browser access; the user can give it in Settings \u{25B8} Extensions."
             }
             return Outcome(result: AgentToolResult(status: .ok, text: text, structured: .object(structured)),
                            step: sentence, shownStep: localized("Install the plugin in \(folder.path)"), decision: decision)

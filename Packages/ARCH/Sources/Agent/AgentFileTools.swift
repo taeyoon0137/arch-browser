@@ -47,31 +47,46 @@ extension AgentToolHost {
     }
 
     /// read_file: a text file's characters from `offset`, `readTextCharactersPerCall` at a time.
-    func readFile(_ arguments: [String: AgentJSON]) -> Outcome {
+    func readFile(_ arguments: [String: AgentJSON], _ client: AgentToolClient) async -> Outcome {
         let url: URL
         switch filePath(arguments["path"]?.stringValue, tool: "read_file") {
         case .value(let resolved): url = resolved
         case .outcome(let failure): return failure
         }
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder), !isFolder.boolValue else {
-            return Self.error("fileNotFound", "No file is at \(url.path).")
-        }
-        guard let data = try? Data(contentsOf: url) else { return Self.error("unreadable", "Arch could not read \(url.path).") }
-        guard let text = String(data: data, encoding: .utf8) else {
-            return Outcome(result: AgentToolResult(status: .ok, code: "notText", text: "\(url.path) is not UTF-8 text; it has \(Int64(data.count).formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))).",
-                                                   structured: ["path": .string(url.path), "bytes": .number(Double(data.count)), "text": false]))
-        }
         let offset = max(0, arguments["offset"].flatMap(Self.integer) ?? 0)
-        let characters = Array(text)
-        let start = min(offset, characters.count)
-        let end = min(start + AgentLimits.readTextCharactersPerCall, characters.count)
-        let part = Self.limited(String(characters[start..<end]))
-        var structured: [String: AgentJSON] = ["path": .string(url.path), "offset": .number(Double(start)), "characters": .number(Double(characters.count)), "text": .string(part)]
-        let more = end < characters.count
+        let result = await Task.detached(priority: .userInitiated) { [resultRoom = Self.resultRoom] in
+            Self.readPage(at: url, offset: offset, resultRoom: resultRoom)
+        }.value
+        guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        return Outcome(result: result)
+    }
+
+    private nonisolated static func readPage(at url: URL, offset: Int, resultRoom: Int) -> AgentToolResult {
+        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+            return AgentToolResult(status: .error, code: "fileNotFound", text: "No file is at \(url.path).")
+        }
+        guard let data = try? Data(contentsOf: url) else { return AgentToolResult(status: .error, code: "unreadable", text: "Arch could not read \(url.path).") }
+        guard let text = String(data: data, encoding: .utf8) else {
+            return AgentToolResult(status: .ok, code: "notText", text: "\(url.path) is not UTF-8 text; it has \(Int64(data.count).formatted(.byteCount(style: .file).locale(Locale(identifier: "en_US")))).",
+                                   structured: ["path": .string(url.path), "bytes": .number(Double(data.count)), "text": false])
+        }
+        let count = text.count
+        let start = min(offset, count)
+        var page = text.dropFirst(start).prefix(AgentLimits.readTextCharactersPerCall)
+        let room = AgentLimits.resultTextBytes - resultRoom - url.path.utf8.count - 128
+        while !page.isEmpty, page.utf8.count > room {
+            page = page.dropLast(max(1, page.count / 8))
+        }
+        guard !page.isEmpty || start == count else {
+            return AgentToolResult(status: .error, code: "unreadable", text: "A character at this offset exceeds the result size.")
+        }
+        let part = String(page)
+        let end = start + part.count
+        var structured: [String: AgentJSON] = ["path": .string(url.path), "offset": .number(Double(start)), "characters": .number(Double(count)), "text": .string(part)]
+        let more = end < count
         if more { structured["nextOffset"] = .number(Double(end)) }
-        let heading = "\(url.path), characters \(start) to \(end) of \(characters.count)" + (more ? "; read on from offset \(end)." : ".")
-        return Outcome(result: AgentToolResult(status: .ok, text: heading + "\n" + part, structured: .object(structured)))
+        let heading = "\(url.path), characters \(start) to \(end) of \(count)" + (more ? "; read on from offset \(end)." : ".")
+        return AgentToolResult(status: .ok, text: heading + "\n" + part, structured: .object(structured))
     }
 
     /// write_file: replaces the file's text or adds to its end, creating the folders on its path, as the session's mode allows.
@@ -90,7 +105,7 @@ extension AgentToolHost {
             return Outcome(result: AgentPolicy.readOnlyRefusal)
         case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
-                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, exactText: String(text.prefix(2_000)),
+                                     offers: [.allowOnce, .deny, .reply("")], action: sentence, exactText: text,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = appends ? localized("Add to the file \(url.path)") : localized("Write the file \(url.path)")
             card.modeDecides = AgentModeVerdict.standard
@@ -105,7 +120,10 @@ extension AgentToolHost {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let data = Data(text.utf8)
-            if appends, let handle = try? FileHandle(forWritingTo: url) {
+            if appends && !FileManager.default.fileExists(atPath: url.path) {
+                try data.write(to: url, options: .withoutOverwriting)
+            } else if appends {
+                let handle = try FileHandle(forWritingTo: url)
                 defer { try? handle.close() }
                 try handle.seekToEnd()
                 try handle.write(contentsOf: data)
