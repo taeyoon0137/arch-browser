@@ -134,7 +134,7 @@ def check_final_pr(pulls, base, head):
                 f"{revision[:8]}. Fetch, update the stack (gh stack rebase) and retry.")
         require(git("merge-base", sha, revision) == revision,
                 f"{name} does not contain the current {parent} ({revision[:8]}). Rebase it onto {parent}, push it "
-                "with scripts/policy.py push-rebased and retry.")
+                "with scripts/git_guard.py push-rebased and retry.")
         parent, revision = name, sha
 
 
@@ -225,7 +225,7 @@ def check_update(branch, source, new, old, develop, *, rebase_update=None):
     elif old.strip("0"):
         require(git("merge-base", old, new) == old,
                 f"The push would replace the published {old[:8]} on {branch}. After a rebase, push with "
-                "scripts/policy.py push-rebased SHA; otherwise pull and push on top of it.")
+                "scripts/git_guard.py push-rebased SHA; otherwise pull and push on top of it.")
 
 
 def check_push(remote):
