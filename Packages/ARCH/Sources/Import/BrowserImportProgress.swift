@@ -1,5 +1,5 @@
 // What File ▸ Import from Browser… is doing after Import, which onboarding's import step shows, and the part of the import that runs after the sidebar items: each profile's cookies, read off the main thread with each browser's Keychain item read once, and its history. Every step ends, so the import always reaches its summary: a cookie store that does not answer counts as a failure after a time limit, and Cancel stops before the next step.
-import ARCHEngine
+import Browsing
 import Foundation
 import History
 
@@ -46,18 +46,15 @@ public struct BrowserImportOutcome: Equatable, Sendable {
     public var isFailure: Bool { !hasAdditions && (!failures.isEmpty || wasStopped) }
 }
 
-/// Runs the cookie and history steps of a browser import, given the stores' calls, which the app passes from its session.
+/// Runs the cookie and history steps against the original session's remaining Personas.
 @MainActor struct BrowserImportFinish {
-    /// Adds cookies to a Persona's store and calls back with how many it added.
-    var addCookies: ([EngineCookie], UUID, @escaping (Int) -> Void) -> Void
-    /// Imports pages into a Persona's history and calls back with how many it added or changed.
-    var importHistory: ([HistoryEntry], UUID, @escaping (Int) -> Void) -> Void
+    let session: BrowserSession
     /// How long a Persona's cookie store may take to answer before its cookies count as not added.
     let cookieStoreTimeout: TimeInterval = 30
 
     /// Adds each Persona's cookies, then its history pages, to `summary`, reporting each step to `phase`. A jar that cannot be read and a store that does not answer add their reason to the failures once. `isCancelled` is asked before each step; once it says yes, the rest is left out and the summary says the import stopped.
     func run(_ summary: ImportSummary, cookies: [(persona: UUID, jar: CookieJar)], history: [(persona: UUID, pages: [HistoryEntry])],
-             isCancelled: () -> Bool, phase: (BrowserImportPhase) -> Void) async -> ImportSummary {
+             isCancelled: @escaping @Sendable () -> Bool, phase: (BrowserImportPhase) -> Void) async -> ImportSummary {
         var summary = summary
         if !cookies.isEmpty, !isCancelled() {
             phase(.readingCookies)
@@ -68,8 +65,11 @@ public struct BrowserImportOutcome: Equatable, Sendable {
                 guard !isCancelled() else { break }
                 switch result {
                 case .success(let found):
-                    let add = addCookies
-                    if let added = await Self.waiting(timeout: cookieStoreTimeout, { done in add(found, entry.persona, done) }) {
+                    guard session.personas.contains(where: { $0.id == entry.persona }) else {
+                        summary.addFailure(localized("The Persona selected for import no longer exists."))
+                        continue
+                    }
+                    if let added = await Self.waiting(timeout: cookieStoreTimeout, { done in session.importCookies(found, into: entry.persona, completion: done) }) {
                         summary.cookies += added
                     } else {
                         summary.addFailure(localized("A Persona’s cookie store did not answer, so its cookies were left out."))
@@ -81,13 +81,17 @@ public struct BrowserImportOutcome: Equatable, Sendable {
         }
         if !history.isEmpty, !isCancelled() {
             phase(.addingHistory)
-            for entry in history {
-                guard !isCancelled() else { break }
-                let importHistory = importHistory
-                summary.historyPages += await Self.waiting(timeout: nil, { done in importHistory(entry.pages, entry.persona, done) }) ?? 0
+            let destinations = Set(session.personas.map(\.id))
+            let rows = history.filter { destinations.contains($0.persona) }
+            if rows.count != history.count { summary.addFailure(localized("The Persona selected for import no longer exists.")) }
+            summary = await withCheckedContinuation { continuation in
+                summary.importHistory(rows, into: session.history, isCancelled: isCancelled) { continuation.resume(returning: $0) }
             }
         }
-        if isCancelled() { summary.wasStopped = true }
+        if isCancelled() {
+            summary.wasStopped = true
+            summary.extensions = 0
+        }
         return summary
     }
 

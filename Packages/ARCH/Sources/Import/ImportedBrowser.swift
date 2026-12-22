@@ -211,8 +211,10 @@ struct ImportedProfile: Identifiable {
     /// The spaces with those of one origin merged into the first of them.
     static func merged(_ spaces: [SidebarImport.SourceSpace]) -> [SidebarImport.SourceSpace] {
         var merged: [SidebarImport.SourceSpace] = []
+        var indices: [SidebarImport.SourceSpace.Origin: Int] = [:]
         for space in spaces {
-            guard let index = merged.firstIndex(where: { $0.origin == space.origin }) else {
+            guard let index = indices[space.origin] else {
+                indices[space.origin] = merged.count
                 merged.append(space)
                 continue
             }

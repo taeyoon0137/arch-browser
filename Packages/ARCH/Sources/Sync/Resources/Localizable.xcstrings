@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "A sync deletion failed (%lld)." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "동기화 항목을 삭제하지 못했습니다(%lld)."
+          }
+        }
+      }
+    },
     "A sync save failed (%lld)." : {
       "localizations" : {
         "ko" : {

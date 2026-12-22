@@ -77,6 +77,7 @@ import Foundation
     /// What the last comparison after a session save started from. A save that changes none of it compares to the same result, so it skips the comparison and the mirror's write. Most saves are such: the session saves a change of space or selected tab, which sync leaves out, and the comparison on the main thread would otherwise stall the space's slide.
     private var lastSavedComparison: SavedComparison?
     private var durableSidebar: SidebarSyncState?
+    private var refusedDeletes = Set<String>()
     private var refusedSaves: [String: SyncRecord] = [:]
     private static let offReasonKey = "ARCHSyncOffReason"
     private static let discardStateKey = "ARCHSyncDiscardPreviousState"
@@ -223,6 +224,7 @@ import Foundation
         if value, let engine {
             // Hold publication immediately; the successful fetch schedules the new snapshot.
             fetching = true
+            if fetchTask != nil { needsRecoveryFetch = true; return }
             spawn { [weak self] in
                 guard let self, self.engine === engine else { return }
                 await requestFetch()
@@ -369,6 +371,7 @@ import Foundation
             return
         }
         refusedSaves.removeAll()
+        refusedDeletes.removeAll()
         if awaitingZoneSave { engine?.add([.saveZone]) }
         await requestFetch()
         refreshRemoteTabsLiveness()
@@ -420,6 +423,7 @@ import Foundation
         awaitingZoneSave = false
         pendingState = nil
         refusedSaves.removeAll()
+        refusedDeletes.removeAll()
         durableSidebar = nil
         mirror = SyncMirror()
         return previous
@@ -503,13 +507,14 @@ import Foundation
         let mirrorRevision: Int
         let choices: [Bool]
         let refusedSaves: [String: SyncRecord]
+        let refusedDeletes: Set<String>
         let engineState: Data?
     }
 
     private func savedComparison(of state: SidebarSyncState) -> SavedComparison {
         SavedComparison(state: state, mirrorRevision: mirrorRevision,
                         choices: [isSidebarEnabled, isSettingsEnabled, isSiteRulesEnabled, isPluginsEnabled, canSendRecords],
-                        refusedSaves: refusedSaves, engineState: pendingState)
+                        refusedSaves: refusedSaves, refusedDeletes: refusedDeletes, engineState: pendingState)
     }
 
     private func sidebarSaved(_ state: SidebarSyncState) {
@@ -633,12 +638,17 @@ import Foundation
         } catch { lastError = localized("The saved sidebar could not be compared.") }
     }
 
-    private func shouldHoldPlugin(_ record: SyncRecord) -> Bool {
+    private func heldPluginOwners(base: [SyncRecord]) -> Set<String> {
+        let current = fetched.isEmpty ? base : base.filter { fetched[$0.recordName] == nil }
+            + fetched.values.compactMap(SyncCloudKitRecords.syncRecord(from:))
+        return IncomingSidebarRecords.heldOut(server: current, local: [])
+    }
+
+    private func shouldHoldPlugin(_ record: SyncRecord, heldOwners: Set<String>) -> Bool {
         guard isPluginsEnabled, plugins != nil, let item = PluginRecords.item(from: record),
               isSidebarEnabled || sidebar.sidebarSyncState.personas.contains(where: { $0.id == item.personaID }) else { return true }
         if case .reference(let owner) = record[.persona] {
-            let current = mirror.records.merging(fetched) { _, incoming in incoming }.values.compactMap(SyncCloudKitRecords.syncRecord(from:))
-            return IncomingSidebarRecords.heldOut(server: current, local: []).contains(owner)
+            return heldOwners.contains(owner)
         }
         return true
     }
@@ -646,11 +656,13 @@ import Foundation
     private func comparePlugins(publish: Bool? = nil) throws {
         guard isPluginsEnabled, plugins != nil else { return }
         let records = try pluginRecords(at: now())
-        let held = Set(bases.filter { $0.recordType == .plugin && shouldHoldPlugin($0) }.map(\.recordName))
-        let scope = { (record: SyncRecord) in record.recordType == .plugin && !held.contains(record.recordName) && !self.shouldHoldPlugin(record) }
-        let changes = SyncDiff.changes(local: records.filter(scope), scope: scope, mirror: bases,
+        let base = bases
+        let heldOwners = heldPluginOwners(base: base)
+        let held = Set(base.filter { $0.recordType == .plugin && shouldHoldPlugin($0, heldOwners: heldOwners) }.map(\.recordName))
+        let scope = { (record: SyncRecord) in record.recordType == .plugin && !held.contains(record.recordName) && !self.shouldHoldPlugin(record, heldOwners: heldOwners) }
+        let changes = SyncDiff.changes(local: records.filter(scope), scope: scope, mirror: base,
                                        pending: mirror.pendingSaves, foundAt: now())
-        reconcile(changes, publish: publish ?? canSendRecords, includes: { $0.recordType == .plugin })
+        reconcile(changes, base: base, publish: publish ?? canSendRecords, includes: { $0.recordType == .plugin })
     }
 
     /// Applies only the completed fetch, preserving local-only installs and using explicit
@@ -669,8 +681,9 @@ import Foundation
         }
         mirror.pluginDeletions = Array(removals.values)
         guard isPluginsEnabled, let plugins else { return }
-        let held = Set((base + server).filter { $0.recordType == .plugin && shouldHoldPlugin($0) }.map(\.recordName))
-        let scope = { (record: SyncRecord) in record.recordType == .plugin && !held.contains(record.recordName) && !self.shouldHoldPlugin(record) }
+        let heldOwners = heldPluginOwners(base: base)
+        let held = Set((base + server).filter { $0.recordType == .plugin && shouldHoldPlugin($0, heldOwners: heldOwners) }.map(\.recordName))
+        let scope = { (record: SyncRecord) in record.recordType == .plugin && !held.contains(record.recordName) && !self.shouldHoldPlugin(record, heldOwners: heldOwners) }
         let differences = SyncDiff.changes(local: local.filter(scope), scope: scope, mirror: base,
                                            pending: mirror.pendingSaves, foundAt: date)
         let changed = Dictionary(differences.saves.map { ($0.recordName, $0) }, uniquingKeysWith: { first, _ in first })
@@ -679,12 +692,12 @@ import Foundation
         var items: [PersonaPluginSyncItem] = []
         var merged: [SyncRecord] = []
         for row in server where row.recordType == .plugin && removals[row.recordName] == nil {
-            guard !shouldHoldPlugin(row), let incoming = PluginRecords.item(from: row), owners.contains(incoming.personaID),
+            guard !shouldHoldPlugin(row, heldOwners: heldOwners), let incoming = PluginRecords.item(from: row), owners.contains(incoming.personaID),
                   first || !localDeletions.contains(row.recordName) else { continue }
             let value: SyncRecord
             if let local = localByName[row.recordName] {
                 let current = changed[row.recordName] ?? baseByName[row.recordName] ?? local
-                let mergeBase: SyncMerge.Base = first || reapplying.contains(row.recordName) || baseByName[row.recordName].map(shouldHoldPlugin) == true
+                let mergeBase: SyncMerge.Base = first || reapplying.contains(row.recordName) || baseByName[row.recordName].map({ shouldHoldPlugin($0, heldOwners: heldOwners) }) == true
                     ? .firstSync : baseByName[row.recordName].map(SyncMerge.Base.mirror) ?? .firstWrite
                 value = SyncMerge.merge(local: current, server: row, base: mergeBase).record
             } else { value = row }
@@ -737,7 +750,7 @@ import Foundation
             defaults.set(true, forKey: Self.remoteCleanupKey)
             defaults.set(database?.digest, forKey: Self.remoteCleanupDatabaseKey)
         }
-        reconcile(changes, publish: canSendRecords, includes: own)
+        reconcile(changes, base: base, publish: canSendRecords, includes: own)
         if canSendRecords && outgoingRemoteTabs.isEmpty && remoteDeletionCandidates.isEmpty && !base.contains(where: own) && !mirror.pendingSaves.contains(where: own) {
             defaults.removeObject(forKey: Self.remoteCleanupKey)
             defaults.removeObject(forKey: Self.remoteCleanupDatabaseKey)
@@ -809,26 +822,29 @@ import Foundation
         let held = IncomingSidebarRecords.heldOut(server: graphContext(server: base, local: records), local: records)
         let scope = { (record: SyncRecord) in record.recordType.isSidebar && self.syncs(record.recordType) && !held.contains(record.recordName) && (state.canSyncSiteRules || record.recordType != .siteRule) }
         let changes = SyncDiff.changes(local: records.filter(scope), scope: scope, mirror: base, pending: mirror.pendingSaves, foundAt: date)
-        reconcile(changes, publish: publish ?? canSendRecords, includes: { $0.recordType.isSidebar })
+        reconcile(changes, base: base, publish: publish ?? canSendRecords, includes: { $0.recordType.isSidebar })
     }
 
     /// Builds changed setting records against the mirror and pending saves.
     private func compareSettings(publish: Bool? = nil) {
         guard isSettingsEnabled else { return }
-        let comparison = settings.comparison(mirror: bases, pending: mirror.pendingSaves)
-        let changes = SyncDiff.changes(local: comparison.records, scope: comparison.contains, mirror: bases, pending: mirror.pendingSaves, foundAt: now())
-        reconcile(changes, publish: publish ?? canSendRecords, includes: { $0.recordType == .setting })
+        let base = bases
+        let comparison = settings.comparison(mirror: base, pending: mirror.pendingSaves)
+        let changes = SyncDiff.changes(local: comparison.records, scope: comparison.contains, mirror: base, pending: mirror.pendingSaves, foundAt: now())
+        reconcile(changes, base: base, publish: publish ?? canSendRecords, includes: { $0.recordType == .setting })
     }
 
     /// Replaces pending changes for one record scope and updates the engine's change queue.
-    private func reconcile(_ changes: SyncChanges, publish: Bool, includes: (SyncRecord) -> Bool) {
+    private func reconcile(_ changes: SyncChanges, base: [SyncRecord], publish: Bool, includes: (SyncRecord) -> Bool) {
         guard let engine else { return }
         let old = mirror.pendingSaves.filter(includes)
-        let owned = Set((old + bases.filter(includes) + changes.saves).map(\.recordName)).union(changes.deletions)
+        let owned = Set((old + base.filter(includes) + changes.saves).map(\.recordName)).union(changes.deletions)
         mirror.pendingSaves.removeAll(where: includes)
         mirror.pendingSaves.append(contentsOf: changes.saves)
         guard publish else { return }
-        let wanted = changes.saves.filter { refusedSaves[$0.recordName] != $0 }.map { SyncPendingChange.saveRecord($0.recordName) } + changes.deletions.map(SyncPendingChange.deleteRecord)
+        refusedDeletes.subtract(owned.subtracting(changes.deletions))
+        let wanted = changes.saves.filter { refusedSaves[$0.recordName] != $0 }.map { SyncPendingChange.saveRecord($0.recordName) }
+            + changes.deletions.filter { !refusedDeletes.contains($0) }.map(SyncPendingChange.deleteRecord)
         let current = engine.pendingChanges.filter {
             switch $0 {
             case .saveRecord(let key), .deleteRecord(let key): return owned.contains(key)
@@ -918,6 +934,7 @@ import Foundation
             if reason == .encryptedDataReset {
                 fetched.removeAll(); deleted.removeAll(); deletedNames.removeAll()
                 mirror.records.removeAll()
+                refusedDeletes.removeAll()
                 mirror.deferredDeletions.removeAll()
                 unknown.removeAll(); missingZone = false; first = true
             } else { disableAfterLoss(.zoneDeleted) }
@@ -976,6 +993,7 @@ import Foundation
 
     private func discardPreviousStateIfNeeded() throws {
         guard defaults.bool(forKey: Self.discardStateKey) else { return }
+        SyncMirror.writeQueue.sync {}
         if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
         defaults.removeObject(forKey: Self.discardStateKey)
     }
@@ -1020,6 +1038,7 @@ import Foundation
             observeSidebarSaves()
             for key in unknown where fetched[key] == nil && !deletedNames.contains(key) { mirror.records[key] = nil }
             unknown.removeAll()
+            refusedDeletes.subtract(deletedNames)
             for key in deletedNames {
                 remoteDeletionCandidates.remove(key)
                 mirror.records[key] = nil
@@ -1028,13 +1047,15 @@ import Foundation
             }
             for (key, row) in fetched { mirror.records[key] = row }
             let savedLocal = try SidebarRecords.records(from: sidebar.sidebarSyncState, foundAt: date)
-            mirror.unapplied = IncomingSidebarRecords.heldOut(server: graphContext(server: bases, local: savedLocal), local: savedLocal)
+            let updatedBase = bases
+            let heldOwners = IncomingSidebarRecords.heldOut(server: updatedBase, local: [])
+            mirror.unapplied = IncomingSidebarRecords.heldOut(server: graphContext(server: updatedBase, local: savedLocal), local: savedLocal)
                 .union(mirror.records.compactMap { entry in
                     let unsupported = SyncCloudKitRecords.syncRecord(from: entry.value) == nil
                     let paused = SyncRecordType(rawValue: entry.value.recordType).map { !syncs($0) } ?? false
                     return unsupported || paused ? entry.key : nil
                 })
-                .union(bases.filter { $0.recordType == .plugin && shouldHoldPlugin($0) }.map(\.recordName))
+                .union(updatedBase.filter { $0.recordType == .plugin && shouldHoldPlugin($0, heldOwners: heldOwners) }.map(\.recordName))
             mirror.deferredDeletions = mirror.deferredDeletions.filter { !syncs($0.value) }
             reapplying.removeAll()
             if mirror.records.isEmpty {
@@ -1149,6 +1170,7 @@ import Foundation
             mirror.records[row.recordID.recordName] = row
             if let type = SyncRecordType(rawValue: row.recordType), !syncs(type) { mirror.unapplied.insert(row.recordID.recordName) }
         }
+        refusedDeletes.subtract(sent.deletedRecordNames)
         for key in sent.deletedRecordNames {
             mirror.records[key] = nil
             remoteDeletionCandidates.remove(key)
@@ -1167,6 +1189,17 @@ import Foundation
             case .other(let code):
                 refusedSaves[refused.recordName] = mirror.pendingSaves.first { $0.recordName == refused.recordName }
                 lastError = localized("A sync save failed (\(code.rawValue)).")
+            }
+        }
+        for (name, code) in sent.failedDeletes {
+            if code == .zoneNotFound {
+                if mirror.records.isEmpty {
+                    awaitingZoneSave = true
+                    engine.add([.saveZone, .deleteRecord(name)])
+                } else { missingZone = true }
+            } else {
+                refusedDeletes.insert(name)
+                lastError = localized("A sync deletion failed (\(code.rawValue)).")
             }
         }
         if !unknown.isEmpty || missingZone {

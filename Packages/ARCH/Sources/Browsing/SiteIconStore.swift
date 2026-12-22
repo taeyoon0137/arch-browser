@@ -68,12 +68,22 @@ public final class SiteIconStore {
     }
 
     /// Removes the Persona's icons, as the removal of a deleted Persona's data does.
-    func removeAll(ofPersona persona: UUID) {
+    @discardableResult
+    func removeAll(ofPersona persona: UUID) -> Bool {
         icons[persona] = nil
         written[persona] = nil
         missing[persona] = nil
         let folder = folder(persona)
-        queue.async { try? FileManager.default.removeItem(at: folder) }
+        return queue.sync {
+            do {
+                try FileManager.default.removeItem(at: folder)
+                return true
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                return true
+            } catch {
+                return false
+            }
+        }
     }
 
     private func folder(_ persona: UUID) -> URL {

@@ -29,6 +29,12 @@ public final class SitePermissionStore: ObservableObject {
     /// Sends the Persona, the origin, and the types whose answers changed, after the change.
     public let didChange = PassthroughSubject<(personaID: UUID, origin: String, types: [EnginePermissionType]), Never>()
     private let fileURL: URL
+    private var needsLoad = true
+    /// Set while the store starts empty in place of a file that did not decode. The first save moves that file aside.
+    private var hasUnreadableFile = false
+    /// Whether the last answer stayed in memory only, because its save failed.
+    private var hasUnsavedAnswers = false
+    private var adoptionIDs: [UUID]?
 
     /// The file's layout. Version 2 keys each Persona's answers by its UUID; version 1 had one app-wide `sites` and `removed`. Answers and removed types are keyed by the permission type's raw value. `popupsVersion` marks the meaning of the pop-up answers: without it, Don't Allow was the old Block, which still let windows the user's click opened through, so loading such a file turns those answers into none (Ask) once (`PopupPolicy`).
     private struct File: Codable {
@@ -49,7 +55,26 @@ public final class SitePermissionStore: ObservableObject {
     /// Loads known permission answers and removals from the profile directory.
     init(directory: URL) {
         fileURL = directory.appendingPathComponent("permissions.json")
-        guard let data = try? Data(contentsOf: fileURL), let file = try? JSONDecoder().decode(File.self, from: data) else { return }
+        _ = loadIfNeeded()
+    }
+
+    /// Reads the file once, and reports whether the store may change. A file that Arch cannot read for now can still hold answers, so the store takes no change until a later call reads it. One that does not decode never will, so the store starts empty, and its first save moves that file to `permissions.unreadable.json` or a uniquely suffixed name, as an unreadable `site-search.json` is moved.
+    private func loadIfNeeded() -> Bool {
+        guard needsLoad else { return true }
+        let data: Data
+        do {
+            data = try Data(contentsOf: fileURL)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            needsLoad = false
+            return true
+        } catch {
+            return false
+        }
+        needsLoad = false
+        guard let file = try? JSONDecoder().decode(File.self, from: data) else {
+            hasUnreadableFile = true
+            return true
+        }
         for (key, entry) in file.personas ?? [:] {
             guard let id = UUID(uuidString: key) else { continue }
             let loaded = Self.answers(sites: entry.sites, removed: entry.removed)
@@ -65,6 +90,8 @@ public final class SitePermissionStore: ObservableObject {
             // A file of app-wide answers is saved in the new layout, with the mark, once `adoptAppWideAnswers(into:)` copies them.
             if appWideAnswers == nil { save() }
         }
+        if let adoptionIDs { applyAppWideAnswers(into: adoptionIDs) }
+        return true
     }
 
     /// The answers without their pop-up Don't Allow answers, which the old Block gave, listed as removed so that each engine profile forgets its copy; nil when nothing is left.
@@ -94,6 +121,16 @@ public final class SitePermissionStore: ObservableObject {
 
     /// Copies the app-wide answers of a file from before Personas kept their own into each of `personaIDs`, the session's Personas but the Agents Persona, and saves the file in the new layout, so that nothing the user allowed stops working. Runs once at launch, before any engine starts; afterwards there is nothing to copy.
     func adoptAppWideAnswers(into personaIDs: [UUID]) {
+        if needsLoad {
+            adoptionIDs = personaIDs
+            _ = loadIfNeeded()
+        } else {
+            applyAppWideAnswers(into: personaIDs)
+        }
+    }
+
+    private func applyAppWideAnswers(into personaIDs: [UUID]) {
+        adoptionIDs = nil
         guard let appWide = appWideAnswers else { return }
         appWideAnswers = nil
         for id in personaIDs { answers[id] = appWide }
@@ -124,8 +161,10 @@ public final class SitePermissionStore: ObservableObject {
         return allowed.isEmpty ? nil : localized("Sites you allowed to use \(AppLocale.list(allowed, type: .or)) keep that access in agent tabs that run in Chromium.")
     }
 
-    /// Remembers `decision` for each of `types` in the Persona, or forgets their answers when it is `nil` and lists them in its `removed`, and saves the file.
-    public func set(_ decision: Decision?, for types: [EnginePermissionType], origin: String, in personaID: UUID) {
+    /// Remembers `decision` for each of `types` in the Persona, or forgets their answers when it is `nil` and lists them in its `removed`, and saves the file. Returns whether the file holds the change.
+    @discardableResult
+    public func set(_ decision: Decision?, for types: [EnginePermissionType], origin: String, in personaID: UUID) -> Bool {
+        guard loadIfNeeded() else { return false }
         var persona = answers[personaID] ?? Answers()
         var originAnswers = persona.decisions[origin] ?? [:]
         var removedTypes = persona.removed[origin] ?? []
@@ -136,13 +175,20 @@ public final class SitePermissionStore: ObservableObject {
         persona.decisions[origin] = originAnswers.isEmpty ? nil : originAnswers
         persona.removed[origin] = removedTypes.isEmpty ? nil : removedTypes
         answers[personaID] = persona.isEmpty ? nil : persona
-        save()
+        hasUnsavedAnswers = !save()
         didChange.send((personaID, origin, types))
+        return !hasUnsavedAnswers
+    }
+
+    /// Writes the answers again when the last save failed. Returns whether the file holds them.
+    func retrySave() -> Bool {
+        if hasUnsavedAnswers { hasUnsavedAnswers = !save() }
+        return !hasUnsavedAnswers
     }
 
     /// Moves the Persona's answers into `target`, as Merge Persona Into… does before it removes the Persona. The target keeps its own answer wherever both have one, and its profiles take each moved answer at once through `didChange`.
     func moveAnswers(from source: UUID, to target: UUID) {
-        guard source != target, let moving = answers.removeValue(forKey: source) else { return }
+        guard source != target, loadIfNeeded(), let moving = answers.removeValue(forKey: source) else { return }
         var merged = answers[target] ?? Answers()
         var changed: [(String, [EnginePermissionType])] = []
         for (origin, decisions) in moving.decisions {
@@ -164,8 +210,11 @@ public final class SitePermissionStore: ObservableObject {
 
     /// Forgets a deleted Persona's answers, at the launch that removes its data (`PersonaDataRemoval`), and reports whether the file holds none of them.
     func removeAnswers(ofPersona personaID: UUID) -> Bool {
-        guard answers.removeValue(forKey: personaID) != nil else { return true }
-        return save()
+        guard loadIfNeeded() else { return false }
+        guard let removed = answers.removeValue(forKey: personaID) else { return true }
+        if save() { return true }
+        answers[personaID] = removed
+        return false
     }
 
     /// Writes current answers and removals atomically to the permissions file, and reports whether it did.
@@ -179,6 +228,10 @@ public final class SitePermissionStore: ObservableObject {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(File(personas: personas)) else { return false }
         try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if hasUnreadableFile {
+            guard (try? FileManager.default.setAsideUnreadableFile(at: fileURL)) != nil else { return false }
+            hasUnreadableFile = false
+        }
         return (try? data.write(to: fileURL, options: .atomic)) != nil
     }
 

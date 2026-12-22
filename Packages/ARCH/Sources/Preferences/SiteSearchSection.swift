@@ -86,6 +86,8 @@ private struct SiteSearchEditor: View {
     @State private var shortcut: SiteSearchShortcut
     /// Kept from when the sheet opened, so its buttons stay the same while it closes after Add.
     @State private var isNew: Bool
+    /// Why the last Add, Save, or Remove Shortcut could not write the shortcuts, over the buttons.
+    @State private var failure: String?
 
     init(store: SiteSearchStore, shortcut: SiteSearchShortcut, isNew: Bool) {
         _store = ObservedObject(wrappedValue: store)
@@ -116,11 +118,16 @@ private struct SiteSearchEditor: View {
                 }
             }
             .settingsForm()
+            if let failure {
+                ErrorText(failure)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+            }
             HStack {
                 if !isNew {
                     Button(localized("Remove Shortcut"), role: .destructive) {
                         store.remove(shortcut)
-                        dismiss()
+                        finish()
                     }
                     .buttonStyle(.arch(.destructive))
                 }
@@ -129,7 +136,7 @@ private struct SiteSearchEditor: View {
                     .keyboardShortcut(.cancelAction)
                 Button(isNew ? localized("Add") : localized("Save")) {
                     store.save(shortcut)
-                    dismiss()
+                    finish()
                 }
                 .buttonStyle(.arch(.prominent))
                 .keyboardShortcut(.defaultAction)
@@ -140,5 +147,11 @@ private struct SiteSearchEditor: View {
         }
         .frame(width: 640)
         .frame(minHeight: 280)
+    }
+
+    /// Closes the sheet once the shortcuts are written; after a failed write it stays open and says why.
+    private func finish() {
+        failure = store.writeError?.localizedDescription
+        if failure == nil { dismiss() }
     }
 }

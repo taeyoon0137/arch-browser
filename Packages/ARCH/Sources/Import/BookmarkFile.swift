@@ -127,8 +127,10 @@ enum BookmarkFile {
         return anchorPattern.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
             guard let attributesRange = Range(match.range(at: 1), in: text), let nameRange = Range(match.range(at: 2), in: text) else { return nil }
             let attributes = String(text[attributesRange])
-            guard let reference = hrefPattern.firstMatch(in: attributes, range: NSRange(attributes.startIndex..., in: attributes)),
-                  let valueRange = (1...3).lazy.compactMap({ Range(reference.range(at: $0), in: attributes) }).first else { return nil }
+            guard let reference = attributePattern.matches(in: attributes, range: NSRange(attributes.startIndex..., in: attributes)).first(where: {
+                guard let key = Range($0.range(at: 1), in: attributes) else { return false }
+                return attributes[key].lowercased() == "href"
+            }), let valueRange = (2...4).lazy.compactMap({ Range(reference.range(at: $0), in: attributes) }).first else { return nil }
             let name = String(text[nameRange])
             let plainName = tagPattern.stringByReplacingMatches(in: name, range: NSRange(name.startIndex..., in: name), withTemplate: "")
             return SidebarImport.Item(address: decodingEntities(String(attributes[valueRange])), title: decodingEntities(plainName))?.favorite
@@ -194,9 +196,10 @@ enum BookmarkFile {
 
     // MARK: HTML
 
-    private static let anchorPattern = try! NSRegularExpression(pattern: "<a\\s([^>]*)>(.*?)</a>", options: [.caseInsensitive, .dotMatchesLineSeparators])
-    /// The attribute's value in double quotes, single quotes, or none.
-    private static let hrefPattern = try! NSRegularExpression(pattern: "\\bhref\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))", options: .caseInsensitive)
+    /// A quote opens a value only after an equal sign, as in HTML, so a stray one, as in `TITLE="5" disk"`, does not hide the end of the tag. One that would reach past `</a>` into another tag was never closed and opens none.
+    private static let anchorPattern = try! NSRegularExpression(
+        pattern: #"<a\s((?:[^>=]+|=\s*(?:"(?![^"]*</a>[^"]*<)[^"]*"|'(?![^']*</a>[^']*<)[^']*')?)*+)>(.*?)</a>"#, options: [.caseInsensitive, .dotMatchesLineSeparators])
+    private static let attributePattern = try! NSRegularExpression(pattern: #"([^\s="'<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?"#)
     private static let tagPattern = try! NSRegularExpression(pattern: "<[^>]*>")
     private static let entityPattern = try! NSRegularExpression(pattern: "&(#[0-9]+|#x[0-9a-f]+|[a-z]+);", options: .caseInsensitive)
 

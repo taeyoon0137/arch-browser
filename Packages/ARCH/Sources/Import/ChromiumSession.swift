@@ -61,9 +61,9 @@ struct ChromiumSession: Equatable {
     }
 
     /// The newest `Sessions/Session_<n>` in a profile folder, the one with the largest n, or nil without one.
-    static func currentFile(in profileFolder: URL) -> URL? {
+    static func currentFile(in profileFolder: URL) throws -> URL? {
         let folder = profileFolder.appendingPathComponent("Sessions", isDirectory: true)
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        guard let names = try FileAccess.read(folder, with: { try FileManager.default.contentsOfDirectory(atPath: $0.path) }) else { return nil }
         let newest = names.compactMap { name -> (UInt64, String)? in
             guard name.hasPrefix(filePrefix), let number = UInt64(name.dropFirst(filePrefix.count)) else { return nil }
             return (number, name)
@@ -121,9 +121,10 @@ private extension ChromiumSession {
         var groupTitles: [String: String] = [:]
         /// Window IDs in the order the file first names them.
         var windowOrder: [Int32] = []
+        var seenWindows = Set<Int32>()
 
         mutating func noteWindow(_ id: Int32) {
-            if !windowOrder.contains(id) { windowOrder.append(id) }
+            if seenWindows.insert(id).inserted { windowOrder.append(id) }
         }
 
         /// Applies one command. Returns false for a command whose contents do not have its layout, which ends the replay.
@@ -169,15 +170,7 @@ private extension ChromiumSession {
                 var pickle = Reader(pickle: contents)
                 guard let tabID = pickle?.int32(), let index = pickle?.int32(),
                       let url = pickle?.string(), let title = pickle?.string16() else { return false }
-                var tab = tabs[tabID] ?? TabState()
-                let navigation = Navigation(index: index, url: url, title: title)
-                let position = tab.navigations.firstIndex { $0.index >= index } ?? tab.navigations.endIndex
-                if position < tab.navigations.endIndex, tab.navigations[position].index == index {
-                    tab.navigations[position] = navigation
-                } else {
-                    tab.navigations.insert(navigation, at: position)
-                }
-                tabs[tabID] = tab
+                tabs[tabID, default: TabState()].update(Navigation(index: index, url: url, title: title))
             case Command.navigationPathPrunedFromBack:
                 guard contents.count == 8 else { return false }
                 let index = Reader.int32(contents, at: 4)
@@ -199,17 +192,19 @@ private extension ChromiumSession {
 
         /// The windows that have a type and at least one tab with a navigation entry, with their tabs in visual order.
         func windows() -> [Window] {
-            windowOrder.compactMap { windowID -> Window? in
+            let byWindow = Dictionary(grouping: tabs, by: { $0.value.windowID })
+            return windowOrder.compactMap { windowID -> Window? in
                 guard windowID != 0, let type = windowStates[windowID]?.type else { return nil }
-                let states = tabs.filter { $0.value.windowID == windowID }
+                let states = (byWindow[windowID] ?? [])
                     .sorted { ($0.value.visualIndex, $0.key) < ($1.value.visualIndex, $1.key) }
                 let windowTabs = states.compactMap { id, state -> Tab? in
                     guard let navigation = state.selectedNavigation else { return nil }
                     return Tab(id: id, url: navigation.url, title: navigation.title, isPinned: state.isPinned, groupID: state.groupID)
                 }
                 guard !windowTabs.isEmpty else { return nil }
+                var seenGroups = Set<String>()
                 var groupIDs: [String] = []
-                for case let group? in windowTabs.map(\.groupID) where !groupIDs.contains(group) {
+                for case let group? in windowTabs.map(\.groupID) where seenGroups.insert(group).inserted {
                     groupIDs.append(group)
                 }
                 return Window(id: windowID, tabs: windowTabs,
@@ -221,6 +216,20 @@ private extension ChromiumSession {
 }
 
 private extension ChromiumSession.TabState {
+    mutating func update(_ navigation: ChromiumSession.Navigation) {
+        guard let last = navigations.last, last.index >= navigation.index else {
+            navigations.append(navigation)
+            return
+        }
+        var low = 0, high = navigations.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if navigations[mid].index < navigation.index { low = mid + 1 } else { high = mid }
+        }
+        if navigations[low].index == navigation.index { navigations[low] = navigation }
+        else { navigations.insert(navigation, at: low) }
+    }
+
     /// The entry at the selected index; when the file lacks it, the browser's choice: the first entry past that index, or else the last entry. Nil without entries.
     var selectedNavigation: ChromiumSession.Navigation? {
         navigations.first { $0.index >= selectedIndex } ?? navigations.last

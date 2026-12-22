@@ -22,7 +22,6 @@ public final class SiteRuleStore: ObservableObject {
     public private(set) var isReadOnly = false
     public let didChange = PassthroughSubject<Void, Never>()
     private let fileURL: URL
-    private var hasUnreadableFile = false
 
     private struct File: Codable {
         var version = 1
@@ -41,13 +40,9 @@ public final class SiteRuleStore: ObservableObject {
                 isReadOnly = true
                 return
             }
-            do {
-                let file = try JSONDecoder().decode(File.self, from: data)
-                guard file.version == 1 else { throw Error.invalidSite }
-                rules = try file.rules.map(Self.normalized)
-            } catch {
-                hasUnreadableFile = true
-            }
+            let file = try JSONDecoder().decode(File.self, from: data)
+            guard file.version == 1 else { throw Error.invalidSite }
+            rules = try file.rules.map(Self.normalized)
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
         } catch {
             // An unreadable file is not replaced while the store cannot preserve its contents.
@@ -90,16 +85,11 @@ public final class SiteRuleStore: ObservableObject {
     }
 
     private func replace(_ next: [SiteRule]) throws {
-        guard next != rules || hasUnreadableFile else { return }
+        guard next != rules else { return }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(File(rules: next))
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if hasUnreadableFile {
-            let backup = fileURL.deletingLastPathComponent().appendingPathComponent("site-rules.unreadable.json")
-            try Self.rename(fileURL, to: backup)
-            hasUnreadableFile = false
-        }
         try write(data)
         rules = next
         didChange.send()
