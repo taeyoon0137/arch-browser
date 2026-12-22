@@ -9291,6 +9291,56 @@
         }
       }
     },
+    "Capture Region…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "영역 캡처…"
+          }
+        }
+      }
+    },
+    "Show Developer Tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 도구 보기"
+          }
+        }
+      }
+    },
+    "Hide Developer Tools" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "개발자 도구 가리기"
+          }
+        }
+      }
+    },
+    "Arch" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch"
+          }
+        }
+      }
+    },
+    "Arch Commands" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch 명령"
+          }
+        }
+      }
+    },
     "Save Page As…" : {
       "localizations" : {
         "ko" : {

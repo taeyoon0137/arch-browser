@@ -364,6 +364,40 @@ public protocol EngineDevTools: AnyObject {
     func close()
     /// Captures the open tools as they show in `view`, sized in points, for a still that stands in for them where their view is not; nil while they are closed or the engine cannot capture them. Tools that attach inside the page's view (`isPlacedByApp` false) give the page's view as it shows with them, which stands in for the page and the tools together. Calls `completion` once on the main thread.
     func captureView(completion: @escaping (NSImage?) -> Void)
+    /// Whether the tools can list and run the commands of their own command menu: false for tools that have none, as WebKit's, and for tools whose engine cannot reach their front-end's modules. True while closed when the engine can prepare tools out of sight (`prepareCommandSearch(colorTokens:)`).
+    var listsCommands: Bool { get }
+    /// Gets the tools ready to list commands while they are closed, which the app calls before the first search of a command palette and again for each palette it opens. Tools whose engine can list commands while closed prepare themselves out of sight: they show no view, report no change through `didChangeView`, and keep `isOpen` false until `open()` or `open(colorTokens:)` promotes them. Tools that are open already stay as they are. Pass the tokens the tools should look with. Does nothing for tools that cannot list commands.
+    func prepareCommandSearch(colorTokens: EngineColorTokens)
+    /// Ends what `prepareCommandSearch(colorTokens:)` began, as the palette's dismiss, cancel, or switch to another tab does: tools prepared out of sight are discarded, and tools the app opened or that were open before are left alone. Safe to call without a prepare, and more than once.
+    func endCommandSearch()
+    /// The commands of the tools' own command menu whose names match `query`, best match first, at most `limit`: what the tools list when their user types `>` in Quick Open. They come from the tools themselves, so they follow the tools' version and what the open panels offer. Tools prepared out of sight may need a moment to start, which the call waits for a bounded time. Calls `completion` once on the main thread, with nil when the tools are neither open nor prepared, cannot list commands, do not answer, or the search ended or a newer call began first.
+    func commands(matching query: String, limit: Int, completion: @escaping ([EngineDevToolsCommand]?) -> Void)
+    /// Runs the command that `commands(matching:limit:completion:)` listed under `id`, in these tools alone. For a command whose `requiresVisibleTools` is true, the app calls `open(colorTokens:)` first, so the tools show what the command reveals. `completion` takes whether the tools found and ran it; false when they closed, reloaded without it, or do not know it.
+    func runCommand(_ id: String, completion: @escaping (Bool) -> Void)
+}
+
+/// A command of the developer tools' command menu.
+public struct EngineDevToolsCommand: Equatable, Identifiable, Sendable {
+    /// The tools' own key for the command, which `EngineDevTools.runCommand(_:completion:)` takes back.
+    public var id: String
+    public var title: String
+    /// The group the tools list the command under, such as Panel or Appearance.
+    public var section: String
+    /// The shortcut the tools show for it, empty when it has none.
+    public var shortcut: String
+    /// The tools' own name for the command's action, such as `emulation.capture-screenshot`, which does not change with the language. Empty when the engine names none.
+    public var actionID: String
+    /// Whether the command shows something in the tools, such as a panel or the drawer, so the app opens the tools in view before it runs it. False for a command that does its work without the tools showing, as a setting or a reload.
+    public var requiresVisibleTools: Bool
+
+    public init(id: String, title: String, section: String, shortcut: String = "", actionID: String = "", requiresVisibleTools: Bool = false) {
+        self.id = id
+        self.title = title
+        self.section = section
+        self.shortcut = shortcut
+        self.actionID = actionID
+        self.requiresVisibleTools = requiresVisibleTools
+    }
 }
 
 /// A dialog of the developer tools themselves, as when they ask before they clear the browser's cookies.
@@ -394,6 +428,11 @@ extension EngineDevTools {
     public func setColorTokens(_ colorTokens: EngineColorTokens) {}
     public var showsViewBehind: Bool { false }
     public func captureView(completion: @escaping (NSImage?) -> Void) { completion(nil) }
+    public var listsCommands: Bool { false }
+    public func prepareCommandSearch(colorTokens: EngineColorTokens) {}
+    public func endCommandSearch() {}
+    public func commands(matching query: String, limit: Int, completion: @escaping ([EngineDevToolsCommand]?) -> Void) { completion(nil) }
+    public func runCommand(_ id: String, completion: @escaping (Bool) -> Void) { completion(false) }
 }
 
 /// Colors by role name, such as `surface-window` or `syntax-keyword`, each a CSS color, in the light and dark appearances: the app's color tokens as an engine's web screens take them.

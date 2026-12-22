@@ -1,8 +1,9 @@
-// What Arch asks of Chromium's developer tools' front-end that only the front-end can answer: the items of a context
-// menu that a right click opened, which Arch shows as a native menu. The engine runs this script in the front-end's
-// main frame after DevToolsExpand.js. Arch reads from the front-end by evaluating an expression in it, so this script
-// only keeps the answer ready. It builds on the front-end's modules, so it runs only while the app's flags allow
-// (`window.__archDevToolsUsesFrontendModules`).
+// What Arch asks of Chromium's developer tools' front-end that only the front-end can answer: the commands of its own
+// command menu (the list Quick Open shows after `>`), which Arch's command palette lists and runs for the tab being
+// inspected, and the items of a context menu that a right click opened, which Arch shows as a native menu. The engine
+// runs this script in the front-end's main frame after DevToolsExpand.js. Arch reads from the front-end by evaluating
+// an expression in it, so this script only keeps the answers ready: it names no command of its own. It builds on the
+// front-end's modules, so it runs only while the app's flags allow (`window.__archDevToolsUsesFrontendModules`).
 (() => {
   if (window.__archDevToolsCommandsInstalled || window.__archDevToolsUsesFrontendModules === false) {
     return;
@@ -10,6 +11,96 @@
   window.__archDevToolsCommandsInstalled = true;
 
   const load = path => import(new URL(path, document.baseURI).href);
+
+  // Commands. Quick Open lists them through the front-end's own `CommandMenuProvider`: `attach()` collects the actions
+  // that have a category, then the commands of `CommandMenu.instance()` that are available and not already listed
+  // under the same title and category, and sorts them; `detach()` empties the list. Each call here makes a provider of
+  // its own, attaches it for the call, and filters, ranks, and runs through its methods, so the list, its order, and
+  // what running a command records are the front-end's. A command's key (`itemKeyAt`) names it across calls, and it
+  // is looked up again for each call, so a command that is gone by the time it is run is not run.
+  let modules = null;
+  const withProvider = async use => {
+    modules ??= Promise.all([load('./ui/legacy/components/quick_open/quick_open.js'), load('./core/platform/platform.js'), load('./ui/legacy/legacy.js')]);
+    const [quickOpen, Platform, UI] = await modules;
+    const provider = new quickOpen.CommandMenu.CommandMenuProvider();
+    provider.attach();
+    try {
+      return await use(provider, Platform, UI);
+    } finally {
+      provider.detach();
+    }
+  };
+  // Whether running a command shows something in the tools, from the command's own metadata and not its words. A
+  // command that reveals a panel or the drawer says so (`isPanelOrDrawer`). Its `jslogContext` is the id of the view it
+  // reveals or of the action it runs; a setting command's is neither and only changes the setting. Of the actions, those
+  // that do their work without the tools showing are named here by id, and every other action counts as showing
+  // something, so that one that opens a view is never run where no one sees it. A front-end that cannot say counts
+  // as showing.
+  const headlessActions = new Set([
+    'inspector-main.reload', 'inspector-main.hard-reload', 'rendering.toggle-prefers-color-scheme', 'console.clear',
+    'console.clear.history', 'network.clear', 'network.remove-all-network-request-blocking-patterns',
+    'network-conditions.network-offline', 'network-conditions.network-low-end-mobile',
+    'network-conditions.network-mid-tier-mobile', 'network-conditions.network-online', 'resources.clear',
+    'resources.clear-incl-third-party-cookies', 'components.collect-garbage', 'emulation.capture-screenshot',
+    'emulation.capture-full-height-screenshot',
+  ]);
+  const needsVisibleTools = (command, UI, viewIDs) => {
+    try {
+      if (command.isPanelOrDrawer) {
+        return true;
+      }
+      const id = command.jslogContext;
+      if (!viewIDs || viewIDs.has(id)) {
+        return true;
+      }
+      return UI.ActionRegistry.ActionRegistry.instance().hasAction(id) ? !headlessActions.has(id) : false;
+    } catch {
+      return true;
+    }
+  };
+  window.__archDevToolsCommandMenu = {
+    // A promise of JSON: the commands that match the query as `{id, title, section, shortcut, action, needsTools}`, best first. They are
+    // filtered (`filterRegex` on the key) and ranked (`itemScoreAt`, higher first, ties in list order) as the
+    // front-end's list widget does.
+    search: (query, limit) => withProvider((provider, Platform, UI) => {
+      const text = provider.rewriteQuery(String(query ?? ''));
+      const filter = text ? Platform.StringUtilities.filterRegex(text) : null;
+      const found = [];
+      for (let index = 0; index < provider.itemCount(); ++index) {
+        if (!filter || filter.test(provider.itemKeyAt(index))) {
+          found.push({index, score: provider.itemScoreAt(index, text)});
+        }
+      }
+      found.sort((a, b) => b.score - a.score || a.index - b.index);
+      let viewIDs = null;
+      try {
+        viewIDs = new Set(UI.ViewManager.ViewManager.instance().getRegisteredViewExtensions().map(view => view.viewId()));
+      } catch {
+      }
+      return JSON.stringify(found.slice(0, Math.max(1, Number(limit) || 10)).map(({index}) => {
+        // The provider keeps its commands in `commands`, which its TypeScript declares private.
+        const command = provider.commands[index];
+        return {
+          id: provider.itemKeyAt(index),
+          title: String(command.title),
+          section: String(command.category),
+          shortcut: String(command.shortcut ?? ''),
+          action: String(provider.jslogContextAt(index) ?? ''),
+          needsTools: needsVisibleTools(command, UI, viewIDs),
+        };
+      }));
+    }),
+    // Whether the command with that key was there to run. `selectItem` runs it as choosing it in Quick Open does.
+    run: id => withProvider(provider => {
+      for (let index = 0; index < provider.itemCount(); ++index) {
+        if (provider.itemKeyAt(index) === id) {
+          provider.selectItem(index, '');
+          return true;
+        }
+      }
+      return false;
+    }),
+  };
 
   // Context menus. A right click opens its menu through `ContextMenu.show()`, which draws a soft menu (DevToolsFrontend.js)
   // from the same items. When the click was a right click's, `SoftContextMenu.show()` keeps the menu back and publishes
