@@ -2,9 +2,11 @@
 // It lists a Web Store install for recognized extension text, Arch's internal pages whose address or name the text begins, Ask Agent for two or more words, sessions to show, matching plugin commands, Ask About This Page when its name matches, and Move Tab to Space for each space whose row's title the text begins.
 // On a Web Store page it lists Install Extension from This Page. It also finds open tabs, those whose address or title the text begins above the primary row, and history pages.
 // Text starting with a site-search keyword and a space searches that site.
+// A `>` that starts the text enters command mode, which lists only commands, each with its source: Arch's captures and developer tools toggle, the open developer tools' own commands, and the plugins' commands.
 import Agent
 import AI
 import AppKit
+import ARCHEngine
 import Controls
 import Extensions
 import History
@@ -38,6 +40,10 @@ struct CommandPaletteView: View {
     @State private var selectedRow: PaletteItem?
     @State private var argumentCommand: Attributed<PluginCommand>?
     @State private var resultsHeight: CGFloat?
+    /// The commands of the selected tab's open developer tools that the text after `>` matched, with the tab they belong to and the text they answer.
+    @State private var devToolsCommands: DevToolsCommandList?
+    /// Set once a `>` starts the text, which the field then drops and the leading symbol shows instead. The palette lists only commands, and nothing of the text goes to the page, the address bar, or a search, until Delete on empty text, or a command's argument, ends it.
+    @State private var isCommandMode = false
 
     init(session: BrowserSession, mode: CommandPaletteMode, isWarmUp: Bool = false, isLeaving: Bool = false, arrivalOffset: CGSize = CGSize(width: 0, height: 16),
          onArrival: @escaping () -> Void = {}) {
@@ -153,11 +159,105 @@ struct CommandPaletteView: View {
     /// The search field is a rounded rectangle, not a capsule.
     static let fieldRadius: CGFloat = 18
 
-    /// The results appear once there is something to act on, as in Spotlight.
-    private var showsResults: Bool { argumentCommand == nil && !text.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// The text in command mode, which filters Arch's, the open developer tools', and the plugins' commands and goes nowhere else. Nil outside command mode, where the text acts as it always did.
+    private var commandQuery: String? {
+        guard argumentCommand == nil, isCommandMode else { return nil }
+        return text
+    }
+
+    /// A `>` that starts the text, typed or pasted, becomes command mode and leaves the field. The caret keeps its place in the text that remains, and text an input method is composing is left until it commits.
+    private func absorbCommandPrefix() {
+        guard !isCommandMode, !isWarmUp, argumentCommand == nil, text.hasPrefix(">") else { return }
+        let editor: NSTextView? = isFocused ? (NSApp.keyWindow?.firstResponder as? NSTextView) : nil
+        guard editor?.hasMarkedText() != true else { return }
+        let caret = editor?.selectedRange()
+        isCommandMode = true
+        text.removeFirst()
+        guard let editor, let caret else { return }
+        DispatchQueue.main.async {
+            let length = (editor.string as NSString).length
+            let location = min(max(caret.location - 1, 0), length)
+            editor.setSelectedRange(NSRange(location: location, length: min(caret.length, length - location)))
+        }
+    }
+
+    /// Delete in an empty field returns to the ordinary input; the text stays empty.
+    private func leaveCommandMode() {
+        isCommandMode = false
+        selectedRow = nil
+        devToolsCommands = nil
+        windowModel.endDevToolsCommandSearch()
+    }
+
+    /// Words of `text` as the palette matches commands: lowercase, split at whitespace.
+    private static func commandWords(_ text: String) -> [String] {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    /// Arch's own commands that act on the selected tab and are available now, whose names or keywords the command text begins word by word. Blank text lists them all.
+    private var archCommandRows: [PaletteItem] {
+        let query = Self.commandWords(text)
+        return ArchCommand.allCases.filter { command in
+            guard command.isAvailable(in: windowModel) else { return false }
+            let words = command.searchWords(isShowingDeveloperTools: windowModel.isShowingDeveloperTools).flatMap(Self.commandWords)
+            return query.allSatisfy { part in words.contains { $0.hasPrefix(part) } }
+        }.map(PaletteItem.archCommand)
+    }
+
+    /// The plugins' commands for the command text, or all of them while it is blank, for the window's Persona. Which of them can run is the plugins' own decision when one runs.
+    private var commandModePluginRows: [PaletteItem] {
+        let index = windowModel.plugins.contributions
+        let matches = Self.commandWords(text).isEmpty ? index.allCommands : index.paletteCommands(matching: text)
+        return matches.prefix(8).map(PaletteItem.command)
+    }
+
+    /// What one read of the tools' commands is for: the text after `>` and the tab whose tools answer, so that a read for another tab or text is cancelled.
+    private struct DevToolsCommandRead: Equatable {
+        var tabID: Tab.ID
+        var query: String
+    }
+
+    private var devToolsCommandRead: DevToolsCommandRead? {
+        guard let query = commandQuery, let tabID = windowModel.devToolsCommandTab?.id else { return nil }
+        return DevToolsCommandRead(tabID: tabID, query: query)
+    }
+
+    /// The tools' commands to list, from the tab whose tools they are while that tab is still the window's selected one.
+    private var devToolsCommandRows: [PaletteItem] {
+        guard commandQuery != nil, let list = devToolsCommands, list.tabID == windowModel.devToolsCommandTab?.id else { return [] }
+        return list.commands.map { PaletteItem.devToolsCommand(list.tabID, $0) }
+    }
+
+    /// Whether the list answers the text and the tab as they are now. A row of an older answer shows while the next one is on its way, but Return waits for the answer to what it sees.
+    private var isDevToolsCommandListCurrent: Bool {
+        guard let read = devToolsCommandRead, let list = devToolsCommands else { return false }
+        return list.tabID == read.tabID && list.query == read.query
+    }
+
+    /// Reads the commands for the text after `>`. Typing more or changing the tab cancels the read, and the result of a cancelled read is dropped. Tools that do not answer leave the list empty, and the text stays a command query that the next edit reads again.
+    private func loadDevToolsCommands() async {
+        guard let read = devToolsCommandRead else { devToolsCommands = nil; return }
+        let found = await windowModel.devToolsCommands(matching: read.query.trimmingCharacters(in: .whitespaces), limit: 8)
+        guard !Task.isCancelled else { return }
+        guard let found, found.tabID == read.tabID else { devToolsCommands = nil; return }
+        devToolsCommands = DevToolsCommandList(tabID: found.tabID, query: read.query, commands: found.commands)
+    }
+
+    /// The results appear once there is something to act on, as in Spotlight. Command mode shows them once some command matches, with blank text too.
+    private var showsResults: Bool {
+        guard argumentCommand == nil else { return false }
+        if commandQuery != nil { return !rows.isEmpty }
+        return !text.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// What the palette lists and its keys act on. Command mode never offers the row that loads or searches the text, so with no matching command the list is empty.
+    private var items: [PaletteItem] {
+        commandQuery != nil || showsResults ? rows : [.primary]
+    }
 
     /// The results panel's rows in the order it lists them, the order Up and Down move through.
     private var rows: [PaletteItem] {
+        if commandQuery != nil { return archCommandRows + devToolsCommandRows + commandModePluginRows }
         let storeRows = webStoreRows
         let tabs = windowModel.paletteTabs(matching: text)
         // An open tab whose address or title the text begins comes first, so Return switches to it instead of opening its page again.
@@ -182,6 +282,7 @@ struct CommandPaletteView: View {
 
     /// Up and Down stop at the first and the last row.
     private func moveSelection(by step: Int, in items: [PaletteItem]) {
+        guard !items.isEmpty else { return }
         selectedRow = items[max(0, min(selectedIndex(in: items) + step, items.count - 1))]
     }
 
@@ -191,6 +292,11 @@ struct CommandPaletteView: View {
             windowModel.dismissCommandPalette()
             windowModel.runPluginCommand(argumentCommand.ref, source: .palette, argument: text)
             return
+        }
+        // Command mode's text is for commands alone: without a command to run, Return does nothing, rather than load or search the text.
+        if commandQuery != nil {
+            guard !items.isEmpty else { return }
+            return perform(items[selectedIndex(in: items)])
         }
         guard showsResults else { return windowModel.submitCommandPalette(text, bypassSiteRules: bypassSiteRules) }
         // Keep the reviewed document when Return runs a highlighted Ask Agent row after a redraw.
@@ -218,6 +324,8 @@ struct CommandPaletteView: View {
             windowModel.showAgentSession(agentSession.id)
         case .command(let command):
             if command.item.takesArgument {
+                // The argument is plain text, whatever it starts with.
+                isCommandMode = false
                 argumentCommand = command
                 text = ""
                 selectedRow = nil
@@ -246,6 +354,14 @@ struct CommandPaletteView: View {
             // As a click on its Pinned Tab in the sidebar: the favorite's tab opens if needed and the window selects it.
             windowModel.openFavorite(favorite)
             windowModel.dismissCommandPalette()
+        case .archCommand(let command):
+            // Availability is read again here, so a row that the selected tab's state has left behind does nothing.
+            guard command.isAvailable(in: windowModel) else { return }
+            windowModel.dismissCommandPalette()
+            command.run(in: windowModel)
+        case .devToolsCommand(let tabID, let command):
+            guard isDevToolsCommandListCurrent else { return }
+            windowModel.runDevToolsCommand(command, inTab: tabID)
         case .history(let entry):
             // An internal page's visit opens the page of this copy of the app, wherever the visit's file was.
             windowModel.submitCommandPalette(InternalPage(url: entry.url)?.address ?? entry.url.absoluteString, bypassSiteRules: bypassSiteRules)
@@ -270,7 +386,9 @@ struct CommandPaletteView: View {
         case .agentSession(let agentSession):
             PaletteRow(symbol: "text.bubble", title: agentSession.title, detail: session.agents?.place(of: agentSession), isSelected: isSelected)
         case .command(let command):
-            PaletteRow(symbol: command.item.symbol ?? "puzzlepiece.extension", title: command.item.title, detail: command.pluginName, isSelected: isSelected)
+            PaletteRow(symbol: command.item.symbol ?? "puzzlepiece.extension", title: command.item.title, badge: isCommandMode ? localized("Plugin") : nil, detail: command.pluginName, isSelected: isSelected)
+        case .archCommand(let command):
+            PaletteRow(symbol: command.symbol, title: command.title(isShowingDeveloperTools: windowModel.isShowingDeveloperTools), badge: localized("Arch"), isSelected: isSelected)
         case .askAboutPage:
             PaletteRow(symbol: "sparkles", title: localized("Ask About This Page\u{2026}"), isSelected: isSelected)
         case .moveTab(let command):
@@ -291,6 +409,8 @@ struct CommandPaletteView: View {
                            title: favorite.title.isEmpty ? favorite.url.absoluteString : favorite.title,
                            detail: localized("Switch to Tab"), isSelected: isSelected)
             }
+        case .devToolsCommand(_, let command):
+            PaletteRow(symbol: "chevron.left.forwardslash.chevron.right", title: command.title, badge: localized("Developer Tools"), detail: command.section, isSelected: isSelected)
         case .history(let entry):
             if let page = InternalPage(url: entry.url) {
                 // An internal page's visit reads as the page: its name, its symbol, and its address, never its file.
@@ -329,19 +449,19 @@ struct CommandPaletteView: View {
             .frame(height: min(resultsHeight ?? maximumHeight, maximumHeight))
             .onChange(of: selectedID) { _, id in reader.scrollTo(id) }
             .onChange(of: resultsHeight) { reader.scrollTo(selectedID) }
-            .onChange(of: text) { reader.scrollTo(items[0].id, anchor: .top) }
+            .onChange(of: text) { if let first = items.first { reader.scrollTo(first.id, anchor: .top) } }
             .clipShape(panel)
             .modifier(PaletteSurface(shape: panel))
         }
     }
 
     var body: some View {
-        let items: [PaletteItem] = showsResults ? rows : [.primary]
+        let items = self.items
         GeometryReader { geometry in
             VStack(spacing: Self.surfaceSpacing) {
                 // The symbol's column and the text start line up with the rows' below.
                 HStack(spacing: 14) {
-                    Image(systemName: mode == .newTab ? "plus" : "magnifyingglass")
+                    Image(systemName: isCommandMode ? "chevron.right" : mode == .newTab ? "plus" : "magnifyingglass")
                         .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(.secondary)
                         .frame(width: 20)
@@ -352,7 +472,7 @@ struct CommandPaletteView: View {
                             .padding(6)
                             .archBox(cornerRadius: ArchButtonSize.small.cornerRadius)
                     }
-                    TextField(argumentCommand == nil ? (mode == .newTab ? localized("Search or enter address for a new tab") : localized("Search or enter address")) : localized("Command argument"), text: $text)
+                    TextField(argumentCommand != nil ? localized("Command argument") : isCommandMode ? localized("Arch Commands") : mode == .newTab ? localized("Search or enter address for a new tab") : localized("Search or enter address"), text: $text)
                         .textFieldStyle(.plain)
                         .font(.system(size: 22))
                         .focused($isFocused)
@@ -362,7 +482,8 @@ struct CommandPaletteView: View {
                 .padding(.horizontal, 22)
                 .frame(height: Self.fieldHeight)
                 .modifier(PaletteSurface(shape: RoundedRectangle(cornerRadius: Self.fieldRadius, style: .continuous)))
-                .background(PaletteArrowKeys(isActive: isFocused && showsResults && !isLeaving && !isWarmUp, move: { moveSelection(by: $0, in: items) }, optionReturn: { submit(in: items, bypassSiteRules: true) }))
+                .background(PaletteArrowKeys(isActive: isFocused && showsResults && !isLeaving && !isWarmUp, move: { moveSelection(by: $0, in: items) }, optionReturn: { submit(in: items, bypassSiteRules: true) },
+                                              isBackspaceActive: isFocused && isCommandMode && text.isEmpty && !isLeaving && !isWarmUp, backspace: leaveCommandMode))
                 if showsResults {
                     results(items, availableHeight: geometry.size.height - Self.top - Self.fieldHeight - Self.surfaceSpacing - 24)
                 }
@@ -388,9 +509,21 @@ struct CommandPaletteView: View {
             DispatchQueue.main.async { isFocused = true }
         }
         // At once, unlike the history read, so Return right after typing runs the first row for the new text.
-        .onChange(of: text) { selectedRow = nil }
+        .onChange(of: text) {
+            selectedRow = nil
+            absorbCommandPrefix()
+        }
+        .onChange(of: windowModel.devToolsCommandTab?.id) { devToolsCommands = nil }
         .task(id: text) { await loadHistorySuggestions() }
+        .task(id: devToolsCommandRead) { await loadDevToolsCommands() }
     }
+}
+
+/// The developer tools' commands that one text after `>` matched, for the tab whose tools listed them.
+private struct DevToolsCommandList {
+    var tabID: Tab.ID
+    var query: String
+    var commands: [EngineDevToolsCommand]
 }
 
 /// One row of the palette's results panel.
@@ -409,6 +542,10 @@ struct CommandPaletteView: View {
     case pageStore(String)
     case tab(PaletteTabMatch)
     case history(HistoryEntry)
+    /// A command of the developer tools of the tab with that identifier.
+    case devToolsCommand(Tab.ID, EngineDevToolsCommand)
+    /// One of Arch's own commands on the selected tab, listed in command mode.
+    case archCommand(ArchCommand)
 
     /// Unique among the rows: each kind of row shows once at most, except commands, space moves, tabs, and history pages, which each have their own identity.
     var id: AnyHashable {
@@ -425,6 +562,61 @@ struct CommandPaletteView: View {
         case .pageStore: return "pageStore"
         case .tab(let match): return match.id
         case .history(let entry): return entry.id
+        case .devToolsCommand(let tabID, let command): return "devToolsCommand-\(tabID)-\(command.id)"
+        case .archCommand(let command): return "archCommand-" + command.rawValue
+        }
+    }
+}
+
+/// Arch's own commands that command mode lists, each as the menu item of the same name runs it on the selected tab and under the same condition (`BrowserWindowModel.canCapture`, `canShowDeveloperTools`).
+private enum ArchCommand: String, CaseIterable {
+    case captureViewport, captureFullPage, captureRegion, toggleDeveloperTools
+
+    var symbol: String {
+        switch self {
+        case .captureViewport: return "camera.viewfinder"
+        case .captureFullPage: return "doc.viewfinder"
+        case .captureRegion: return "rectangle.dashed"
+        case .toggleDeveloperTools: return "chevron.left.forwardslash.chevron.right"
+        }
+    }
+
+    /// Named as the View and Developer menus name them.
+    @MainActor func title(isShowingDeveloperTools: Bool) -> String {
+        switch self {
+        case .captureViewport: return localized("Capture Viewport")
+        case .captureFullPage: return localized("Capture Full Page")
+        case .captureRegion: return localized("Capture Region\u{2026}")
+        case .toggleDeveloperTools: return isShowingDeveloperTools ? localized("Hide Developer Tools") : localized("Show Developer Tools")
+        }
+    }
+
+    /// The words the command text begins: the name in English and in the app's language, and the words people search by, in both languages.
+    @MainActor func searchWords(isShowingDeveloperTools: Bool) -> [String] {
+        let words: [String]
+        switch self {
+        case .captureViewport: words = ["Capture Viewport", "screenshot", "visible", "캡처", "스크린샷", "보이는 영역"]
+        case .captureFullPage: words = ["Capture Full Page", "screenshot", "scroll", "캡처", "스크린샷", "전체 페이지"]
+        case .captureRegion: words = ["Capture Region", "screenshot", "area", "crop", "캡처", "스크린샷", "영역 캡처"]
+        case .toggleDeveloperTools: words = ["Show Hide Developer Tools", "devtools", "inspector", "inspect", "console", "개발자 도구 보기 가리기"]
+        }
+        return words + [title(isShowingDeveloperTools: isShowingDeveloperTools)]
+    }
+
+    /// The menu items' own conditions: a page selected that no preview covers, and an engine that offers developer tools.
+    @MainActor func isAvailable(in window: BrowserWindowModel) -> Bool {
+        switch self {
+        case .captureViewport, .captureFullPage, .captureRegion: return window.canCapture
+        case .toggleDeveloperTools: return window.canShowDeveloperTools
+        }
+    }
+
+    @MainActor func run(in window: BrowserWindowModel) {
+        switch self {
+        case .captureViewport: window.captureViewport()
+        case .captureFullPage: window.captureFullPage()
+        case .captureRegion: window.beginRegionCapture()
+        case .toggleDeveloperTools: window.toggleDeveloperTools()
         }
     }
 }
@@ -513,6 +705,9 @@ private struct PaletteArrowKeys: NSViewRepresentable {
     let isActive: Bool
     let move: (Int) -> Void
     let optionReturn: () -> Void
+    /// Whether Delete in an empty field runs `backspace` instead of reaching the field.
+    var isBackspaceActive = false
+    var backspace: () -> Void = {}
 
     func makeNSView(context: Context) -> MonitorView { MonitorView() }
 
@@ -520,6 +715,8 @@ private struct PaletteArrowKeys: NSViewRepresentable {
         view.isActive = isActive
         view.move = move
         view.optionReturn = optionReturn
+        view.isBackspaceActive = isBackspaceActive
+        view.backspace = backspace
     }
 
     /// Lies behind the field and takes no clicks.
@@ -527,6 +724,8 @@ private struct PaletteArrowKeys: NSViewRepresentable {
         var isActive = false
         var move: ((Int) -> Void)?
         var optionReturn: (() -> Void)?
+        var isBackspaceActive = false
+        var backspace: (() -> Void)?
         private var monitor: Any?
 
         // A window that closes releases its views without moving them out of it first.
@@ -546,6 +745,13 @@ private struct PaletteArrowKeys: NSViewRepresentable {
                    [36, 76].contains(event.keyCode),
                    (self.window?.firstResponder as? NSTextView)?.hasMarkedText() != true {
                     self.optionReturn?()
+                    return nil
+                }
+                // Delete with nothing left to delete, and no composition under way, leaves command mode.
+                if self.isBackspaceActive, event.window === self.window, event.keyCode == 51,
+                   event.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty,
+                   let editor = self.window?.firstResponder as? NSTextView, editor.string.isEmpty, !editor.hasMarkedText() {
+                    self.backspace?()
                     return nil
                 }
                 guard let step = self.step(for: event) else { return event }
@@ -776,11 +982,19 @@ struct PaletteRow: View {
     let title: String
     /// A second line when the action needs a sharing disclosure.
     var subtitle: String?
+    /// What adds the command, in a resting chip before the title: Arch, the developer tools, or a plugin. Other rows have none, and their titles start where they did.
+    var badge: String?
     /// Dim text at the trailing end, such as the plugin that adds a command or a history page's site. It keeps its width, so a long title truncates first.
     var detail: String?
     /// The first row, which acts on the text as typed, has a heavier title.
     var isPrimary = false
     var isSelected = false
+
+    private var titleText: some View {
+        Text(title)
+            .font(.system(size: 15, weight: isPrimary ? .medium : .regular))
+            .truncationMode(title.contains("://") ? .middle : .tail)
+    }
 
     var body: some View {
         HStack(spacing: 14) {
@@ -801,9 +1015,20 @@ struct PaletteRow: View {
             .frame(width: 20)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.system(size: 15, weight: isPrimary ? .medium : .regular))
-                    .truncationMode(title.contains("://") ? .middle : .tail)
+                if let badge {
+                    HStack(spacing: 8) {
+                        Text(badge)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .frame(height: 20)
+                            .archChip()
+                            .fixedSize()
+                        titleText
+                    }
+                } else {
+                    titleText
+                }
                 if let subtitle {
                     Text(subtitle)
                         .font(.system(size: 12))

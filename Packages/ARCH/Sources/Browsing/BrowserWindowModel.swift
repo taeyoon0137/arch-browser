@@ -199,7 +199,12 @@ public enum BrowserWindowKind {
 
     /// `nil` when the command palette is hidden.
     @Published var siteRuleToast: SiteRuleToast?
-    @Published public var commandPaletteMode: CommandPaletteMode?
+    @Published public var commandPaletteMode: CommandPaletteMode? {
+        // However the palette closes, the developer tools it prepared out of sight end with it.
+        didSet { if commandPaletteMode == nil { endDevToolsCommandSearch() } }
+    }
+    /// The tab whose developer tools this window's palette prepared for a command search (`beginDevToolsCommandSearch()`), until the search ends.
+    private var commandSearchTab: Tab?
     /// Counts palette openings and mode changes so each gets a fresh view.
     @Published public private(set) var commandPaletteGeneration = 0
     /// Where the open palette came from, which sets the direction it appears from.
@@ -314,6 +319,8 @@ public enum BrowserWindowKind {
         }
         let previousID = selectedTabID
         let outgoing = previousID != id ? frozenCover : nil
+        // A command search belongs to the tab it began on, so it ends before the tab is released or replaced.
+        if previousID != id { endDevToolsCommandSearch() }
         selectedTabID = id
         // 1. Another window that shows the tab lets go of its page fullscreen and docked tools, then the window shows its selected tab (`release` updates every window's panes, this one's too).
         focusesArrivingPage = false
@@ -2030,6 +2037,7 @@ public enum BrowserWindowKind {
         shownElsewhereImages = [:]
         shownElsewhereToolsImages = [:]
         devToolsDock.track(nil)
+        endDevToolsCommandSearch()
     }
 
     /// Closes the window from code, as a small window does once its tab leaves or closes. AppKit would take an attached sheet away unanswered, so a sheet on the window, such as the print panel, Export as PDF's save panel, or a page's file chooser panel, ends first with Cancel; the window's cards end without an answer as it closes. The tab's other prompts wait for its next window.
@@ -2311,6 +2319,65 @@ public enum BrowserWindowKind {
     public var isShowingDeveloperTools: Bool { selectedTab?.webContents.devTools?.isOpen == true }
     /// Whether the docking side applies to the selected tab's tools. Tools that dock inside the page have their own controls.
     public var canChooseDevToolsSide: Bool { selectedTab?.webContents.devTools?.isPlacedByApp == true }
+    /// The tab whose open developer tools the command palette's command mode (`>`) lists the commands of: the selected tab, while the palette is open, no preview covers its page, and its open tools list commands (not WebKit's, and not Chromium's with the front-end's modules off). Nil otherwise, and command mode lists only Arch's and the plugins' commands.
+    var devToolsCommandTab: Tab? {
+        guard commandPaletteMode != nil, !isSelectedPageCovered, let tab = selectedTab, tab.webContents.devTools?.listsCommands == true else { return nil }
+        return tab
+    }
+
+    /// The commands of the selected tab's open tools that `query` matches, with the tab they belong to. Nil when the tools are not open, do not answer, or the window's selected tab changed meanwhile: a list that arrives for another tab is not shown.
+    func devToolsCommands(matching query: String, limit: Int) async -> (tabID: Tab.ID, commands: [EngineDevToolsCommand])? {
+        for attempt in 0..<4 {
+            guard !Task.isCancelled, let tab = devToolsCommandTab, let devTools = tab.webContents.devTools else { return nil }
+            beginDevToolsCommandSearch()
+            let commands: [EngineDevToolsCommand]? = await withCheckedContinuation { continuation in
+                devTools.commands(matching: query, limit: limit) { continuation.resume(returning: $0) }
+            }
+            // A cancelled read stops here, so it never asks again over the newer read that cancelled it.
+            guard !Task.isCancelled, devToolsCommandTab?.id == tab.id else { return nil }
+            if let commands { return (tab.id, commands) }
+            // Tools whose hidden front-end is still loading answer nil at first: ask again a few times.
+            guard attempt < 3 else { return nil }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+        }
+        return nil
+    }
+
+    /// Has the selected tab's developer tools ready to list commands while closed, once for each search. Tools already prepared for this tab, or open, stay as they are; a search that began on another tab ends first.
+    func beginDevToolsCommandSearch() {
+        guard let tab = devToolsCommandTab, let devTools = tab.webContents.devTools else { return }
+        if commandSearchTab === tab { return }
+        endDevToolsCommandSearch()
+        commandSearchTab = tab
+        let tokens = (session.windows.first { $0.shows(tab) } ?? self).colorTokens
+        devTools.prepareCommandSearch(colorTokens: tokens.engineTokens)
+    }
+
+    /// Ends the search the palette began: tools prepared out of sight are discarded, and tools that are open, or that a command opened in view, stay. Safe to call without a search.
+    func endDevToolsCommandSearch() {
+        guard let tab = commandSearchTab else { return }
+        commandSearchTab = nil
+        tab.webContents.devTools?.endCommandSearch()
+    }
+
+    /// Runs `command` in the tools of the tab `tabID`, and closes the palette. Does nothing when that tab is no longer the selected one with tools to list from, so a command listed for one tab never runs in another. Screenshots take Arch's own capture routes. A command that shows something opens the tools in view first, and the search ends only after, so the tools it opened stay and the command runs in them.
+    func runDevToolsCommand(_ command: EngineDevToolsCommand, inTab tabID: Tab.ID) {
+        guard let tab = devToolsCommandTab, tab.id == tabID, let devTools = tab.webContents.devTools else { return }
+        switch command.actionID {
+        case "emulation.capture-screenshot" where canCapture:
+            dismissCommandPalette()
+            return captureViewport()
+        case "emulation.capture-full-height-screenshot" where canCapture:
+            dismissCommandPalette()
+            return captureFullPage()
+        default: break
+        }
+        if command.requiresVisibleTools, !devTools.isOpen { toggleDeveloperTools() }
+        // The run starts before the palette closes, so its pending run keeps the staged tools alive when the dismissal ends the search.
+        devTools.runCommand(command.id) { _ in }
+        dismissCommandPalette()
+    }
+
     /// Opens or closes the selected tab's developer tools when its engine provides them. In a window that shows the tab's placeholder, they open beside the page in the window that shows it, since this window's placeholder covers their place.
     public func toggleDeveloperTools() {
         guard let tab = selectedTab, let devTools = tab.webContents.devTools else { return }

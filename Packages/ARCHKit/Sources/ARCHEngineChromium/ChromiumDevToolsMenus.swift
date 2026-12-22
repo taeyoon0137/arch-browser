@@ -1,4 +1,4 @@
-// The part of Chromium's developer tools that shows its context menus as native menus. It talks to `DevToolsCommands.js`, which runs in the front-end, through the page's DevTools session: the app can read a value from the front-end only by asking for it.
+// The part of Chromium's developer tools that shows its context menus as native menus, and the calls into the front-end's command menu. Both talk to `DevToolsCommands.js`, which runs in the front-end, through the page's DevTools session: the app can read a value from the front-end only by asking for it.
 import AppKit
 import ARCHEngine
 
@@ -134,5 +134,134 @@ final class ChromiumDevToolsContextMenu {
         }
         while let last = menu.items.last, last.isSeparatorItem { menu.removeItem(last) }
         return menu
+    }
+}
+
+extension ChromiumDevTools {
+    /// The script that asks the front-end for the commands that match `query`: a promise of JSON, an array of `{id, title, section, shortcut}`.
+    @MainActor static func commandsScript(query: String, limit: Int) -> String {
+        "window.__archDevToolsCommandMenu?.search(\(ChromiumDevToolsFrontend.javaScriptString(query)), \(max(1, limit)))"
+    }
+
+    @MainActor static func runCommandScript(_ id: String) -> String {
+        "(async () => (await window.__archDevToolsCommandMenu?.run(\(ChromiumDevToolsFrontend.javaScriptString(id)))) ? 'done' : '')()"
+    }
+
+    /// The commands in the front-end's JSON, in its order; nil for anything that is not a list. A command whose entry does not say whether it shows something counts as showing, so that the app opens the tools for it.
+    static func commands(fromJSON json: String) -> [EngineDevToolsCommand]? {
+        guard let data = json.data(using: .utf8), let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        return list.compactMap { entry in
+            guard let id = entry["id"] as? String, let title = entry["title"] as? String, !id.isEmpty, !title.isEmpty else { return nil }
+            return EngineDevToolsCommand(id: id, title: title, section: entry["section"] as? String ?? "", shortcut: entry["shortcut"] as? String ?? "",
+                                         actionID: entry["action"] as? String ?? "", requiresVisibleTools: entry["needsTools"] as? Bool ?? true)
+        }
+    }
+}
+
+/// Listing and running the commands while the tools are closed. The tools start out of sight for a search (`prepareCommandSearch`), their view stays in `stagedView` and is unknown to the app, and the search ends them (`endCommandSearch`) unless the app opened them in view meanwhile or they were open before.
+extension ChromiumDevTools {
+    /// How many times, and how far apart, a call looks again for a front-end that is still starting: about three and a half seconds in all.
+    private static let startRetries = 24
+    private static let startDelay: TimeInterval = 0.15
+    /// How long staged tools stay after a command ran in them, so that its effect, such as a reload the front-end sends, is out before the tools close.
+    private static let finishGrace: TimeInterval = 1
+    /// How long staged tools stay without a call, in case the app never ends its search.
+    private static let idleLimit: TimeInterval = 120
+
+    func prepareCommandSearch(colorTokens: EngineColorTokens) {
+        guard !isDiscarded else { return }
+        searchSession += 1
+        isSearching = true
+        restageAttempts = 0
+        searchColorTokens = colorTokens
+        lastActivity = Date()
+        guard listsCommands else { return }
+        // Tools that are open, staged, or closing stay as they are: a closing one is staged again once it has closed.
+        stage(colorTokens: colorTokens)
+        watchIdle(session: searchSession)
+    }
+
+    func endCommandSearch() {
+        guard isSearching else { return }
+        isSearching = false
+        searchSession += 1
+        commandTicket += 1
+        closeStagedWhenIdle()
+    }
+
+    /// Closes staged tools once no search wants them and no command runs in them, a moment after the last command.
+    private func closeStagedWhenIdle() {
+        guard isStaged, !isSearching, pendingRuns == 0 else { return }
+        let remaining = lastStagedRun.map { Self.finishGrace - Date().timeIntervalSince($0) } ?? 0
+        guard remaining > 0 else { return closeStagedTools() }
+        let session = searchSession
+        DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+            guard let self, !self.isSearching, self.searchSession == session, self.pendingRuns == 0 else { return }
+            self.closeStagedTools()
+        }
+    }
+
+    private func watchIdle(session: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.idleLimit) { [weak self] in
+            guard let self, self.isSearching, self.searchSession == session, !self.isDiscarded else { return }
+            if Date().timeIntervalSince(self.lastActivity) >= Self.idleLimit, self.pendingRuns == 0 {
+                // No new tools open until the next call asks for them.
+                self.restageAttempts = 3
+                self.closeStagedTools()
+            }
+            self.watchIdle(session: session)
+        }
+    }
+
+    func commands(matching query: String, limit: Int, completion: @escaping ([EngineDevToolsCommand]?) -> Void) {
+        guard !isDiscarded, listsCommands, isSearching || isOpen else { return completion(nil) }
+        lastActivity = Date()
+        commandTicket += 1
+        let ticket = commandTicket
+        let session = searchSession
+        let tracked = isSearching
+        let script = MainActor.assumeIsolated { Self.commandsScript(query: query, limit: limit) }
+        // Only a search's calls give way to a newer call or the search's end; tools open without one answer each call.
+        evaluate(script, waitsForStart: tracked, isStale: { [weak self] in
+            guard let self else { return true }
+            return tracked && (self.searchSession != session || self.commandTicket != ticket)
+        }) { json in
+            completion(json.flatMap(Self.commands(fromJSON:)))
+        }
+    }
+
+    func runCommand(_ id: String, completion: @escaping (Bool) -> Void) {
+        guard !isDiscarded, listsCommands, isSearching || hasTools else { return completion(false) }
+        lastActivity = Date()
+        let script = MainActor.assumeIsolated { Self.runCommandScript(id) }
+        pendingRuns += 1
+        // The app ends its search as it runs a command, so the search's end does not stale the run: it keeps the staged tools until the command has run.
+        evaluate(script, waitsForStart: true, isStale: { false }) { [weak self] value in
+            completion(value == "done")
+            guard let self else { return }
+            self.pendingRuns -= 1
+            if self.isStaged { self.lastStagedRun = Date() }
+            self.closeStagedWhenIdle()
+        }
+    }
+
+    /// Runs `script` in the front-end and passes the string it answers, or nil. A front-end that is still starting answers nothing at first, so a call that waits for it asks again a bounded number of times until one answer comes.
+    private func evaluate(_ script: String, waitsForStart: Bool, isStale: @escaping () -> Bool, attempt: Int = 0, completion: @escaping (String?) -> Void) {
+        if isDiscarded || isStale() { return completion(nil) }
+        let retry = { [weak self] in
+            guard let self, waitsForStart, !self.isStageReady, attempt < Self.startRetries else { return completion(nil) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.startDelay) { [weak self] in
+                guard let self else { return completion(nil) }
+                self.evaluate(script, waitsForStart: waitsForStart, isStale: isStale, attempt: attempt + 1, completion: completion)
+            }
+        }
+        if waitsForStart, !hasTools, isSearching { stage(colorTokens: searchColorTokens) }
+        guard hasTools else { return retry() }
+        evaluateInFrontend(script) { [weak self] value in
+            guard let self, !self.isDiscarded, !isStale() else { return completion(nil) }
+            guard let value else { return retry() }
+            self.isStageReady = true
+            completion(value)
+        }
     }
 }

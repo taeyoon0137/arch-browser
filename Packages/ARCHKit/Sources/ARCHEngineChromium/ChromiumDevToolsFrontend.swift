@@ -28,10 +28,10 @@ enum ChromiumDevToolsFrontend {
         let check: @Sendable () -> Bool = { ARCHCEFRuntime.runsDevToolsFrontendScript && FileManager.default.fileExists(atPath: resources) }
         flags.register(PrivateAPI(id: stylesAPIID, name: "Developer tools front-end styles (class names, --sys-color-*, --app-color-*, and --image-file-* properties, ShadowRoot.prototype.adoptedStyleSheets, Element.prototype.attachShadow, DevToolsAPI.colorThemeChanged)",
                                   framework: "Chromium developer tools", check: check))
-        flags.register(PrivateAPI(id: modulesAPIID, name: "Developer tools front-end modules (ui/legacy, core/sdk, core/common, core/host, core/i18n, ui/legacy/components/data_grid, ui/components/code_highlighter, third_party/codemirror.next, panels/elements, panels/console, panels/sources)",
+        flags.register(PrivateAPI(id: modulesAPIID, name: "Developer tools front-end modules (ui/legacy, core/sdk, core/common, core/host, core/i18n, ui/legacy/components/data_grid, ui/legacy/components/quick_open, ui/components/code_highlighter, third_party/codemirror.next, panels/elements, panels/console, panels/sources)",
                                   framework: "Chromium developer tools", check: check))
         flags.register(PrivateAPIFeature(id: lookFeatureID, name: "Arch's fonts, colors, controls, and icons in Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
-        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, Expand All, Wrap Lines, and native context menus in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
+        flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, Expand All, Wrap Lines, native context menus, and the command menu in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
         flags.register(PrivateAPIFeature(id: seeThroughFeatureID, name: "The window's own background behind Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
     }
 

@@ -920,6 +920,7 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     }
     /// The tools close with the page. CEF reports their close only once the browser has closed, when this object may be gone, so the app learns of it now. The engine ends the page's picture in picture as the browser closes, also unreported then, so the system's window closes now.
     func discard() {
+        (devTools as? ChromiumDevTools)?.discard()
         (devTools as? ChromiumDevTools)?.setView(nil)
         MainActor.assumeIsolated { pictureInPicture?.engineDidStop() }
         browser?.close()
@@ -1760,11 +1761,67 @@ final class ChromiumDevTools: EngineDevTools {
     }
 
     fileprivate func setView(_ view: NSView?) {
-        guard view !== self.view else { return }
-        self.view = view
-        // Only the front-end's modules let it hold a menu back for the app, so tools without them keep their own menus and nothing watches their clicks.
-        MainActor.assumeIsolated { contextMenu.setView(frontendParts?.usesModules == true ? view : nil) }
-        didChangeView?()
+        if let view {
+            // Tools that opened for a command search stay out of sight: the app hears of them only when `open()` promotes them.
+            if isOpeningStaged {
+                stagedView = view
+                isStaged = true
+                return
+            }
+            guard view !== self.view else { return }
+            self.view = view
+            // Only the front-end's modules let it hold a menu back for the app, so tools without them keep their own menus and nothing watches their clicks.
+            MainActor.assumeIsolated { contextMenu.setView(frontendParts?.usesModules == true ? view : nil) }
+            didChangeView?()
+            return
+        }
+        isStageReady = false
+        if isStaged {
+            // The tools that nobody saw are gone, so what waited on them stops, and a search that still runs gets new ones.
+            isStaged = false
+            stagedView = nil
+            lastStagedRun = nil
+        } else if self.view != nil {
+            self.view = nil
+            MainActor.assumeIsolated { contextMenu.setView(nil) }
+            didChangeView?()
+        }
+        restageForSearchIfNeeded()
+    }
+
+    /// The tools that opened for a command search, until the app opens them in view (`open()`) or the search ends. The view stays here so that the app never sees it.
+    var stagedView: NSView?
+    var isStaged = false
+    /// True while `showDevTools` runs for tools out of sight, which reports their view at once.
+    var isOpeningStaged = false
+    /// Whether the staged tools' front-end answered a command call, which tells a front-end still loading from one that cannot answer.
+    var isStageReady = false
+    /// Whether a command search runs, from `prepareCommandSearch` to `endCommandSearch`.
+    var isSearching = false
+    /// Counts the searches and what ends one, so that a delayed step knows its search is over.
+    var searchSession = 0
+    /// Counts the calls for commands, of which only the latest answers.
+    var commandTicket = 0
+    var searchColorTokens: EngineColorTokens?
+    var restageAttempts = 0
+    /// Set when the page's tab went away, after which the tools open nothing and answer nothing.
+    var isDiscarded = false
+    /// Commands that were sent to the front-end and have not answered.
+    var pendingRuns = 0
+    /// When a command last ran in staged tools, and when a call for commands or a run last came.
+    var lastStagedRun: Date?
+    var lastActivity = Date()
+    /// Whether the tools exist for the front-end to answer, open or staged, and not closing.
+    var hasTools: Bool { webContents.hasDevTools }
+
+    /// The tab closed: nothing waits on its tools any more.
+    func discard() {
+        isDiscarded = true
+        isSearching = false
+        searchSession += 1
+        commandTicket += 1
+        isStaged = false
+        stagedView = nil
     }
 
     /// Shows the front-end's context menus as native menus while the tools are in a view.
@@ -1775,9 +1832,33 @@ final class ChromiumDevTools: EngineDevTools {
         }
     }
 
+    /// Whether the tools can run Arch's script with the front-end's modules, which `DevToolsCommands.js` needs to list and run commands: those that are open or staged by the script they loaded with, and closed tools by what the flags allow for the next ones.
+    var listsCommands: Bool {
+        if isDiscarded { return false }
+        if webContents.hasDevTools { return frontendParts?.usesModules == true }
+        return MainActor.assumeIsolated {
+            !ChromiumDevToolsFrontend.scripts.isEmpty && PrivateAPIFlags.shared.allows(ChromiumDevToolsFrontend.additionsFeatureID)
+        }
+    }
+
+    func evaluateInFrontend(_ script: String, completion: @escaping (String?) -> Void) {
+        webContents.evaluateInDevToolsFrontend(script, returningString: completion)
+    }
+
+    func closeStagedTools() {
+        guard isStaged else { return }
+        // The close first, so that the tools are no longer there to open or to answer.
+        webContents.closeDevTools()
+        isStaged = false
+        stagedView = nil
+        isStageReady = false
+        lastStagedRun = nil
+    }
+
     private(set) var showsViewBehind = false
 
-    var isOpen: Bool { webContents.hasDevTools }
+    /// Tools staged for a search are not open for the app.
+    var isOpen: Bool { webContents.hasDevTools && !isStaged }
     func open() {
         open(with: nil)
     }
@@ -1785,6 +1866,20 @@ final class ChromiumDevTools: EngineDevTools {
         open(with: colorTokens)
     }
     private func open(with colorTokens: EngineColorTokens?) {
+        guard !isDiscarded else { return }
+        if isStaged, let staged = stagedView {
+            // The staged tools show as they are: their view goes to the app now.
+            isStaged = false
+            stagedView = nil
+            setView(staged)
+            if let colorTokens { setColorTokens(colorTokens) }
+            webContents.showDevTools()
+            return
+        }
+        openFrontend(with: colorTokens)
+    }
+
+    func openFrontend(with colorTokens: EngineColorTokens?) {
         let frontend = MainActor.assumeIsolated { () -> (script: String, parts: FrontendParts)? in
             guard let frontend = ChromiumDevToolsFrontend.script(colorTokens: colorTokens) else { return nil }
             let flags = PrivateAPIFlags.shared
@@ -1802,6 +1897,25 @@ final class ChromiumDevTools: EngineDevTools {
         colorTokensSend += 1
         isSendingColorTokens = false
         webContents.showDevTools()
+    }
+
+    /// Opens fresh tools for this tab out of sight, which report their view to `stagedView` and not to the app. Nothing happens when tools are open, closing, or staged already, or when they cannot list commands.
+    func stage(colorTokens: EngineColorTokens?) {
+        guard !isDiscarded, !isStaged, !isOpeningStaged, !webContents.hasDevTools, listsCommands else { return }
+        isOpeningStaged = true
+        openFrontend(with: colorTokens)
+        isOpeningStaged = false
+    }
+
+    /// Tools that were closing when a search began open again once their close is reported, and so do tools that closed under a search that still runs. A few times at most, so that tools that close at once never loop.
+    func restageForSearchIfNeeded() {
+        guard isSearching, !isDiscarded, restageAttempts < 3 else { return }
+        restageAttempts += 1
+        let session = searchSession
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isSearching, self.searchSession == session, !self.isDiscarded, !self.webContents.hasDevTools else { return }
+            self.stage(colorTokens: self.searchColorTokens)
+        }
     }
 
     /// The parts of Arch's script that the front-end loaded with, as the flags allowed when the tools opened. A front-end keeps its parts until the tools open again, so the script for one that loads again is made of the same parts, whatever the flags say by then.
@@ -1884,7 +1998,11 @@ final class ChromiumDevTools: EngineDevTools {
         })()
         """
     }
-    func close() { webContents.closeDevTools() }
+    /// Closes the tools in view. Tools staged for a search are not the app's to close: `endCommandSearch()` ends them.
+    func close() {
+        guard !isStaged else { return }
+        webContents.closeDevTools()
+    }
     func captureView(completion: @escaping (NSImage?) -> Void) {
         guard isOpen, view != nil else { return completion(nil) }
         webContents.captureDevTools(completion: completion)
