@@ -206,7 +206,7 @@ struct AgentTranscript: Equatable {
 }
 
 /// The step sentences of the tools this build's host runs, and a plain one for the rest.
-enum AgentStepText {
+package enum AgentStepText {
     /// `hostStep` is the tool host's sentence for a step that acts or navigates, such as "Clicked “Next” on example.org", whose page names stand in quotes.
     static func step(for call: AgentToolCall, result: AgentToolResult, tabHandle: String?, tabID: UUID?, hostStep: String? = nil, shownStep: String? = nil) -> AgentStep {
         AgentStep(tool: call.name, sentence: sentence(for: call, result: result, hostStep: shownStep ?? hostStep), tabHandle: tabHandle, tabID: tabID, status: result.status,
@@ -241,10 +241,22 @@ enum AgentStepText {
         return kept + "\u{2026}"
     }
 
-    /// The step a tool names when the host gives no sentence of its own, as "Requested a command run": a readable name for each tool, never its identifier.
+    /// The step a tool names when the host gives no sentence of its own, as "Requested a command run".
     private static func requested(_ tool: String, _ text: (String.LocalizationValue) -> String) -> String {
+        text("Requested \(name(of: tool, text))")
+    }
+
+    /// A tool's name in the language Arch runs in, for the actions that a proposed hook's sheet lists.
+    package static func name(of tool: String) -> String {
+        name(of: tool) { localized($0) }
+    }
+
+    /// A readable name for each tool, never its identifier.
+    private static func name(of tool: String, _ text: (String.LocalizationValue) -> String) -> String {
         let name: String
         switch tool {
+        case "read_text": name = text("the page text")
+        case "snapshot": name = text("the page outline")
         case "screenshot": name = text("a screenshot")
         case "click": name = text("a click")
         case "type": name = text("typing")
@@ -292,10 +304,80 @@ enum AgentStepText {
         case "create_hook", "update_hook", "pause_hook", "resume_hook", "move_hook", "duplicate_hook": name = text("a hook change")
         case "delete_hook", "clear_hook_activity": name = text("a hook deletion")
         case "run_hook": name = text("a hook run")
+        case "add_network_rule", "remove_network_rule": name = text("a network rule change")
+        case "archive_session", "delete_session", "rename_session", "stop_session": name = text("a conversation change")
+        case "cancel_ping", "schedule_ping": name = text("a scheduled ping change")
+        case "clear_finished_downloads", "control_download": name = text("a download change")
+        case "clear_history", "delete_history_entry": name = text("a history change")
+        case "clear_http_cache", "clear_site_data", "clear_site_storage", "set_site_storage": name = text("a site data change")
+        case "close_favorite", "close_other_tabs", "delete_pinned_tab", "duplicate_tab", "edit_favorite", "favorite_to_tab", "keep_agent_tabs", "move_tab_out_of_folder", "open_favorite", "open_remote_tab", "rename_user_tab": name = text("a tab change")
+        case "close_window", "open_window", "small_window": name = text("a window change")
+        case "create_persona", "delete_persona", "merge_persona", "rename_persona": name = text("a Persona change")
+        case "data_folder": name = text("the data folder")
+        case "delete_keychain_item", "set_keychain_item": name = text("a Keychain change")
+        case "go_home", "open_link", "page_command", "print_page", "save_page", "skip_media_track": name = text("a page action")
+        case "list_ai_providers": name = text("the AI provider list")
+        case "list_all_downloads": name = text("the list of downloads")
+        case "list_conversations": name = text("the conversation list")
+        case "list_grants": name = text("the list of grants")
+        case "list_keychain_items": name = text("the Keychain item list")
+        case "list_network_rules": name = text("the network rules")
+        case "list_personas": name = text("the Persona list")
+        case "list_plugin_commands": name = text("the plugin commands")
+        case "list_remote_tabs": name = text("the remote tabs")
+        case "list_settings": name = text("the settings")
+        case "list_shortcuts": name = text("the shortcuts")
+        case "list_site_permissions": name = text("the site permissions")
+        case "list_site_rules": name = text("the site rules")
+        case "list_site_search": name = text("the site searches")
+        case "list_windows": name = text("the window list")
+        case "merge_space", "move_folder_out", "move_space", "place_folder", "set_folder_color", "set_sidebar_shown", "set_space_home", "set_space_style": name = text("a sidebar change")
+        case "read_clipboard": name = text("the clipboard contents")
+        case "read_history": name = text("the browsing history")
+        case "read_keychain_item": name = text("a Keychain item")
+        case "read_network_log": name = text("the network log")
+        case "read_site_storage": name = text("the site storage")
+        case "remove_ai_provider", "remove_site_permission", "remove_site_rule", "remove_site_search", "reset_shortcut", "run_settings_action", "save_ai_provider", "save_site_rule", "save_site_search", "set_remote_tabs_shown", "set_setting", "set_shortcut", "set_site_permission": name = text("a settings change")
+        case "revoke_grant", "set_grant_access", "set_grant_scope": name = text("a grant change")
+        case "run_plugin_command": name = text("a plugin command")
+        case "saved_page": name = text("the saved page")
+        case "write_clipboard": name = text("a clipboard change")
+        // The steps of these tools have sentences of their own (`sentence(for:result:hostStep:localizes:)`), so only a list of actions names them.
+        case "open_tab": name = text("Open a tab")
+        case "navigate": name = text("Open a page")
+        case "close_tab": name = text("Close a tab")
+        case "list_sidebar": name = text("List your sidebar")
+        case "move_tab": name = text("Move a tab")
+        case "create_folder": name = text("Make a folder")
+        case "rename_folder": name = text("Rename a folder")
+        case "move_folder": name = text("Move a folder")
+        case "delete_folder": name = text("Delete a folder")
+        case "close_sidebar_tab": name = text("Close your tab")
+        case "create_space": name = text("Make a space")
+        case "rename_space": name = text("Rename a space")
+        case "delete_space": name = text("Delete a space")
+        case "show_space": name = text("Show a space")
+        case "add_favorite": name = text("Add a pinned tab")
+        case "remove_favorite": name = text("Remove a pinned tab")
+        case "move_favorite": name = text("Move a pinned tab")
+        case "show_tab": name = text("Show a tab")
+        case "reopen_closed_tab": name = text("Reopen a closed tab")
+        case "split_view": name = text("Show tabs side by side")
+        case "end_split_view": name = text("End a split view")
+        case "set_tab_engine": name = text("Switch a tab\u{2019}s engine")
+        case "control_media": name = text("Control a tab\u{2019}s media")
+        case "set_appearance": name = text("Change the appearance")
+        case "list_tabs": name = text("the list of tabs")
+        case "list_spaces": name = text("the list of spaces")
+        case "session_info": name = text("the session\u{2019}s details")
+        case "guide": name = text("the guide")
+        case "ask_user": name = text("a question for you")
+        case "request_tab": name = text("a request for a tab")
+        case "begin_stage": name = text("a stage name")
         // A tool this list does not name yet reads as its words.
         default: name = tool.replacingOccurrences(of: "_", with: " ")
         }
-        return text("Requested \(name)")
+        return name
     }
 
     /// Names the tool step and translates known result states into a short panel sentence, in the language Arch runs in, or in English with `localizes` false for the task events that outside clients read.
@@ -307,6 +389,10 @@ enum AgentStepText {
         case AgentStage.tool: done = call.arguments["title"]?.stringValue.map(AgentStage.title(from:)) ?? text("Began a stage")
         case "ask_user": done = text("Asked you a question")
         case "request_tab": done = text("Asked you to share a tab")
+        // A read that brought nothing back reads as what the agent asked for too, such as "Requested the page text: timed out".
+        case "read_text" where result.status != .ok, "snapshot" where result.status != .ok, "session_info" where result.status != .ok,
+             "list_spaces" where result.status != .ok, "list_tabs" where result.status != .ok, "guide" where result.status != .ok:
+            done = requested(call.name, text)
         case "read_text": done = text("Read the page text")
         case "snapshot": done = text("Read the page outline")
         case "session_info": done = text("Read the session\u{2019}s details")
@@ -325,27 +411,27 @@ enum AgentStepText {
         case "open_tab": done = result.status == .ok ? text("Opened a tab") : text("Open a tab")
         case "navigate": done = result.status == .ok ? text("Opened a page") : text("Open a page")
         case "close_tab": done = result.status == .ok ? text("Closed a tab") : text("Close a tab")
-        case "list_sidebar": done = text("Listed your sidebar")
-        case "move_tab": done = text("Moved a tab")
-        case "create_folder": done = text("Made a folder")
-        case "rename_folder": done = text("Renamed a folder")
-        case "move_folder": done = text("Moved a folder")
-        case "delete_folder": done = text("Deleted a folder")
-        case "close_sidebar_tab": done = text("Closed your tab")
-        case "create_space": done = text("Made a space")
-        case "rename_space": done = text("Renamed a space")
-        case "delete_space": done = text("Deleted a space")
-        case "show_space": done = text("Showed a space")
-        case "add_favorite": done = text("Added a pinned tab")
-        case "remove_favorite": done = text("Removed a pinned tab")
-        case "move_favorite": done = text("Moved a pinned tab")
-        case "show_tab": done = text("Showed a tab")
-        case "reopen_closed_tab": done = text("Reopened a closed tab")
-        case "split_view": done = text("Showed tabs side by side")
-        case "end_split_view": done = text("Ended a split view")
-        case "set_tab_engine": done = text("Switched a tab\u{2019}s engine")
-        case "control_media": done = text("Controlled a tab\u{2019}s media")
-        case "set_appearance": done = text("Changed the appearance")
+        case "list_sidebar": done = result.status == .ok ? text("Listed your sidebar") : text("List your sidebar")
+        case "move_tab": done = result.status == .ok ? text("Moved a tab") : text("Move a tab")
+        case "create_folder": done = result.status == .ok ? text("Made a folder") : text("Make a folder")
+        case "rename_folder": done = result.status == .ok ? text("Renamed a folder") : text("Rename a folder")
+        case "move_folder": done = result.status == .ok ? text("Moved a folder") : text("Move a folder")
+        case "delete_folder": done = result.status == .ok ? text("Deleted a folder") : text("Delete a folder")
+        case "close_sidebar_tab": done = result.status == .ok ? text("Closed your tab") : text("Close your tab")
+        case "create_space": done = result.status == .ok ? text("Made a space") : text("Make a space")
+        case "rename_space": done = result.status == .ok ? text("Renamed a space") : text("Rename a space")
+        case "delete_space": done = result.status == .ok ? text("Deleted a space") : text("Delete a space")
+        case "show_space": done = result.status == .ok ? text("Showed a space") : text("Show a space")
+        case "add_favorite": done = result.status == .ok ? text("Added a pinned tab") : text("Add a pinned tab")
+        case "remove_favorite": done = result.status == .ok ? text("Removed a pinned tab") : text("Remove a pinned tab")
+        case "move_favorite": done = result.status == .ok ? text("Moved a pinned tab") : text("Move a pinned tab")
+        case "show_tab": done = result.status == .ok ? text("Showed a tab") : text("Show a tab")
+        case "reopen_closed_tab": done = result.status == .ok ? text("Reopened a closed tab") : text("Reopen a closed tab")
+        case "split_view": done = result.status == .ok ? text("Showed tabs side by side") : text("Show tabs side by side")
+        case "end_split_view": done = result.status == .ok ? text("Ended a split view") : text("End a split view")
+        case "set_tab_engine": done = result.status == .ok ? text("Switched a tab\u{2019}s engine") : text("Switch a tab\u{2019}s engine")
+        case "control_media": done = result.status == .ok ? text("Controlled a tab\u{2019}s media") : text("Control a tab\u{2019}s media")
+        case "set_appearance": done = result.status == .ok ? text("Changed the appearance") : text("Change the appearance")
         default:
             guard let tool = AgentToolCatalog.tool(named: call.name) else { return text("Unrecognized tool") }
             done = hostStep ?? requested(tool.name, text)

@@ -235,6 +235,8 @@ public struct AgentComposer: View {
     @State private var suggestionsVisible = false
     /// Set when the task starts: the greeting rises and fades toward the title bar, where mode and reach move, before the session replaces the composer.
     @State private var isLeaving = false
+    /// Whether this composer started its session. The composer stays until the session takes the panel, and a second press meanwhile starts nothing.
+    @State private var hasStarted = false
     /// The suggested tasks above the field, and the one the arrow keys picked.
     @State private var suggestions: [String]
     @State private var suggestionSymbols: [String]
@@ -258,6 +260,11 @@ public struct AgentComposer: View {
     /// Whether the composer suggests setup tasks: outside private windows and the Agents Persona, while the setup suggestion window is open.
     private static func isNewToArch(_ context: AgentComposerContext) -> Bool {
         context.privateSessionID == nil && !context.usesAgentsPersona && AgentSetupSuggestionWindow().isOpen(at: Date())
+    }
+
+    private func receiveDrop(_ providers: [NSItemProvider]) {
+        AgentDropText.append(providers, to: $context.text, attachments: $context.attachments,
+                             service: service, privateSessionID: context.privateSessionID)
     }
 
     private var models: [AIModelRef] { service.agentModels() }
@@ -294,7 +301,7 @@ public struct AgentComposer: View {
             inputBox
         }
         // A file dropped anywhere on the composer joins the task, as on its field.
-        .modifier(AgentPanelDropTarget(draft: $context.text, attachments: $context.attachments))
+        .modifier(AgentPanelDropTarget(receive: receiveDrop))
         .onAppear {
             isTaskFocused = true
             // Revealed on the next pass, so the rows are drawn hidden first and their staggered entrance plays.
@@ -371,7 +378,7 @@ public struct AgentComposer: View {
             .padding(.vertical, 10)
             // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
             .archFieldChrome(cornerRadius: 16, isFocused: false)
-            .modifier(AgentDropTarget(draft: $context.text, attachments: $context.attachments))
+            .modifier(AgentDropTarget(receive: receiveDrop))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -547,6 +554,7 @@ public struct AgentComposer: View {
     private static let leaveDuration = 0.12
 
     private func start() {
+        guard !hasStarted else { return }
         // The attached files reach the agent as their paths under the task (`AgentAttachedFiles.message`).
         let task = AgentAttachedFiles.message(context.text, attaching: context.attachments)
         guard !task.isEmpty, selectedModel != nil else { return }
@@ -569,6 +577,7 @@ public struct AgentComposer: View {
         if context.sharesExcerpt, let excerpt = context.readerExcerpt, attached.contains(excerpt.tabID) { start.readerExcerpt = excerpt }
         do {
             let session = try service.startSession(start)
+            hasStarted = true
             context.problem = nil
             if context.privateSessionID == nil, !context.usesAgentsPersona { AgentSetupSuggestionWindow().recordTaskStarted(at: Date()) }
             guard !reduceMotion else {

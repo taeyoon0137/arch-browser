@@ -5,10 +5,33 @@ import Controls
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// The path alone may name a different file by the time the private window closes.
+struct AgentDropImage: Equatable {
+    let url: URL
+    private let volume: NSNumber
+    private let file: NSNumber
+
+    init?(_ url: URL) {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let volume = attributes[.systemNumber] as? NSNumber,
+              let file = attributes[.systemFileNumber] as? NSNumber else { return nil }
+        self.url = url
+        self.volume = volume
+        self.file = file
+    }
+
+    func remove() {
+        guard AgentDropImage(url) == self else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+}
+
 /// One dropped item, read in the order file, web address, text, image.
 enum AgentDropItem: Equatable {
-    /// A file or folder, or an image Arch saved.
     case file(URL)
+    /// A PNG created by Arch, distinct from an existing file the user dropped.
+    case image(AgentDropImage)
     /// An `http` or `https` address.
     case link(URL)
     case text(String)
@@ -36,6 +59,7 @@ enum AgentDropText {
         let parts = items.compactMap { item -> String? in
             switch item {
             case .file(let url): return path(url)
+            case .image(let image): return path(image.url)
             case .link(let url): return url.absoluteString
             case .text(let text): return text.isEmpty ? nil : text
             }
@@ -43,18 +67,12 @@ enum AgentDropText {
         guard !parts.isEmpty else { return draft }
         var result = draft
         if let last = result.last, !last.isWhitespace {
-            if case .file = items.first { result += "\n" } else { result += " " }
+            switch items.first {
+            case .file, .image: result += "\n"
+            default: result += " "
+            }
         }
         return result + parts.joined(separator: "\n")
-    }
-
-    /// Reads each provider as one item, in the providers' order; a provider with nothing usable is left out.
-    static func items(from providers: [NSItemProvider]) async -> [AgentDropItem] {
-        var items: [AgentDropItem] = []
-        for provider in providers {
-            if let item = await item(from: provider) { items.append(item) }
-        }
-        return items
     }
 
     private static func item(from provider: NSItemProvider) async -> AgentDropItem? {
@@ -72,7 +90,7 @@ enum AgentDropText {
         }
         if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
            let data = await loadImageData(provider), let file = savePNG(data) {
-            return .file(file)
+            return .image(file)
         }
         return nil
     }
@@ -96,14 +114,18 @@ enum AgentDropText {
     }
 
     /// Writes the image as PNG to a new file in `imageFolder`.
-    private static func savePNG(_ data: Data) -> URL? {
+    private static func savePNG(_ data: Data) -> AgentDropImage? {
         guard let image = NSImage(data: data), let tiff = image.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return nil }
         do {
             try FileManager.default.createDirectory(at: imageFolder, withIntermediateDirectories: true)
             let file = imageFolder.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
-            try png.write(to: file)
-            return file
+            try png.write(to: file, options: .withoutOverwriting)
+            guard let image = AgentDropImage(file) else {
+                try? FileManager.default.removeItem(at: file)
+                return nil
+            }
+            return image
         } catch {
             return nil
         }
@@ -112,8 +134,7 @@ enum AgentDropText {
 
 /// Takes drops on a field's whole card and adds them to its draft, files as attachments, with an accent ring while a drop can land.
 struct AgentDropTarget: ViewModifier {
-    @Binding var draft: String
-    @Binding var attachments: [AgentAttachment]
+    let receive: ([NSItemProvider]) -> Void
     /// An ended session's field takes no drops.
     var isEnabled = true
     var cornerRadius: CGFloat = 16
@@ -131,7 +152,7 @@ struct AgentDropTarget: ViewModifier {
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .onDrop(of: AgentDropText.types, isTargeted: $isTargeted) { providers in
                 guard isEnabled else { return false }
-                AgentDropText.append(providers, to: $draft, attachments: $attachments)
+                receive(providers)
                 return true
             }
     }
@@ -139,29 +160,45 @@ struct AgentDropTarget: ViewModifier {
 
 extension AgentDropText {
     /// Reads the providers and adds their files to the attachments, as Attach adds chosen files, and their links and text to the draft.
-    static func append(_ providers: [NSItemProvider], to draft: Binding<String>, attachments: Binding<[AgentAttachment]>) {
+    @MainActor static func append(_ providers: [NSItemProvider], to draft: Binding<String>, attachments: Binding<[AgentAttachment]>,
+                                  service: AgentService, privateSessionID: UUID?, isCurrent: @escaping @MainActor () -> Bool = { true }) {
         Task {
-            let items = await items(from: providers)
-            await MainActor.run { add(items, to: draft, attachments: attachments) }
+            var items: [AgentDropItem] = []
+            for provider in providers {
+                guard let item = await Self.item(from: provider) else { continue }
+                if case .image(let file) = item, let privateSessionID {
+                    guard service.host.hasPrivateSession(privateSessionID) else {
+                        file.remove()
+                        return
+                    }
+                    service.privateDropImages[privateSessionID, default: []].append(file)
+                }
+                items.append(item)
+            }
+            guard isCurrent(), privateSessionID.map({ service.host.hasPrivateSession($0) }) ?? true else { return }
+            add(items, to: draft, attachments: attachments)
         }
     }
 
     /// Files join the attachments, each once; links and text join the draft's text.
     @MainActor static func add(_ items: [AgentDropItem], to draft: Binding<String>, attachments: Binding<[AgentAttachment]>) {
-        let files = items.compactMap { item -> URL? in
-            if case .file(let url) = item { return url }
-            return nil
+        var files: [URL] = []
+        var rest: [AgentDropItem] = []
+        for item in items {
+            switch item {
+            case .file(let url): files.append(url)
+            case .image(let image): files.append(image.url)
+            case .link, .text: rest.append(item)
+            }
         }
         attachments.wrappedValue = AgentAttachment.adding(files, to: attachments.wrappedValue)
-        let rest = items.filter { if case .file = $0 { return false } else { return true } }
         draft.wrappedValue = AgentDropText.draft(draft.wrappedValue, appending: rest)
     }
 }
 
 /// Takes drops anywhere on the agent panel, as the transcript, the greeting or a card, and adds them to the field's draft as a drop on the field would. While a drop can land, the panel shows the drop fill inside an accent ring; the field's own ring shows instead while the pointer is over the field. Only content `AgentDropText.types` names makes it a target, so other drags show nothing.
 struct AgentPanelDropTarget: ViewModifier {
-    @Binding var draft: String
-    @Binding var attachments: [AgentAttachment]
+    let receive: ([NSItemProvider]) -> Void
     /// An ended session takes no drops.
     var isEnabled = true
     @State private var isTargeted = false
@@ -189,7 +226,7 @@ struct AgentPanelDropTarget: ViewModifier {
             .contentShape(Rectangle())
             .onDrop(of: AgentDropText.types, isTargeted: $isTargeted) { providers in
                 guard isEnabled else { return false }
-                AgentDropText.append(providers, to: $draft, attachments: $attachments)
+                receive(providers)
                 return true
             }
     }

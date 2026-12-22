@@ -236,6 +236,8 @@ public struct AgentPanel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The height below the title bar, of which a waiting card takes its share as in a session's conversation.
     @State private var conversationHeight: CGFloat = 0
+    /// Whether a new step scrolls into view: until the user scrolls up to earlier steps, and again once they are back at the end.
+    @State private var followsSteps = true
 
     public init(model: AgentPanelModel, ownerID: UUID, close: @escaping () -> Void, toggleConversations: (() -> Void)? = nil,
                 handedPage: ((UUID) -> AnyView?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil, engineIcon: ((EngineKind) -> AnyView?)? = nil) {
@@ -332,10 +334,15 @@ public struct AgentPanel: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .animation(.easeOut(duration: 0.2), value: steps.count)
+                .background(AgentUserScrollWatcher { followsSteps = $0 })
             }
             .frame(maxHeight: .infinity)
             .clipped()
-            .onChange(of: steps.count) { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) } }
+            .onAppear { proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: steps.last?.id) {
+                guard followsSteps else { return }
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo("end", anchor: .bottom) }
+            }
         }
     }
 
@@ -370,5 +377,47 @@ public struct AgentPanel: View {
         guard conversationHeight > 0 else { return hands ? .infinity : AgentPanelMetrics.pendingMinHeight }
         let share = hands ? AgentPanelMetrics.handedPageCardShare : AgentPanelMetrics.pendingShare
         return min(max(AgentPanelMetrics.pendingMinHeight, conversationHeight * share), max(0, conversationHeight - 48))
+    }
+}
+
+/// Reports where the user's own scrolling leaves the scroll view around it: true at the end, false on the way up from it. New rows and the scrolls that follow them report nothing, so steps that come faster than the list scrolls do not read as the user leaving the end.
+private struct AgentUserScrollWatcher: NSViewRepresentable {
+    let changed: (Bool) -> Void
+
+    func makeNSView(context: Context) -> WatcherView { WatcherView() }
+
+    func updateNSView(_ view: WatcherView, context: Context) { view.changed = changed }
+
+    final class WatcherView: NSView {
+        var changed: ((Bool) -> Void)?
+        private weak var observed: NSScrollView?
+        /// The list's position before the user's current scroll event.
+        private var top: CGFloat = 0
+        /// How far above the end still counts as at the end, as in a session's transcript.
+        private static let slack: CGFloat = 24
+
+        // Clicks reach the views around it.
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let scrollView = window == nil ? nil : enclosingScrollView
+            guard scrollView !== observed else { return }
+            let center = NotificationCenter.default
+            for (name, action) in [(NSScrollView.willStartLiveScrollNotification, #selector(scrollStarts)), (NSScrollView.didLiveScrollNotification, #selector(scrolled))] {
+                if let observed { center.removeObserver(self, name: name, object: observed) }
+                if let scrollView { center.addObserver(self, selector: action, name: name, object: scrollView) }
+            }
+            observed = scrollView
+        }
+
+        @objc private func scrollStarts(_ notification: Notification) { top = observed?.contentView.bounds.minY ?? 0 }
+
+        @objc private func scrolled(_ notification: Notification) {
+            guard let observed, let content = observed.documentView else { return }
+            let shown = observed.contentView.bounds
+            if content.frame.height - shown.maxY <= Self.slack { changed?(true) } else if shown.minY < top { changed?(false) }
+            top = shown.minY
+        }
     }
 }

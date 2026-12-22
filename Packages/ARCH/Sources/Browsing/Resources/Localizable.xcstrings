@@ -6431,6 +6431,16 @@
         }
       }
     },
+    "This task was archived." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 작업은 보관되었습니다."
+          }
+        }
+      }
+    },
     "This tab is temporarily using %@ because its saved engine, %@, was unavailable." : {
       "localizations" : {
         "ko" : {

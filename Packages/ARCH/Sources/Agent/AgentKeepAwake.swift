@@ -132,7 +132,7 @@ public struct AgentPowerAssertions {
         guard let soonest = holds.values.compactMap(\.until).min() else { return }
         let delay = max(0, soonest.timeIntervalSince(date))
         expiryTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            do { try await Task.sleep(for: .seconds(min(delay, 86_400))) } catch { return }
             self?.expire()
         }
     }

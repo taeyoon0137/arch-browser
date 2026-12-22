@@ -40,8 +40,7 @@ public enum AgentSounds {
     /// Plays the cue for `moment` of `ownerID` when sound effects are on. A finished turn is a reply that arrived, so it plays the tone macOS plays for a received message where the flags allow it, and Glass otherwise.
     @MainActor static func play(_ moment: AgentSoundMoment, ownerID: UUID) {
         guard let cue = cue(for: moment, appIsActive: NSApp?.isActive ?? false, viewsOwner: viewsOwner(ownerID)) else { return }
-        if moment == .finished, let tone = ReceivedMessageTone.url(), SoundEffects.play(contentsOf: tone, volume: cue.volume) { return }
-        SoundEffects.play(cue.name, volume: cue.volume)
+        SoundEffects.play(cue.name, preferring: moment == .finished ? ReceivedMessageTone.url() : nil, volume: cue.volume)
     }
 }
 

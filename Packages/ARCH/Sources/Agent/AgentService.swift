@@ -587,6 +587,8 @@ import Foundation
             binding.runner?.endProcesses()
         }
         for session in sessions where !session.isCleanedUp { session.endProcessesAtQuit() }
+        for images in privateDropImages.values { images.forEach { $0.remove() } }
+        privateDropImages.removeAll()
         approvals.end(because: "Arch quit.")
         if canChangeSettings, file.hasKey, !settings.grants.isEmpty { write() }
         activity.saveNow()
@@ -820,7 +822,7 @@ import Foundation
         if questionWaiters[identity.key]?.isEmpty == true { questionWaiters[identity.key] = nil }
         guard let grant = answer else {
             // A call the client cancelled while it waited on the sheet was answered then.
-            if call?.isCancelled != true { replyError(connection, requestID, Self.noGrantError("You did not allow \(identity.displayName) to use Arch.")) }
+            if call?.isCancelled != true { replyError(connection, requestID, Self.noGrantError("You did not allow \(identity.englishName) to use Arch.")) }
             return nil
         }
         guard grant.expiry != .once || onceConnections[grant.id] == connection.id else {
@@ -1365,8 +1367,10 @@ import Foundation
             } catch {
                 return
             }
-            guard let session, let title = AgentSession.title(fromReply: reply) else { return }
+            guard let session, self.session(withID: session.id) === session, session.title == AgentSession.title(forTask: task),
+                  let title = AgentSession.title(fromReply: reply) else { return }
             session.title = title
+            self.keep(session)
         }
     }
 
@@ -1665,8 +1669,14 @@ import Foundation
     /// Where a private window's session works, in place of "Persona / Space".
     public static var privateWindowPlace: String { localized("Private Window") }
 
+    /// Only PNGs created from image data, including drops before the first task starts.
+    var privateDropImages: [UUID: [AgentDropImage]] = [:]
+
     /// A private window closed: each session that ran in its session ends and goes, with its agent tabs, its watches, the CLI's thread, and its activity entries, which never reached the disk.
     public func closePrivateSessions(_ privateSessionID: UUID) async {
+        defer {
+            privateDropImages.removeValue(forKey: privateSessionID)?.forEach { $0.remove() }
+        }
         let closing = sessions.filter { $0.privateSessionID == privateSessionID }
         guard !closing.isEmpty else { return }
         sessions.removeAll { $0.privateSessionID == privateSessionID }

@@ -50,8 +50,8 @@ public enum AgentTaskSuggestions {
     /// The model's reply as tasks: its first lines, without list marks or quotes, at most `count`; nil when it gives fewer.
     static func parse(_ reply: String) -> [String]? {
         let lines = reply.split(whereSeparator: \.isNewline).map { line -> String in
-            var text = line.trimmingCharacters(in: .whitespaces)
-            while let first = text.first, "-*\u{2022}0123456789.)".contains(first) { text.removeFirst() }
+            let text = line.trimmingCharacters(in: .whitespaces)
+                .replacingOccurrences(of: #"^(?:[-*•]|\d{1,2}[.)])\s+"#, with: "", options: .regularExpression)
             return text.trimmingCharacters(in: CharacterSet(charactersIn: " \"\u{201C}\u{201D}'"))
         }.filter { !$0.isEmpty && $0.count <= 120 }
         guard lines.count >= count else { return nil }

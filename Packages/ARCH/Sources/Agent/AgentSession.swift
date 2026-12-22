@@ -295,7 +295,10 @@ extension AgentAPISession: AgentSessionRunning {
     /// The title and folder name from the task: its first sentence when it fits in 40 characters, otherwise its first six words, at most 40 characters.
     static func title(forTask task: String) -> String {
         let firstLine = task.split(whereSeparator: \.isNewline).first.map(String.init) ?? task
-        if let end = firstLine.firstIndex(where: { ".?!\u{3002}".contains($0) }) {
+        if let end = firstLine.indices.first(where: { index in
+            let next = firstLine.index(after: index)
+            return firstLine[index] == "\u{3002}" || (".?!".contains(firstLine[index]) && (next == firstLine.endIndex || firstLine[next].isWhitespace))
+        }) {
             let sentence = firstLine[...end].trimmingCharacters(in: .whitespaces)
             if !sentence.isEmpty, sentence.count <= 40 { return sentence }
         }
@@ -559,9 +562,10 @@ extension AgentAPISession: AgentSessionRunning {
         queuedMessages.remove(at: index)
     }
 
-    /// Send Now: the queued message at `index` goes ahead of the others, and the running turn stops as at Stop but keeps the queue, so the message starts the next turn when the stopped turn ends and the other queued messages follow in their order. With no turn running, it starts at once.
-    public func sendQueuedMessageNow(at index: Int) {
+    /// Send Now: the queued message at `index` goes ahead of the others, and the running turn stops as at Stop but keeps the queue, so the message starts the next turn when the stopped turn ends and the other queued messages follow in their order. With no turn running, it starts at once. Throws the reason in a session that failed, unless the user chose another model for it; the message then stays queued.
+    public func sendQueuedMessageNow(at index: Int) throws {
         guard queuedMessages.indices.contains(index), !hasEnded, runner != nil else { return }
+        if case .failed(let sentence, _) = state, !switchesRunner { throw AgentService.SessionError(message: sentence) }
         queuedMessages.insert(queuedMessages.remove(at: index), at: 0)
         if isTurnRunning {
             stopRunningTurn()
@@ -579,7 +583,9 @@ extension AgentAPISession: AgentSessionRunning {
                 if isRetry { return noteError(error) }
                 // Retry would resend an earlier message, so the error offers none. A queued message waits at the front of the queue, where Send Now tries the move again; Arch's own message, as a watch's, is not the user's to send.
                 if notice == nil { queuedMessages.insert(text, at: 0) }
-                transcript.append(.error(describe(Self.aiError(error)).0, nil))
+                let message = describe(Self.aiError(error)).0
+                if notice != nil, case .error(let last, nil)? = items.last?.kind, last == message { return }
+                transcript.append(.error(message, nil))
                 return
             }
         }

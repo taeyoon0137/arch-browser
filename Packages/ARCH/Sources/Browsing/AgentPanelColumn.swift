@@ -305,7 +305,8 @@ private struct AgentPanelFrame: View {
                     AgentSessionPanel(service: agents, session: session, actions: actions, keepTabs: keepTabs, accessNamespace: accessNamespace, close: windowModel.hideAgentPanel)
                         .id(id)
                 } else {
-                    Text("This session was deleted.", bundle: .module)
+                    // Archiving a task in the list closes it here as deleting it does.
+                    Text(agents.savedSessions.contains { $0.id == id } ? localized("This task was archived.") : localized("This session was deleted."))
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

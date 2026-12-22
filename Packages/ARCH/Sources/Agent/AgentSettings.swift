@@ -329,6 +329,9 @@ public struct AgentClientIdentity: Codable, Equatable, Sendable {
         host.map { localized("\(shortName) in \($0)") } ?? shortName
     }
 
+    /// The same name in what the client itself reads, which is in English.
+    var englishName: String { host.map { "\(shortName) in \($0)" } ?? shortName }
+
     public var shortName: String {
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !executablePath.isEmpty else { return value }
