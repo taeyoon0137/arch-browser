@@ -381,16 +381,6 @@
         }
       }
     },
-    "Extensions are not imported into the Agents Persona. Install them from its list in Settings ▸ Plugins." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Agents Persona에는 확장 프로그램을 가져오지 않습니다. 설정 ▸ 플러그인의 Agents Persona 목록에서 설치하세요."
-          }
-        }
-      }
-    },
     "Favorites" : {
       "localizations" : {
         "ko" : {
@@ -741,16 +731,6 @@
         }
       }
     },
-    "The import stopped." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "가져오기를 중단했습니다."
-          }
-        }
-      }
-    },
     "The list of imported items could not be saved, so importing again may add some of them twice. %@" : {
       "localizations" : {
         "ko" : {
@@ -1027,16 +1007,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "쿠키"
-          }
-        }
-      }
-    },
-    "Each extension opens its review in Settings ▸ Plugins." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "확장 프로그램마다 설정 ▸ 플러그인에서 검토가 열립니다."
           }
         }
       }

@@ -111,16 +111,6 @@
         }
       }
     },
-    "Couldn’t install in %@. Install it from Settings ▸ Plugins." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@에 설치하지 못했습니다. 설정 ▸ 플러그인에서 설치하세요."
-          }
-        }
-      }
-    },
     "Done" : {
       "localizations" : {
         "ko" : {

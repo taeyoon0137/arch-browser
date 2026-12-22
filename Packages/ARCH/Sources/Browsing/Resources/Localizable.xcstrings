@@ -21,16 +21,6 @@
         }
       }
     },
-    "Code coloring, 3D View, Expand All, and Wrap Lines in Chromium's developer tools" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chromium 개발자 도구의 코드 색상, 3D View, Expand All, Wrap Lines"
-          }
-        }
-      }
-    },
     "Hide Fixes" : {
       "localizations" : {
         "ko" : {
@@ -1411,16 +1401,6 @@
         }
       }
     },
-    "Add…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "추가…"
-          }
-        }
-      }
-    },
     "After you click Allow, macOS asks whether Arch can send you notifications." : {
       "localizations" : {
         "ko" : {
@@ -1841,16 +1821,6 @@
         }
       }
     },
-    "Arch uses no private API yet." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arch는 아직 비공개 API를 사용하지 않습니다."
-          }
-        }
-      }
-    },
     "Archive" : {
       "localizations" : {
         "ko" : {
@@ -2267,16 +2237,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 클라이언트가 탐색할 위치와 수행할 작업을 선택하세요."
-          }
-        }
-      }
-    },
-    "Choosing Anywhere removes %@; %@ will still apply. Edit rules in Settings ▸ Websites." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "어디서나를 선택하면 %@ 규칙이 제거되지만 %@ 규칙은 계속 적용됩니다. 설정 ▸ 웹사이트에서 규칙을 편집하세요."
           }
         }
       }
@@ -3141,16 +3101,6 @@
         }
       }
     },
-    "A host matches only itself, with or without www. Write *. before it, as in *.example.com, to include its subdomains." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "호스트는 그 호스트(www. 포함)에만 해당합니다. *.example.com처럼 앞에 *.를 붙이면 하위 도메인도 포함합니다."
-          }
-        }
-      }
-    },
     "Enter a host and optional path, without a username or password." : {
       "localizations" : {
         "ko" : {
@@ -3661,16 +3611,6 @@
         }
       }
     },
-    "Installing synced plugin…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "동기화된 플러그인 설치 중…"
-          }
-        }
-      }
-    },
     "It is also deleted on your other Macs that sync with iCloud, which remove its cookies, website data, and agent conversations too." : {
       "localizations" : {
         "ko" : {
@@ -3951,16 +3891,6 @@
         }
       }
     },
-    "Links from other apps, links you open in new tabs, and addresses you type open here. Pages already open stay where they are." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 앱의 링크, 새 탭으로 여는 링크, 입력한 주소를 여기에서 엽니다. 이미 열린 페이지는 현재 위치에 유지됩니다."
-          }
-        }
-      }
-    },
     "Location" : {
       "localizations" : {
         "ko" : {
@@ -4037,26 +3967,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MIDI 기기"
-          }
-        }
-      }
-    },
-    "Manage it for %@ in Settings ▸ Plugins." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 ▸ 플러그인의 %@에서 관리하세요."
-          }
-        }
-      }
-    },
-    "Manage it for this Persona in Settings ▸ Plugins." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정 ▸ 플러그인의 이 Persona에서 관리하세요."
           }
         }
       }
@@ -4177,16 +4087,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭 이동: %@"
-          }
-        }
-      }
-    },
-    "Move This Tab" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 탭 이동"
           }
         }
       }
@@ -4701,16 +4601,6 @@
         }
       }
     },
-    "Open in Tab" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "탭에서 열기"
-          }
-        }
-      }
-    },
     "Open “%@”?" : {
       "localizations" : {
         "ko" : {
@@ -4931,16 +4821,6 @@
         }
       }
     },
-    "Personas, spaces, favorite tabs and folders, and pinned tabs." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Persona, Space, 즐겨찾기 탭과 폴더, 핀된 탭."
-          }
-        }
-      }
-    },
     "Picture in Picture" : {
       "localizations" : {
         "ko" : {
@@ -4967,16 +4847,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "분홍색"
-          }
-        }
-      }
-    },
-    "Playing Audio" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "오디오 재생 중"
           }
         }
       }
@@ -5231,16 +5101,6 @@
         }
       }
     },
-    "Removes the site’s cookies and stored data from both engines and signs you out of it." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "두 엔진 모두에서 사이트의 쿠키와 저장된 데이터를 제거하고 사이트에서 로그아웃합니다."
-          }
-        }
-      }
-    },
     "Rename" : {
       "localizations" : {
         "ko" : {
@@ -5447,16 +5307,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "취소"
-          }
-        }
-      }
-    },
-    "Revoke access in Settings ▸ AI ▸ Agents at any time." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "언제든지 설정 ▸ AI ▸ 에이전트에서 접근 권한을 취소할 수 있습니다."
           }
         }
       }
@@ -5821,16 +5671,6 @@
         }
       }
     },
-    "Space deleted" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Space가 삭제됨"
-          }
-        }
-      }
-    },
     "Star" : {
       "localizations" : {
         "ko" : {
@@ -5961,16 +5801,6 @@
         }
       }
     },
-    "Switch Persona" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Persona 전환"
-          }
-        }
-      }
-    },
     "Switch to Tab" : {
       "localizations" : {
         "ko" : {
@@ -6017,26 +5847,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "동기화"
-          }
-        }
-      }
-    },
-    "Sync Plugins" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "플러그인 동기화"
-          }
-        }
-      }
-    },
-    "Sync installed plugins, their enabled state, and non-secret settings. Plugin storage and secrets stay on this Mac." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설치된 플러그인, 활성화 상태 및 비밀이 아닌 설정을 동기화합니다. 플러그인 저장소와 비밀 정보는 이 Mac에만 유지됩니다."
           }
         }
       }
@@ -6311,26 +6121,6 @@
         }
       }
     },
-    "These site rules were saved by a newer version of Arch and cannot be changed here." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 사이트 규칙은 더 새로운 버전의 Arch에서 저장되어 여기에서는 변경할 수 없습니다."
-          }
-        }
-      }
-    },
-    "These site rules were saved by a newer version of Arch. Update Arch to edit them." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 사이트 규칙은 더 최신 버전의 Arch에서 저장되었습니다. 편집하려면 Arch를 업데이트하세요."
-          }
-        }
-      }
-    },
     "This Tab" : {
       "localizations" : {
         "ko" : {
@@ -6377,16 +6167,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 페이지가 스스로 다른 다운로드를 시작했습니다. 허용하면 다른 페이지를 로드할 때까지 파일을 다운로드할 수 있습니다."
-          }
-        }
-      }
-    },
-    "This page still follows %@. Edit path rules in Settings ▸ Websites." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 페이지에는 %@ 규칙이 계속 적용됩니다. 설정 ▸ 웹사이트에서 경로 규칙을 편집하세요."
           }
         }
       }
@@ -6487,16 +6267,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "제목"
-          }
-        }
-      }
-    },
-    "Turning an item off keeps its data in iCloud, except the list of open tabs shared by this Mac. History, website data, plugin storage, and secrets stay on this Mac." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "항목을 끄면 iCloud의 데이터는 유지되지만, 이 Mac이 공유한 열린 탭 목록은 iCloud에서 삭제됩니다. 방문 기록, 웹사이트 데이터, 플러그인 저장소와 비밀 정보는 이 Mac에만 유지됩니다."
           }
         }
       }
@@ -6667,16 +6437,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "요청 슬롯이 빌 때까지 기다리는 중…"
-          }
-        }
-      }
-    },
-    "Waiting for destination" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대상 위치를 기다리는 중"
           }
         }
       }
@@ -7357,16 +7117,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "즐겨찾기 탭과 핀된 탭의 링크를 자동으로 Peek에서 열기"
-          }
-        }
-      }
-    },
-    "Links from other apps open in a regular window for these sites. A site matches only its own host, with or without www.; write *. before it, as in *.example.com, to include its subdomains." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 앱에서 보낸 링크가 이 사이트에 해당하면 일반 창에서 엽니다. 사이트는 그 호스트(www. 포함)에만 해당하며, *.example.com처럼 앞에 *.를 붙이면 하위 도메인도 포함합니다."
           }
         }
       }
@@ -8691,16 +8441,6 @@
         }
       }
     },
-    "Google links from other sites, other apps, and the address field open in the account each Persona last used, by its number in Google’s account list. Each Persona has its own Google sign-ins." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 사이트, 다른 앱, 주소 필드에서 연 Google 링크는 각 Persona가 마지막으로 사용한 계정으로 열립니다. 계정은 Google 계정 목록의 번호로 구분합니다. 각 Persona는 Google 로그인을 따로 가집니다."
-          }
-        }
-      }
-    },
     "Refresh" : {
       "localizations" : {
         "ko" : {
@@ -8717,26 +8457,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "계정"
-          }
-        }
-      }
-    },
-    "Not read yet" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "아직 읽지 않음"
-          }
-        }
-      }
-    },
-    "No Google accounts signed in" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "로그인한 Google 계정 없음"
           }
         }
       }
@@ -8851,16 +8571,6 @@
         }
       }
     },
-    "Exceptions" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "예외"
-          }
-        }
-      }
-    },
     "Google links open in the account each Persona last used." : {
       "localizations" : {
         "ko" : {
@@ -8887,16 +8597,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "다른 앱에서 이 사이트로 가는 링크는 일반 창에서 열립니다. 하위 도메인까지 포함하려면 앞에 *.을 붙이세요."
-          }
-        }
-      }
-    },
-    "New links and typed addresses for these sites open in the space you choose." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 사이트로 가는 새 링크와 입력한 주소는 선택한 Space에서 열립니다."
           }
         }
       }
