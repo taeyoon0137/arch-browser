@@ -65,7 +65,7 @@ ${5:-}
 PLIST
 }
 
-# The languages the app lists are the ones its modules' string catalogs translate into; the system picks the app's language among them (`docs/localization.md`). The main app registers to handle web links so the system can offer it as the default browser. It also declares web browsing activities, so that a page handed off from another device can continue in Arch. Usage descriptions are required before the system requests camera, microphone, location, or Bluetooth access on a page's behalf; without one, macOS ends the app when Chromium reaches for that device, as it does for Bluetooth when a page signs in with a passkey on a phone. AppleScript reads the app's terms from the scripting definition in Resources.
+# The languages the app lists are the ones its modules' string catalogs translate into; the system picks the app's language among them (`docs/localization.md`). The main app registers to handle web links so the system can offer it as the default browser. It also declares web browsing activities, so that a page handed off from another device can continue in Arch. Usage descriptions are required before the system requests camera, microphone, location, or Bluetooth access on a page's behalf; without one, macOS ends the app when Chromium reaches for that device, as it does for Bluetooth when a page signs in with a passkey on a phone. AppleScript reads the app's terms from the scripting definition in Resources. App Transport Security would leave every page at an `http` address blank in WebKit tabs, though not in Chromium tabs, so web content is exempt from it. Names under `localhost`, which stay on this Mac, are exempt for Arch's own requests as well, such as those to a model server. All of Arch's other requests stay under it.
 APP_KEYS='	<key>CFBundleIconFile</key><string>Arch</string>
 	<key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
 	<key>NSAppleScriptEnabled</key><true/>
@@ -75,6 +75,15 @@ APP_KEYS='	<key>CFBundleIconFile</key><string>Arch</string>
 	<key>NSMicrophoneUsageDescription</key><string>Web pages can use the microphone after you allow them.</string>
 	<key>NSLocationUsageDescription</key><string>Web pages can use your location after you allow them.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>Web pages can use Bluetooth, for example to sign in with a passkey on your phone.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoadsInWebContent</key><true/>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>localhost</key>
+			<dict><key>NSExceptionAllowsInsecureHTTPLoads</key><true/><key>NSIncludesSubdomains</key><true/></dict>
+		</dict>
+	</dict>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
