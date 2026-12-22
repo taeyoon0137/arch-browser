@@ -64,9 +64,14 @@ public enum FaviconLoader {
             return
         }
         if let headHTML {
-            loadDeclarations(FaviconDeclarations(html: headHTML, pageURL: pageURL), pageURL: pageURL) { image in
-                if let image { remember(image, for: pageURL) }
-                completion(image)
+            Task {
+                let declarations = FaviconDeclarations(html: headHTML, pageURL: pageURL)
+                DispatchQueue.main.async {
+                    loadDeclarations(declarations, pageURL: pageURL) { image in
+                        if let image { remember(image, for: pageURL) }
+                        completion(image)
+                    }
+                }
             }
             return
         }
@@ -81,10 +86,11 @@ public enum FaviconLoader {
         Task {
             // A large page can have a small head, so keep its prefix instead of rejecting its Content-Length.
             let response = await downloadResponse(pageURL, limit: maximumSize, allowPrefix: true)
+            let finalURL = response?.1.url ?? pageURL
+            let html = response.map { String(decoding: $0.0, as: UTF8.self) } ?? ""
+            let declarations = FaviconDeclarations(html: html, pageURL: finalURL)
             DispatchQueue.main.async {
-                let finalURL = response?.1.url ?? pageURL
-                let html = response.map { String(decoding: $0.0, as: UTF8.self) } ?? ""
-                loadDeclarations(FaviconDeclarations(html: html, pageURL: finalURL), pageURL: finalURL) { image in
+                loadDeclarations(declarations, pageURL: finalURL) { image in
                     if let image { remember(image, for: pageURL) }
                     pendingPages.removeValue(forKey: pageURL)?.forEach { $0(image) }
                 }
@@ -131,8 +137,17 @@ public enum FaviconLoader {
 
     /// AppKit decodes SVG as well as bitmap icons. A failed representation must not prevent the next declaration from loading.
     static func decode(_ data: Data) -> NSImage? {
-        guard let image = NSImage(data: data), image.isValid else { return nil }
+        guard let image = NSImage(data: resolvingEms(in: data)), image.isValid else { return nil }
         return image
+    }
+
+    /// An SVG with the positions of its text in pixels: AppKit drops the unit of one in `em`, which would leave the emoji that many sites draw as their icon outside the picture.
+    private static func resolvingEms(in data: Data) -> Data {
+        guard data.first == UInt8(ascii: "<"), let svg = String(data: data, encoding: .utf8) else { return data }
+        return Data(svg.replacing(#/<text\b[^<>]*>/#) { text in
+            let size = text.output.firstMatch(of: #/font-size\s*[=:]\s*["']?([\d.]+)/#).flatMap { Double($0.1) } ?? 16
+            return text.output.replacing(#/(\bd?[xy]\s*=\s*["']\s*)(-?[\d.]+)em/#) { "\($0.1)\((Double($0.2) ?? 0) * size)" }
+        }.utf8)
     }
 
     /// The body at `url` through `session`, or nil when the request fails or the body passes `limit` bytes. The body arrives as it streams, so a long one stops at the limit, also one whose length the response does not state. The caller checks the scheme, as `load` does.

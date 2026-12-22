@@ -62,8 +62,8 @@ final class ChromiumDownloadItem: EngineDownloadItem {
         self.webContents = webContents
         self.pageURL = pageURL
         self.owner = owner
-        sourceURL = URL(string: download.url) ?? URL(string: "about:blank")!
-        requestURL = URL(string: download.originalURL) ?? sourceURL
+        sourceURL = URL(engineString: download.url) ?? URL(string: "about:blank")!
+        requestURL = URL(engineString: download.originalURL) ?? sourceURL
     }
 
     func refresh() {

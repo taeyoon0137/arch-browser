@@ -33,7 +33,7 @@ public final class ScriptMediaSession: EngineMediaSession {
             rate = number("rate") ?? 1
             metadata = (report["metadata"] as? [String: Any]).map { values in
                 EngineMediaMetadata(title: values["title"] as? String ?? "", artist: values["artist"] as? String ?? "", album: values["album"] as? String ?? "",
-                                    artwork: (values["artwork"] as? String).flatMap { URL(string: $0) })
+                                    artwork: (values["artwork"] as? String).flatMap(URL.init(engineString:)))
             }
             canGoToNextTrack = report["next"] as? Bool ?? false
             canGoToPreviousTrack = report["previous"] as? Bool ?? false

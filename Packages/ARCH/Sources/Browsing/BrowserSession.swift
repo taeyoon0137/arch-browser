@@ -1961,6 +1961,10 @@ final class EngineRuntime {
             guard let tab, !tab.isPrivate else { return }
             self?.history.record(url, title: title, persona: tab.personaID)
         }
+        tab.retitleVisit = { [weak self, weak tab] url, title in
+            guard let tab, !tab.isPrivate else { return }
+            self?.history.retitle(url, title: title, persona: tab.personaID)
+        }
         // The page fills the window that shows it. A page that no window shows leaves fullscreen; the engine is still in its callback, so that happens on the next turn of the run loop.
         tab.didChangeFullscreen = { [weak self, weak tab] isFullscreen in
             guard let self, let tab else { return }

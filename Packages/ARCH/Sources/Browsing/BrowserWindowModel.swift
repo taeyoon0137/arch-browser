@@ -1513,7 +1513,9 @@ public enum BrowserWindowKind {
                 self.promptFocusRequests += 1
                 return
             }
-            window.makeFirstResponder(Self.viewTakingFocus(in: view))
+            // The notice over a page that stopped leaves the keys to the window (`PageCrashNoticeView`).
+            let hasStopped = self.preview == nil && self.selectedTab?.hasCrashed == true
+            window.makeFirstResponder(hasStopped ? nil : Self.viewTakingFocus(in: view))
         }
     }
 

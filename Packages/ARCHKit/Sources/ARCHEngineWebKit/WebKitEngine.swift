@@ -328,6 +328,9 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     /// The last search and the position of its active match, kept for when the page's selection cannot place the match.
     private var findQuery: String?
     private var findOrdinal = 0
+    private var findGeneration = 0
+    private var repeatFind: (() -> Void)?
+    private var findNavigation: WKNavigation?
     /// Set from a dismissed dialog until the navigation the user started finishes loading, so the page cannot hold that navigation with another dialog.
     private(set) var suppressesDialogs = false
     /// What the profile's web extensions see of the web contents.
@@ -426,6 +429,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         self.webView = webView
         self.view = WebKitPageView(webView: webView)
         super.init()
+        isPopup = true
         webView.contents = self
         context.webContentsTable.add(self)
         installBridge()
@@ -463,14 +467,17 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
 
     /// The web view inside a view that also holds the Web Inspector once it attaches.
     public let view: NSView
-    public var url: URL? { webView.url ?? waitingPage?.url ?? localHistoryItemWithoutPage?.url }
+    public var url: URL? { webView.url ?? waitingPage?.url ?? historyItemWithoutPage?.url ?? unreachedURL }
+    /// The address of the web contents' first page once its load fails, until the next load starts. WebKit keeps none, where Chromium keeps the address of a page it could not reach.
+    var unreachedURL: URL?
+    /// Whether a page opened the web contents. Its opener can write into the empty document that stays after a failed first load, so that document never takes the failed address.
+    private(set) var isPopup = false
 
-    /// A restored file can be missing on disk. Its history entry survives even though WebKit has no page to reload.
-    fileprivate var localHistoryItemWithoutPage: WKBackForwardListItem? {
-        guard webView.url == nil, let item = webView.backForwardList.currentItem, item.url.isFileURL else { return nil }
-        return item
+    /// A restored page or a terminated process can leave a history entry without a page to reload.
+    fileprivate var historyItemWithoutPage: WKBackForwardListItem? {
+        webView.url == nil ? webView.backForwardList.currentItem : nil
     }
-    public var title: String { webView.title ?? "" }
+    public var title: String { historyItemWithoutPage?.title ?? webView.title ?? "" }
     public private(set) var favicon: NSImage?
     private var faviconGeneration = 0
     /// The page whose lookup found `favicon`.
@@ -593,15 +600,23 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
 
     /// WebKit's find reports only whether a match exists. Once it selects the match, a script counts the matches in the page's visible text and places the selected one among them.
     public func find(_ text: String, forward: Bool, matchCase: Bool, completion: @escaping (EngineFindResult) -> Void) {
+        findGeneration += 1
+        let generation = findGeneration
+        findNavigation = nil
+        repeatFind = { [weak self] in
+            self?.find(text, forward: true, matchCase: matchCase, completion: completion)
+        }
         let configuration = WKFindConfiguration()
         configuration.backwards = !forward
         configuration.caseSensitive = matchCase
         webView.find(text, configuration: configuration) { [weak self] result in
-            guard let self, result.matchFound else {
-                self?.findQuery = nil
+            guard let self, self.findGeneration == generation else { return }
+            guard result.matchFound else {
+                self.findQuery = nil
                 return completion(EngineFindResult(activeMatchOrdinal: 0, numberOfMatches: 0))
             }
             self.countMatches(of: text, matchCase: matchCase) { count, position in
+                guard self.findGeneration == generation else { return }
                 let result = Self.findResult(countedMatches: count, selectedMatch: position, previousOrdinal: self.findQuery == text ? self.findOrdinal : nil, forward: forward)
                 self.findQuery = text
                 self.findOrdinal = result.activeMatchOrdinal
@@ -617,7 +632,21 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         return EngineFindResult(activeMatchOrdinal: min(ordinal, count), numberOfMatches: count)
     }
 
+    func findDocumentDidCommit(_ navigation: WKNavigation?) {
+        findGeneration += 1
+        findQuery = nil
+        findNavigation = repeatFind == nil ? nil : navigation
+    }
+
+    func findDocumentDidFinish(_ navigation: WKNavigation?) {
+        guard let navigation, navigation === findNavigation, uiDelegate != nil else { return }
+        repeatFind?()
+    }
+
     public func stopFind() {
+        repeatFind = nil
+        findNavigation = nil
+        findGeneration += 1
         findQuery = nil
     }
 
@@ -627,13 +656,32 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         let script = """
         (() => {
           const [query] = \(queryJSON);
-          const fold = (s) => \(matchCase ? "s" : "s.toLocaleLowerCase()");
-          const needle = fold(query);
           const root = document.body || document.documentElement;
-          if (!needle || !root) return [0, -1];
+          if (!query || !root) return [0, -1];
+          // Ignoring case, WebKit finds an accented letter by its plain letter, and a letter typed with an accent only with that accent. `split` sets the accents apart so that the search can skip them, except from a letter that the user's language compares as its own, such as й or, in German, ä.
+          const compare = new Intl.Collator(undefined, { usage: "search", sensitivity: "base" }).compare, letters = new Map();
+          const split = (c) => {
+            if (!letters.has(c)) {
+              const parts = c.normalize("NFD");
+              letters.set(c, compare(c, parts.replace(/[\\u0300-\\u036f]/g, "")) === 0 ? parts : c);
+            }
+            return letters.get(c);
+          };
+          const fold = (s) => {
+            s = s.replace(/\\u00a0/g, " ").replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+            return \(matchCase ? "s" : "s.toLocaleLowerCase().normalize('NFC').replace(/[\\u00c0-\\u052f\\u1e00-\\u1fff]/g, split)");
+          };
+          const needle = new RegExp(fold(query).replace(/([^\\u0300-\\u036f])([\\u0300-\\u036f]*)/gu, (_, c, accents) => {
+            const literal = c.replace(/[\\\\^$.*+?()[\\]{}|/]/, "\\\\$&") + accents;
+            return \(matchCase ? "literal" : "literal + (accents ? '(?![\\u0300-\\u036f])' : '[\\u0300-\\u036f]*')");
+          }), "gu");
           const selection = getSelection();
           const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
-          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode(node) {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, { acceptNode(node) {
+            if (node.nodeType === Node.ELEMENT_NODE) {
+              if (node.localName !== "br") return NodeFilter.FILTER_SKIP;
+              return getComputedStyle(node).display === "none" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+            }
             const parent = node.parentElement;
             if (!parent || parent.closest("script, style, noscript, template")) return NodeFilter.FILTER_REJECT;
             return parent.checkVisibility && !parent.checkVisibility() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
@@ -651,19 +699,32 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
             while (element && element !== root && isInline(element)) element = element.parentElement;
             return element;
           };
-          let text = "", mark = -1, block;
+          let haystack = "", mark = -1, block, trailingSpace = false;
           for (let node = walker.nextNode(); node; node = walker.nextNode()) {
             const nodeBlock = blockOf(node);
-            if (text && nodeBlock !== block) text += "\\n";
+            if (node.localName === "br" || (haystack && nodeBlock !== block)) {
+              haystack += "\\n";
+              trailingSpace = false;
+            }
             block = nodeBlock;
-            if (range && node === range.startContainer) mark = text.length + range.startOffset;
-            text += node.data;
+            if (node.localName === "br") continue;
+            const space = getComputedStyle(node.parentElement).whiteSpace;
+            const collapse = space === "normal" || space === "nowrap" || space === "pre-line";
+            const render = (s) => {
+              if (collapse) {
+                s = s.replace(space === "pre-line" ? /[ \\t]+/g : /[ \\t\\r\\n]+/g, " ");
+                if (trailingSpace && s.startsWith(" ")) s = s.slice(1);
+              }
+              return fold(s);
+            };
+            if (range && node === range.startContainer) mark = haystack.length + render(node.data.slice(0, range.startOffset)).length;
+            haystack += render(node.data);
+            if (node.data) trailingSpace = collapse && (space === "pre-line" ? /[ \\t]$/ : /[ \\t\\r\\n]$/).test(node.data);
           }
-          const haystack = fold(text);
           let count = 0, position = -1;
-          for (let i = haystack.indexOf(needle); i !== -1; i = haystack.indexOf(needle, i + needle.length)) {
+          for (const match of haystack.matchAll(needle)) {
             count += 1;
-            if (mark >= 0 && position < 0 && i >= mark) position = count;
+            if (mark >= 0 && position < 0 && match.index >= mark) position = count;
           }
           return [count, position];
         })()
@@ -739,6 +800,7 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
     public func exitFullscreen() { webView.closeAllMediaPresentations(completionHandler: nil) }
     /// Ends the page, with any replacement that waits to load and any wait for an extension. A web view keeps its page, with the page's media and scripts, for as long as anything holds it, so the page leaves its media presentations, pauses its media, and moves to a blank page without its delegates. The bridge goes first: its observations would report the blank page's address, which the load sets before it returns, to the tab and the profile's extensions.
     func discard() {
+        stopFind()
         // A page waiting on its `alert`, `confirm`, or `prompt` stops there and would keep the blank page from loading, so the dialog gets its safe answer first, as Chromium dismisses a closing page's dialogs.
         dismissDialogBeforeNavigation()
         pendingReplacement = nil
@@ -854,9 +916,11 @@ public final class WebKitNavigationController: EngineNavigationController {
 
     private func reload(ignoringCache: Bool) {
         contents?.dismissDialogBeforeNavigation()
-        if let item = contents?.localHistoryItemWithoutPage {
+        if let item = contents?.historyItemWithoutPage {
             // Revisit the existing entry. Loading its address would insert another copy into Back.
             webView.go(to: item)
+        } else if webView.url == nil, let url = contents?.unreachedURL {
+            load(URLRequest(url: url))
         } else if ignoringCache {
             webView.reloadFromOrigin()
         } else {
@@ -918,11 +982,19 @@ enum WebKitPopupGestureAPI {
         flags.register(PrivateAPI(id: apiID, name: "WKNavigationAction._isUserInitiated", framework: "WebKit") {
             WKNavigationAction.instancesRespond(to: getter)
         })
-        flags.register(PrivateAPIFeature(id: featureID, name: "Held pop-ups on WebKit", apiIDs: [apiID], area: .pages))
+        flags.register(PrivateAPIFeature(id: featureID, name: "Pop-ups and links to other apps on WebKit", apiIDs: [apiID], area: .pages))
     }
 
     /// Whether the feature may run now. WebKit asks on the main thread, where the flags live.
     static var isAllowed: Bool { MainActor.assumeIsolated { PrivateAPIFlags.shared.allows(featureID) } }
+
+    /// Whether the user's click or key leads to an address for another app. WebKit names a mouse button only for a link the user follows, since a script can follow one on its own.
+    static func initiatedExternalLink(_ action: WKNavigationAction) -> Bool {
+        let isLink = action.navigationType == .linkActivated
+        if isLink, action.buttonNumber != 0 { return true }
+        guard isAllowed, action.responds(to: getter) else { return isLink }
+        return action.value(forKey: "_isUserInitiated") as? Bool == true
+    }
 
     /// Whether the user's click or key opened the window that `action` asks for from `webView`'s page, whose site the user allowed pop-ups on when `siteAllows` is true (`isUserInitiated(canOpenWindowsAutomatically:isAllowed:recorded:siteAllows:)`).
     static func isUserInitiated(_ action: WKNavigationAction, from webView: WKWebView, siteAllows: Bool) -> Bool {

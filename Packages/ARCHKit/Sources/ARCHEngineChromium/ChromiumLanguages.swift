@@ -3,13 +3,21 @@ import Foundation
 
 /// Builds the language settings that `ChromiumEngine` hands CEF at start.
 enum ChromiumLanguages {
-    /// The list for `Accept-Language` and `navigator.languages` in every profile: each preferred language as macOS names it, with its region, then the language alone, in order and without repeats, as in `ko-KR,ko,en-US,en`. CEF takes commas without spaces and adds the weights itself. No languages give CEF's own `en-US,en`.
+    /// The regions whose tags sites read as each Chinese script; the first stands for every other region.
+    private static let chineseRegions: [String: [Substring]] = ["zh-Hant": ["TW", "HK", "MO"], "zh-Hans": ["CN", "SG"]]
+
+    /// The list for `Accept-Language` and `navigator.languages` in every profile: each preferred language as macOS names it, with its region, then the language alone, in order and without repeats, as in `ko-KR,ko,en-US,en`. A Chinese tag with a script gives a region that writes in it, then the script, as WebKit does, since sites may take `zh` alone for Simplified Chinese: `zh-TW,zh-Hant`. CEF takes commas without spaces and adds the weights itself. No languages give CEF's own `en-US,en`.
     static func acceptLanguageList(from preferred: [String]) -> String {
         var tags: [String] = []
         for identifier in preferred {
             let tag = identifier.replacingOccurrences(of: "_", with: "-")
             let language = Locale.Language(identifier: tag).languageCode?.identifier ?? tag
-            for candidate in [tag, language] where !candidate.isEmpty && !tags.contains(candidate) {
+            let parts = tag.split(separator: "-"), script = parts.prefix(2).joined(separator: "-")
+            var candidates = [tag, language]
+            if let regions = chineseRegions[script] {
+                candidates = ["zh-\(regions.first { $0 == parts.last } ?? regions[0])", script]
+            }
+            for candidate in candidates where !candidate.isEmpty && !tags.contains(candidate) {
                 tags.append(candidate)
             }
         }

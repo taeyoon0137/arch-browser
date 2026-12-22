@@ -454,11 +454,12 @@
 
   let printOpened = [];
   function openForPrint() {
+    if (printOpened.length) return;
     printOpened = [...main.querySelectorAll("details.fixes:not([open])")];
     for (const details of printOpened) details.open = true;
   }
   function closeAfterPrint() {
-    for (const details of printOpened) if (notes.open.get(details.dataset.version) === false) details.open = false;
+    for (const details of printOpened) details.open = false;
     printOpened = [];
   }
 
@@ -538,7 +539,7 @@
         open: isOpen,
         // Find in page opens a closed list to show what it found.
         ontoggle: () => {
-          if (details._animation) return;
+          if (details._animation || printOpened.includes(details) || details.open === details.classList.contains("is-open")) return;
           notes.open.set(number, details.open);
           syncFixes(details, details.open);
         },

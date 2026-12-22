@@ -464,6 +464,15 @@ struct PageCrashNoticeView: View {
             .padding(20)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(PageFrameShape().fill(ArchColor.surface))
+            // A page that stopped would keep the keys and answer none of them, so its window has them until the page loads again.
+            .onAppear {
+                let page = tab.webContents.view
+                if (page.window?.firstResponder as? NSView)?.isDescendant(of: page) == true { page.window?.makeFirstResponder(nil) }
+            }
+            .onDisappear {
+                let page = tab.webContents.view
+                if !tab.hasCrashed, let window = page.window, window.firstResponder === window { window.makeFirstResponder(BrowserWindowModel.viewTakingFocus(in: page)) }
+            }
         }
     }
 }

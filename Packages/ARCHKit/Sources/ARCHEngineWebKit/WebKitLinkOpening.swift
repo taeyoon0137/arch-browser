@@ -1,4 +1,5 @@
 // Tracks explicit opener links in an isolated world; native popup creation keeps their browsing context.
+import ARCHEngine
 import Foundation
 import WebKit
 
@@ -25,7 +26,7 @@ final class WebKitLinkOpeningScript: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let text = message.body as? String, let bridge = (message.webView as? WebKitWebView)?.contents?.bridge else { return }
-        bridge.openerLink = text.isEmpty ? nil : URL(string: text).map {
+        bridge.openerLink = text.isEmpty ? nil : URL(engineString: text).map {
             WebKitOpenerLink(url: $0, frameURL: message.frameInfo.request.url, time: ProcessInfo.processInfo.systemUptime)
         }
     }

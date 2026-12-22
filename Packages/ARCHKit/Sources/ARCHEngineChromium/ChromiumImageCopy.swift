@@ -14,14 +14,29 @@ enum ChromiumImageCopy {
         let address = url.absoluteString
         guard address.lowercased().hasPrefix("data:"), let comma = address.firstIndex(of: ",") else { return nil }
         let header = address[address.index(address.startIndex, offsetBy: 5)..<comma]
-        let payload = String(address[address.index(after: comma)...])
+        let payload = address[address.index(after: comma)...].prefix { $0 != "#" }.utf8
         let parameters = header.split(separator: ";", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
         let mimeType = parameters.first.flatMap { $0.isEmpty ? nil : $0.lowercased() }
-        let decoded = payload.removingPercentEncoding ?? payload
-        let data = parameters.dropFirst().contains { $0.lowercased() == "base64" }
-            ? Data(base64Encoded: decoded, options: .ignoreUnknownCharacters)
-            : Data(decoded.utf8)
-        guard let data, !data.isEmpty else { return nil }
+        var data = Data(capacity: payload.count)
+        var index = payload.startIndex
+        while index < payload.endIndex {
+            let byte = payload[index]
+            payload.formIndex(after: &index)
+            if byte == 0x25, let end = payload.index(index, offsetBy: 2, limitedBy: payload.endIndex),
+               let value = UInt8(String(decoding: payload[index..<end], as: UTF8.self), radix: 16) {
+                data.append(value)
+                index = end
+            } else {
+                data.append(byte)
+            }
+        }
+        if parameters.dropFirst().contains(where: { $0.lowercased() == "base64" }) {
+            data.removeAll { $0 == 32 || (9...13).contains($0) }
+            while !data.count.isMultiple(of: 4) { data.append(0x3D) }
+            guard let decoded = Data(base64Encoded: data) else { return nil }
+            data = decoded
+        }
+        guard !data.isEmpty else { return nil }
         return (data, mimeType)
     }
 

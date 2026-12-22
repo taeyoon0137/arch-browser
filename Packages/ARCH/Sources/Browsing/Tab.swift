@@ -197,6 +197,12 @@ import Foundation
     var recordedURL: URL?
     /// The session sets this callback to record a visit to a page, with its title, in its history store.
     var recordVisit: ((URL, String) -> Void)?
+    /// The session sets this callback to correct the title of the visit it recorded last.
+    var retitleVisit: ((URL, String) -> Void)?
+    /// The title the tab showed when its address last changed, which is the page's own only if the page has no other.
+    private var titleBeforeAddress = ""
+    /// The page whose visit was recorded without a title or with the last page's, as when WebKit ends a load before the title arrives or Chromium goes back to a page it kept. The page's next title goes to that visit.
+    private var visitAwaitingTitle: URL?
     /// The session sets this for tabs it restores from the saved session, and for the pinned tabs that browser import or sidebar sync adds only while they join the list (`BrowserSession.appendJoiningPins(_:)`). Closing a pinned tab clears it (`unloadToSavedPage()`).
     var isRestored = false
     /// The cause of a navigation or new tab that code started, which the event source attaches to the tab's next `addressChanged` events and `pageLoaded`, which uses it up (`docs/hooks.md`, Causes). A load that ends without a `pageLoaded` drops it, and so does a navigation the user starts in the tab from the app.
@@ -440,11 +446,16 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     public func webContentsDidChangeTitle(_ webContents: any EngineWebContents) {
         title = webContents.title
         if let saved = savedPage, saved.title.isEmpty, !title.isEmpty, url.map({ $0.isSamePage(as: saved.url) }) == true { savedPage?.title = title }
+        if let visit = visitAwaitingTitle, !title.isEmpty {
+            visitAwaitingTitle = nil
+            if visit == webContents.url?.withoutCredentials { retitleVisit?(visit, title) }
+        }
     }
     /// A pinned tab without a saved page, as one pinned before its page reported an address, takes the first address its page reports (bookmark rule 2), with an empty title: the tab's title is still the previous page's, and the new page's first title fills it.
     public func webContentsDidChangeURL(_ webContents: any EngineWebContents) {
         let previous = url
         url = webContents.url?.withoutCredentials
+        if url != previous { titleBeforeAddress = title }
         if agentOwnerID == nil, url != previous { agentMonitor?.userTabAddressDidChange(id) }
         if let originalEngineState, let url, originalEngineState.url != url { self.originalEngineState = nil }
         reportToAgent(.addressChanged(url))
@@ -493,6 +504,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         if !isPrivate, !isLoading, !isDownloadOnly, agentOwnerID == nil, let url = webContents.url?.withoutCredentials, url != recordedURL, url.scheme == "http" || url.scheme == "https" {
             recordedURL = url
             recordVisit?(url, webContents.title)
+            visitAwaitingTitle = webContents.title.isEmpty || webContents.title == titleBeforeAddress ? url : nil
         }
     }
     /// Starts a new document identity, clears typed-input state, and ends old requests.
@@ -660,7 +672,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     public func reloadAfterCrash() {
         userDidNavigate()
         pendingCause = nil
-        guard let url else { return webContents.navigationController.reload() }
+        guard engineKind != .webKit, let url else { return webContents.navigationController.reload() }
         webContents.navigationController.load(URLRequest(url: url))
     }
 

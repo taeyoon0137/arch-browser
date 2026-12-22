@@ -337,7 +337,8 @@ code { font-family: var(--mono); font-size: 0.93em; }
   text-overflow: ellipsis;
 }
 .flag-title.monospaced { font-family: var(--mono); font-size: 13px; line-height: 17px; }
-.flag-detail { font-size: 12px; line-height: 15px; color: var(--secondaryLabel); }
+/* The name of an API can be longer than the row. */
+.flag-detail { font-size: 12px; line-height: 15px; color: var(--secondaryLabel); overflow-wrap: anywhere; }
 /* The text dims with the switch while Use private APIs is off. */
 .flags-group.is-disabled .flag-text { opacity: 0.5; }
 
