@@ -30,6 +30,7 @@ struct CommandPaletteView: View {
     var arrivalOffset: CGSize
     /// Runs inside the arrival animation so the window can move other views with the palette.
     var onArrival: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var text = ""
     @FocusState private var isFocused: Bool
     /// Set as the palette appears to animate its arrival as a state change.
@@ -166,13 +167,15 @@ struct CommandPaletteView: View {
     }
 
     /// A `>` that starts the text, typed or pasted, becomes command mode and leaves the field. The caret keeps its place in the text that remains, and text an input method is composing is left until it commits.
-    private func absorbCommandPrefix() {
-        guard !isCommandMode, !isWarmUp, argumentCommand == nil, text.hasPrefix(">") else { return }
+    private func absorbCommandPrefix(in value: String) {
+        guard !isCommandMode, !isWarmUp, argumentCommand == nil, value.hasPrefix(">") else { text = value; return }
         let editor: NSTextView? = isFocused ? (NSApp.keyWindow?.firstResponder as? NSTextView) : nil
-        guard editor?.hasMarkedText() != true else { return }
+        guard editor?.hasMarkedText() != true else { text = value; return }
         let caret = editor?.selectedRange()
+        // One commit: the body never sees the raw prefix. The row reset is explicit because the text may stay empty and so fire no change.
         isCommandMode = true
-        text.removeFirst()
+        selectedRow = nil
+        text = String(value.dropFirst())
         guard let editor, let caret else { return }
         DispatchQueue.main.async {
             let length = (editor.string as NSString).length
@@ -362,8 +365,14 @@ struct CommandPaletteView: View {
         case .archCommand(let command):
             // Availability is read again here, so a row that the selected tab's state has left behind does nothing.
             guard command.isAvailable(in: windowModel) else { return }
-            windowModel.dismissCommandPalette()
-            command.run(in: windowModel)
+            // Dismissing disposes the hidden staged tools, so devtools must run first to promote them; captures run after dismissal.
+            if command == .toggleDeveloperTools {
+                command.run(in: windowModel)
+                windowModel.dismissCommandPalette()
+            } else {
+                windowModel.dismissCommandPalette()
+                command.run(in: windowModel)
+            }
         case .devToolsCommand(let tabID, let command):
             guard isDevToolsCommandListCurrent else { return }
             windowModel.runDevToolsCommand(command, inTab: tabID)
@@ -452,6 +461,7 @@ struct CommandPaletteView: View {
             }
             .contentMargins(.vertical, PaletteRowHighlight.panelRadius, for: .scrollIndicators)
             .frame(height: min(resultsHeight ?? maximumHeight, maximumHeight))
+            .animation(isCommandMode && !reduceMotion ? .easeOut(duration: 0.2) : nil, value: resultsHeight)
             .onChange(of: selectedID) { _, id in reader.scrollTo(id) }
             .onChange(of: resultsHeight) { reader.scrollTo(selectedID) }
             .onChange(of: text) { if let first = items.first { reader.scrollTo(first.id, anchor: .top) } }
@@ -466,18 +476,34 @@ struct CommandPaletteView: View {
             VStack(spacing: Self.surfaceSpacing) {
                 // The symbol's column and the text start line up with the rows' below.
                 HStack(spacing: 14) {
-                    Image(systemName: isCommandMode ? "chevron.right" : mode == .newTab ? "plus" : "magnifyingglass")
-                        .font(.system(size: 20, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 20)
-                        .accessibilityHidden(true)
+                    ZStack {
+                        Image(systemName: mode == .newTab ? "plus" : "magnifyingglass")
+                            .scaleEffect(isCommandMode && !reduceMotion ? 0.64 : 1)
+                            .blur(radius: isCommandMode && !reduceMotion ? 3.5 : 0)
+                            .opacity(isCommandMode ? 0 : 1)
+
+                        Image(systemName: "chevron.right")
+                            .offset(x: isCommandMode || reduceMotion ? 0 : -14)
+                            .blur(radius: isCommandMode || reduceMotion ? 0 : 3)
+                            .opacity(isCommandMode ? 1 : 0)
+                    }
+                    .animation(
+                        reduceMotion
+                            ? .easeInOut(duration: 0.15)
+                            : .timingCurve(0.4, 0, 0.2, 1, duration: 0.26),
+                        value: isCommandMode
+                    )
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+                    .accessibilityHidden(true)
                     if let argumentCommand {
                         Text(argumentCommand.item.title)
                             .font(.system(size: 13, weight: .medium))
                             .padding(6)
                             .archBox(cornerRadius: ArchButtonSize.small.cornerRadius)
                     }
-                    TextField(argumentCommand != nil ? localized("Command argument") : isCommandMode ? localized("Arch Commands") : mode == .newTab ? localized("Search or enter address for a new tab") : localized("Search or enter address"), text: $text)
+                    TextField(argumentCommand != nil ? localized("Command argument") : isCommandMode ? localized("Arch Commands") : mode == .newTab ? localized("Search or enter address for a new tab") : localized("Search or enter address"), text: Binding(get: { text }, set: { absorbCommandPrefix(in: $0) }))
                         .textFieldStyle(.plain)
                         .font(.system(size: 22))
                         .focused($isFocused)
@@ -489,9 +515,16 @@ struct CommandPaletteView: View {
                 .modifier(PaletteSurface(shape: RoundedRectangle(cornerRadius: Self.fieldRadius, style: .continuous)))
                 .background(PaletteArrowKeys(isActive: isFocused && showsResults && !isLeaving && !isWarmUp, move: { moveSelection(by: $0, in: items) }, optionReturn: { submit(in: items, bypassSiteRules: true) },
                                               isBackspaceActive: isFocused && isCommandMode && text.isEmpty && !isLeaving && !isWarmUp, backspace: leaveCommandMode))
-                if showsResults {
-                    results(items, availableHeight: geometry.size.height - Self.top - Self.fieldHeight - Self.surfaceSpacing - 24)
+                ZStack(alignment: .top) {
+                    if showsResults {
+                        results(items, availableHeight: geometry.size.height - Self.top - Self.fieldHeight - Self.surfaceSpacing - 24)
+                            .id(isCommandMode)
+                            .transition(reduceMotion ? .opacity : .asymmetric(
+                                insertion: .opacity.combined(with: .offset(y: 6)),
+                                removal: .opacity.combined(with: .offset(y: -6))))
+                    }
                 }
+                .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.2), value: isCommandMode)
             }
             // A window narrower than the palette, such as a small window, keeps the page margin on both sides of it.
             .frame(maxWidth: 600)
@@ -516,7 +549,6 @@ struct CommandPaletteView: View {
         // At once, unlike the history read, so Return right after typing runs the first row for the new text.
         .onChange(of: text) {
             selectedRow = nil
-            absorbCommandPrefix()
         }
         .onChange(of: windowModel.devToolsCommandTab?.id) { devToolsCommands = nil }
         .task(id: text) { await loadHistorySuggestions() }
