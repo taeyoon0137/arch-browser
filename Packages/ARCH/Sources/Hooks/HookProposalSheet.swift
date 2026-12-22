@@ -59,10 +59,12 @@ public final class HookProposalSheetPresenter: HookProposalPrompting {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 var sheet: NSWindow?
-                let finish: (Bool) -> Void = { [weak self] allowed in
+                let finish: (Bool) -> Void = { [weak self, weak parent] allowed in
                     guard let self, self.openSheets.removeValue(forKey: id) != nil else { return }
                     Self.withdrawNotification(id)
-                    if let sheet { parent.endSheet(sheet) }
+                    if let sheet { parent?.endSheet(sheet) }
+                    // The sheet's view holds this closure, so the closure must let go of the sheet.
+                    sheet = nil
                     continuation.resume(returning: allowed)
                 }
                 let window = NSWindow(contentViewController: NSHostingController(rootView: HookProposalSheetView(review: review, finish: finish)))
