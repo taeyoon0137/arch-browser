@@ -114,7 +114,7 @@ public struct BrowserWindowView: View {
                             .accessibilityHidden(true)
                     }
                 }
-                .accessibilityHidden(libraryPush > 0)
+                .accessibilityHidden(while: libraryPush > 0)
             }
             if !windowModel.isSidebarVisible || isSidebarPeeking, !windowModel.isPageFullscreen {
                 peekingSidebar

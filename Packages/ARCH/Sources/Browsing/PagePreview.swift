@@ -44,6 +44,7 @@ final class PagePreview: ObservableObject {
     weak var opener: (any EngineWebContents)?
     /// The session's Google accounts, which keep the Persona's account in the preview's Google service pages (`docs/google-accounts.md`). The window sets it, except in the Agents Persona.
     weak var googleAccounts: GoogleAccounts?
+    private var pendingAccountLoad: UUID?
     /// The page whose link the preview shows, when Arch opened the preview at an address rather than the engine from a page (`BrowserWindowModel.showPreview(of:engine:in:from:)`).
     var sourcePage: URL?
     /// Captured at the opening request, in the window's coordinates; presentation converts it into its own view.
@@ -255,10 +256,14 @@ extension PagePreview {
 /// A preview's page asks only about Google accounts: a navigation to a Google service address that would lose the Persona's account loads again under it, as the app's own load, which then goes ahead (`GoogleAccounts.destination(for:from:in:)`). Every other navigation goes ahead as it did before the preview had a navigation delegate. A tab that takes the page puts its own delegate in place.
 extension PagePreview: @preconcurrency EngineWebContentsNavigationDelegate {
     @MainActor func webContents(_ webContents: any EngineWebContents, decidePolicyFor action: EngineNavigationAction) -> EngineNavigationPolicy {
-        guard webContents === self.webContents,
-              let destination = googleAccounts?.destination(for: action, from: googleAccountSourcePage, in: personaID) else { return .allow }
+        guard webContents === self.webContents, action.disposition == .currentTab else { return .allow }
+        pendingAccountLoad = nil
+        guard let destination = googleAccounts?.destination(for: action, from: googleAccountSourcePage, in: personaID) else { return .allow }
+        let request = UUID()
+        pendingAccountLoad = request
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.webContents === webContents else { return }
+            guard let self, self.pendingAccountLoad == request, webContents.navigationDelegate === self else { return }
+            self.pendingAccountLoad = nil
             webContents.navigationController.load(URLRequest(url: destination))
         }
         return .cancel
@@ -273,7 +278,10 @@ extension PagePreview: EngineWebContentsUIDelegate {
         if Tab.declineSite(of: webContents.url) != requests.declinedExternalAppSite { requests.declinedExternalAppSite = nil }
     }
     func webContentsDidChangeLoadingState(_ webContents: any EngineWebContents) { isLoading = webContents.isLoading }
-    func webContents(_ webContents: any EngineWebContents, didCommitDocumentAt url: URL?) { committedURL = url }
+    func webContents(_ webContents: any EngineWebContents, didCommitDocumentAt url: URL?) {
+        pendingAccountLoad = nil
+        committedURL = url
+    }
     func webContentsDidClose(_ webContents: any EngineWebContents) { didClose?() }
     func webContents(_ webContents: any EngineWebContents, didCreateNewWebContents newWebContents: any EngineWebContents, targetURL: URL?, disposition: EngineNavigationDisposition, isUserInitiatedLink: Bool = false) {
         openNewTab?(newWebContents, disposition, targetURL)
@@ -599,7 +607,8 @@ struct PagePreviewPanel: View {
                                          ignoresEscape: { windowModel.isTabSwitcherVisible || prompts.current(for: preview.promptID) != nil },
                                          closesOnOutsideClick: !preview.isTabPopup,
                                          cardTrailingInset: railWidth,
-                                         controlsSize: CGSize(width: Self.controlSize, height: Self.controlSize * 3 + 20),
+                                         controlsSize: CGSize(width: Self.controlSize, height: controlsHeight),
+                                         navigationButtons: { windowModel.navigationButtonsView },
                                          blocksContent: { !preview.isPresentationReady || windowModel.isPreviewDismissing },
                                          sourceRectInWindow: preview.presentationSourceRectInWindow,
                                          sourceGeometryReady: preview.isPresentationReady,
@@ -608,7 +617,7 @@ struct PagePreviewPanel: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(localized("Peek"))
-        .accessibilityHidden(!preview.isPresentationReady || windowModel.isPreviewDismissing)
+        .accessibilityHidden(while: !preview.isPresentationReady || windowModel.isPreviewDismissing)
         .onAppear {
             if preview.isPresentationReady && preview.presentationSourceRectInWindow == nil { appeared = true }
             windowModel.focusPage()
@@ -626,8 +635,14 @@ struct PagePreviewPanel: View {
         }
     }
 
+    private static let controlSpacing: CGFloat = 10
+    private var controlsHeight: CGFloat {
+        let count: CGFloat = windowModel.canOpenPreviewHere ? 4 : 3
+        return count * Self.controlSize + (count - 1) * Self.controlSpacing
+    }
+
     private var controls: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Self.controlSpacing) {
             control(symbol: "xmark", label: localized("Close Preview"), action: windowModel.dismissPreview)
             control(symbol: "arrow.up.left.and.arrow.down.right", label: localized("Open as Tab"), action: windowModel.openPreviewInTab)
             if windowModel.canOpenPreviewHere {
@@ -843,7 +858,7 @@ private struct PreviewSourceSnapshot: View {
     }
 }
 
-/// Closes the preview on Escape or a click outside the panel. The dismissal click is consumed so the covered page cannot act on it. App fields retain Escape, and clicks in other windows leave the panel open. A popup of a tab's page closes only on Escape.
+/// Closes the preview on Escape or a click outside the panel. The dismissal click is consumed so the covered page cannot act on it. App fields retain Escape, and clicks on the window's Back, Forward, and Reload and in other windows leave the panel open. A popup of a tab's page closes only on Escape.
 struct PreviewDismissal: NSViewRepresentable {
     let close: () -> Void
     /// Whether something above the panel that has no field, such as the tab switcher or a popup's card, takes Escape first.
@@ -853,6 +868,8 @@ struct PreviewDismissal: NSViewRepresentable {
     /// A detached control rail leaves backdrop between and below its controls.
     var cardTrailingInset: CGFloat = 0
     var controlsSize: CGSize = .zero
+    /// The window's Back, Forward, and Reload, which act on the panel's page.
+    var navigationButtons: () -> NSView? = { nil }
     var blocksContent: () -> Bool = { false }
     var sourceRectInWindow: CGRect?
     var sourceGeometryReady = true
@@ -866,6 +883,7 @@ struct PreviewDismissal: NSViewRepresentable {
         view.closesOnOutsideClick = closesOnOutsideClick
         view.cardTrailingInset = cardTrailingInset
         view.controlsSize = controlsSize
+        view.navigationButtons = navigationButtons
         view.blocksContent = blocksContent
         view.sourceRectInWindow = sourceRectInWindow
         view.sourceGeometryReady = sourceGeometryReady
@@ -880,6 +898,7 @@ struct PreviewDismissal: NSViewRepresentable {
         var closesOnOutsideClick = true
         var cardTrailingInset: CGFloat = 0
         var controlsSize: CGSize = .zero
+        var navigationButtons: () -> NSView? = { nil }
         var blocksContent: () -> Bool = { false }
         var sourceRectInWindow: CGRect?
         var sourceGeometryReady = true
@@ -962,6 +981,7 @@ struct PreviewDismissal: NSViewRepresentable {
             let point = convert(event.locationInWindow, from: nil)
             let card = CGRect(x: 0, y: 0, width: max(0, bounds.width - cardTrailingInset), height: bounds.height)
             let controls = CGRect(x: bounds.width - controlsSize.width, y: 0, width: controlsSize.width, height: controlsSize.height)
+            if let buttons = navigationButtons(), buttons.window === window, buttons.bounds.contains(buttons.convert(event.locationInWindow, from: nil)) { return false }
             return !card.contains(point) && !controls.contains(point)
         }
     }

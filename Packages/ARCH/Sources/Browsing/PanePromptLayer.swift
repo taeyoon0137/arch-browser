@@ -33,8 +33,11 @@ struct PanePromptLayer: View {
     @State private var displayed: PromptState?
     @State private var isArriving = false
     @State private var takesFocusOnShow = false
+    @State private var paneSelected = false
     @State private var focusRequests = 0
     @State private var hasFocus = false
+    /// Set while the card was asked to take the focus and does not have it yet.
+    @State private var awaitsFocus = false
     /// The next card, which arrives once the one before it has left.
     @State private var pendingShow: DispatchWorkItem?
     /// The file chooser whose panel shows as a sheet on the window.
@@ -55,7 +58,7 @@ struct PanePromptLayer: View {
 
     /// Whether the find bar's or the question popover's field over the pane's page has the focus while the card does not. Only the focused pane has those fields.
     private var isPageFieldFocused: Bool {
-        isFocusedPane && !hasFocus && !windowModel.focusedPageFields.isEmpty
+        paneSelected && !hasFocus && !windowModel.focusedPageFields.isEmpty
     }
 
     /// Whether the card that shows holds its page, with the dimming and the keys.
@@ -84,7 +87,7 @@ struct PanePromptLayer: View {
                                                    trailingGap: (proxy.size.width - cardWidth) / 2 - offset)
                     PromptCard(state: displayed, width: cardWidth,
                                maxHeight: PromptLayout.maximumHeight(inPaneHeight: proxy.size.height, top: top), isFocusedPane: isFocusedPane,
-                               isArriving: isArriving, takesFocusOnAppear: takesFocusOnShow, focusRequests: focusRequests,
+                               isArriving: isArriving, takesFocusOnAppear: takesFocusOnShow, canFocusOnAppear: { takesFocusNow(displayed) }, focusRequests: focusRequests,
                                onFocusChange: focusDidChange, onAnswer: { prompts.answer(displayed.id, with: $0) })
                         // Centered in the pane, as the page frame and the dimming are, or at its trailing edge for a card that leaves the page working, and moved toward the trailing edge as far as the leading room needs.
                         .offset(x: offset)
@@ -104,6 +107,7 @@ struct PanePromptLayer: View {
         .background(PromptFocusGuard(isEngaged: holdsPage, pageView: pageView, isPageFieldFocused: isPageFieldFocused,
                                      requestCardFocus: requestFocus).allowsHitTesting(false))
         .onAppear {
+            paneSelected = isFocusedPane
             sync()
             syncPanel()
         }
@@ -120,6 +124,7 @@ struct PanePromptLayer: View {
             syncPanel()
         }
         .onChange(of: isFocusedPane) { _, isFocused in
+            paneSelected = isFocused
             if isFocused, holdsPage { requestFocus() }
         }
         .onChange(of: windowModel.promptFocusRequests) {
@@ -135,6 +140,7 @@ struct PanePromptLayer: View {
             displayed?.remake()
         }
         .onDisappear {
+            paneSelected = false
             pendingShow?.cancel()
             focusDidChange(false)
             endPanel()
@@ -149,30 +155,38 @@ struct PanePromptLayer: View {
         pendingShow?.cancel()
         pendingShow = nil
         guard next?.id != displayed?.id else { return }
-        guard let current = displayed else { return show(next, afterFocusedCard: false) }
-        let hadFocus = hasFocus
+        guard let current = displayed else { return show(next) }
+        // A card that ends while it awaits the focus still gets it on its way out, so it counts as one that has it.
+        let hadFocus = hasFocus || awaitsFocus
+        awaitsFocus = false
+        // A card on its way out no longer reports that it lost the focus. A record left behind would let a later card take the keys from a field the user types in.
+        if hasFocus { focusDidChange(false) }
         let hasEnded = !prompts.contains(current.id)
         guard prompts.isAccepting, hasEnded else {
             withoutAnimation { displayed = nil }
             if hasEnded { current.fieldValues = [:] }
-            return show(next, afterFocusedCard: false)
+            return show(next)
         }
         withAnimation(PromptMotion.departure(reduceMotion: reduceMotion)) { displayed = nil }
         let departure = PromptMotion.departureDuration(reduceMotion: reduceMotion)
         DispatchQueue.main.asyncAfter(deadline: .now() + departure) { current.fieldValues = [:] }
-        // With no more prompts, or a next card that leaves the page working, the keys return to the page.
-        if PromptPresentation.returnsKeysToPage(hadFocus: hadFocus, next: next) { windowModel.focusPage() }
+        // With no more prompts, or a next card that leaves the page working, the keys return to the page. Before another card the leaving one lets go of them, so that the next takes them unless the user gives them to a field or another pane first. A card that kept them would hold them past the next one's arrival, or SwiftUI would pass them to another field of the window as it goes. Both wait for this update to end, since SwiftUI may still give the leaving card the focus in it.
+        if PromptPresentation.returnsKeysToPage(hadFocus: hadFocus, next: next) {
+            windowModel.focusPage()
+        } else if hadFocus {
+            DispatchQueue.main.async { windowModel.nsWindow?.makeFirstResponder(nil) }
+        }
         guard let next else { return }
         let work = DispatchWorkItem { [prompts, promptID] in
             guard prompts.current(for: promptID)?.id == next.id else { return }
-            show(next, afterFocusedCard: hadFocus)
+            show(next)
         }
         pendingShow = work
         DispatchQueue.main.asyncAfter(deadline: .now() + departure, execute: work)
     }
 
-    /// Shows a card: the first time with its motion, after its page leaves fullscreen and the pane's region capture ends, and later at once. A prompt with a maker takes its content again each time, from what is true then, and again while it shows when Arch's notification permission changes, and the buttons that grant something arm again each time. The card takes the focus as the focus rules allow, or after the tab's card that had it, and VoiceOver announces one that shows without it.
-    private func show(_ state: PromptState?, afterFocusedCard: Bool) {
+    /// Shows a card: the first time with its motion, after its page leaves fullscreen and the pane's region capture ends, and later at once. A prompt with a maker takes its content again each time, from what is true then, and again while it shows when Arch's notification permission changes, and the buttons that grant something arm again each time. The card takes the focus as the focus rules allow, and VoiceOver announces one that shows without it.
+    private func show(_ state: PromptState?) {
         guard let state, prompts.isAccepting else { return }
         let isFirst = PromptPresentation.markAppeared(state)
         if isFirst {
@@ -182,9 +196,10 @@ struct PanePromptLayer: View {
         state.remake()
         state.arming.restart(at: Date())
         // A card that leaves its page working leaves it the keys too.
-        let takesFocus = state.content.blocksPage && (afterFocusedCard || canTakeFocus())
+        let takesFocus = state.content.blocksPage && canTakeFocus()
         isArriving = isFirst
         takesFocusOnShow = takesFocus
+        awaitsFocus = takesFocus
         if isFirst {
             withAnimation(PromptMotion.arrival(reduceMotion: reduceMotion)) { displayed = state }
         } else {
@@ -195,10 +210,17 @@ struct PanePromptLayer: View {
 
     /// The focus rules for a card that shows (`PromptPresentation.takesFocus`). While the palette is open, its field keeps the keys, and closing it gives them to the card (`BrowserWindowModel.focusPage()`). Before the window is known, as when the window first shows with its tab's card, the focused pane's card takes it, as selecting a tab gives it.
     private func canTakeFocus() -> Bool {
-        guard windowModel.commandPaletteMode == nil else { return false }
-        guard let window = windowModel.nsWindow else { return isFocusedPane }
+        guard paneSelected, windowModel.commandPaletteMode == nil else { return false }
+        guard let window = windowModel.nsWindow else { return true }
         return PromptPresentation.takesFocus(firstResponder: window.firstResponder, pageView: pageView, window: window,
-                                             isFocusedPane: isFocusedPane, isPageFieldFocused: isPageFieldFocused)
+                                             isFocusedPane: paneSelected, isPageFieldFocused: isPageFieldFocused)
+    }
+
+    /// Whether the card still takes the focus once it is in the window: since it showed, its prompt may have ended, or the user may have picked a field.
+    private func takesFocusNow(_ state: PromptState) -> Bool {
+        guard prompts.contains(state.id) else { return false }
+        awaitsFocus = canTakeFocus()
+        return awaitsFocus
     }
 
     /// Page words that the announcement reads are said to come from their author when that is not the asker, as for an embedded page, as the card's box of page words says.
@@ -234,7 +256,10 @@ struct PanePromptLayer: View {
 
     // MARK: Focus
 
+    /// Asks the card to take the focus, unless its prompt has ended and it is about to leave.
     private func requestFocus() {
+        guard let displayed, prompts.contains(displayed.id) else { return }
+        awaitsFocus = !hasFocus
         focusRequests += 1
     }
 
@@ -247,6 +272,7 @@ struct PanePromptLayer: View {
     /// The window knows which tab's card has the focus, so the floating sidebar does not count a card's field as sidebar text being edited.
     private func focusDidChange(_ isFocused: Bool) {
         hasFocus = isFocused
+        if isFocused { awaitsFocus = false }
         if isFocused {
             if windowModel.focusedPromptTabID != promptID { windowModel.focusedPromptTabID = promptID }
         } else if windowModel.focusedPromptTabID == promptID {

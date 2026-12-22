@@ -177,6 +177,7 @@ final class EngineRuntime {
     private var tabsClosingPopups: Set<UUID> = []
     /// The downloads a page's `PageDownloadGate` let through. WebKit asks for a destination again when Resume starts a download over without resume data, which the gate does not count again.
     private let admittedDownloads = NSHashTable<AnyObject>.weakObjects()
+    let explicitlyNamedDownloads = NSHashTable<DownloadEntry>.weakObjects()
 
     /// Downloads the tab's committed address and asks where to save it, or saves it at `destination` without asking (`Tab.download(_:savingPage:to:)`).
     public func savePageAs(_ tab: Tab, url: URL, to destination: URL? = nil) {
@@ -1106,7 +1107,9 @@ final class EngineRuntime {
               let space = spaces.first(where: { $0.id == spaceID }), old.spaceID != spaceID else { return }
         let personaID = space.resolvedPersonaID
         if old.personaID == personaID {
+            old.folderID = nil
             old.spaceID = spaceID
+            removeEmptyAgentFolders()
             window.currentSpaceID = spaceID
             scheduleSave()
             return
@@ -1474,10 +1477,12 @@ final class EngineRuntime {
 
     /// Where a tab that Add to Favorites moved came from, so that Remove from Favorites gives it back: its space, and its saved page while it was pinned.
     private struct MovedFavoriteSource {
-        let spaceID: UUID
+        var spaceID: UUID
         let savedPage: SavedPage?
     }
 
+    // The two published lists briefly omit the live tab during a transfer.
+    private(set) weak var transferringFavoriteTab: Tab?
     /// The favorites made by moving a tab into them in this session, by favorite ID.
     private var movedFavoriteSources: [UUID: MovedFavoriteSource] = [:]
 
@@ -1509,6 +1514,8 @@ final class EngineRuntime {
         let favorite = Favorite(url: url, title: tab.shownTitle, personaID: tab.personaID)
         saveFavoriteAddition(1, in: tab.personaID, rowSizes: rowSizes)
         guard movesIntoFavorites(tab), let spaceID = tab.spaceID else { return favorites = Self.inserting(favorite, at: index, into: favorites) }
+        transferringFavoriteTab = tab
+        defer { transferringFavoriteTab = nil }
         movedFavoriteSources[favorite.id] = MovedFavoriteSource(spaceID: spaceID, savedPage: tab.isPinned ? tab.savedPage : nil)
         leaveSplitView(tab)
         tabs.removeAll { $0 === tab }
@@ -1575,6 +1582,8 @@ final class EngineRuntime {
     private func returnMovedFavoriteTab(_ favorite: Favorite) -> Bool {
         guard let source = movedFavoriteSources.removeValue(forKey: favorite.id), let tab = favoriteTabs[favorite.id],
               spaces.contains(where: { $0.id == source.spaceID && $0.resolvedPersonaID == tab.personaID }) else { return false }
+        transferringFavoriteTab = tab
+        defer { transferringFavoriteTab = nil }
         favoriteTabs[favorite.id] = nil
         savedFavoriteTabs[favorite.id] = nil
         removeFavoriteEntry(favorite)
@@ -1622,6 +1631,8 @@ final class EngineRuntime {
               spaces.contains(where: { $0.id == space.id && $0.resolvedPersonaID == favorite.resolvedPersonaID }) else { return nil }
         let tab = openTab(for: favorite)
         leaveSplitView(tab)
+        transferringFavoriteTab = tab
+        defer { transferringFavoriteTab = nil }
         favoriteTabs[favorite.id] = nil
         savedFavoriteTabs[favorite.id] = nil
         movedFavoriteSources[favorite.id] = nil
@@ -1716,22 +1727,25 @@ final class EngineRuntime {
     /// A web contents of the Persona in `engine`, or in the default engine, that opens `url` or the new tab page and restores `state` when given. Its first document runs the app's page scripts, with the agents' target check for an agent tab, and those of the Persona's enabled plugins (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`), which Chromium receives only with the browser it creates. Arch's engine defaults go in as a user style sheet on an engine that applies them, and as a page script otherwise (`EngineDefaultStyles`).
     func makeWebContents(url: URL?, engine: EngineKind?, state: Data?, in personaID: Persona.ID, agentTab: Bool = false) -> any EngineWebContents {
         let requested = engine ?? defaultEngine
-        // A new page that Arch opens at a Google service address opens under the Persona's current account; a restored page keeps its own.
-        var url = state == nil && !agentTab ? url.map { googleAccountAddress($0, in: personaID) } : url
-        var state = state
-        // An internal page opens fresh from this copy of the app, also when another copy at another place or on another Mac saved it, so that the engine grants it its resources' folder (`InternalPage.url`); its tab's earlier pages stay behind.
-        if let page = InternalPage(url: url) {
-            url = page.url
-            state = nil
+        // Internal pages open fresh from this copy of the app, with access to its resources.
+        let internalPage = InternalPage(url: url)
+        let originalURL = internalPage?.url ?? url
+        let state = internalPage == nil ? state : nil
+        // A stand-in defers the account choice until the engine can open the page.
+        guard let runtime = runtime(for: requested, in: personaID) else {
+            return UnloadedWebContents(url: originalURL, title: "", engine: requested, state: state)
         }
-        // Without a profile the tab keeps its address in a stand-in, which opens the page once a profile can.
-        guard let runtime = runtime(for: requested, in: personaID) else { return UnloadedWebContents(url: url, title: "", engine: requested, state: state) }
+        let initialURL = state == nil && !agentTab ? originalURL.map { googleAccountAddress($0, in: personaID) } : originalURL
         let defaults = EngineDefaultStyles.parts(for: runtime.browser, in: userDefaults)
         let pluginScripts = plugins(in: personaID).contributions.pageScripts
         let pageScripts = TabUnloading.pageScripts(withPluginScripts: pluginScripts, inAgentTab: agentTab, engineDefaults: defaults.pageScript)
         let sheets = defaults.userStyleSheets
-        return runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: url ?? Self.newTabURL, restorableState: runtime.kind == requested ? state : nil, pageScripts: pageScripts,
-                                                                               userStyleSheets: sheets))
+        let page = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: initialURL ?? Self.newTabURL, restorableState: runtime.kind == requested ? state : nil,
+                                                                                    pageScripts: pageScripts, userStyleSheets: sheets))
+        if let initialURL, initialURL != originalURL {
+            googleAccounts.rememberRequest(initialURL, for: page)
+        }
+        return page
     }
 
     /// The Persona of the space `id`, or of the sidebar target's current space when no space has that ID.
@@ -1764,7 +1778,13 @@ final class EngineRuntime {
         // The page may already be at its address, whose commit then changes no site.
         tab.followCompatibilityMode(in: userDefaults)
         if privateRuntimes[personaID] != nil { tab.privateSessionID = personaID }
-        if !tab.isPrivate, personaID != agentOnlyPersonaID { tab.googleAccounts = googleAccounts }
+        if !tab.isPrivate {
+            tab.storedSiteIcon = { [weak self] url in self?.siteIcons.icon(for: url, in: personaID) }
+            if personaID != agentOnlyPersonaID {
+                tab.googleAccounts = googleAccounts
+                tab.googleAccountRequest = googleAccounts.takeRequest(for: webContents)
+            }
+        }
         // A private window's pages leave no record, so their icons are not stored.
         tab.didChangeFavicon = { [weak self, weak tab] in
             guard let self, let tab, !tab.isPrivate, let icon = tab.favicon, let url = tab.url else { return }
@@ -2106,6 +2126,7 @@ final class EngineRuntime {
 
     /// Creates the page of a tab that has none, as a window does before it first shows the tab: a web contents of the tab's Persona at the address, in the engine, and with the page state that its stand-in keeps (`UnloadedWebContents`). A tab that has its page keeps it.
     func loadPage(of tab: Tab) {
+        guard !tab.isLoaded else { return }
         tab.loadPage { makeWebContents(url: $0, engine: $1, state: $2, in: tab.personaID, agentTab: tab.agentOwnerID != nil) }
     }
 
@@ -2138,19 +2159,27 @@ final class EngineRuntime {
     /// Copies cookies, then replaces a still-open tab's page with one from the requested engine.
     private func switchLoadedEngine(of tab: Tab, to kind: EngineKind, source: EngineRuntime, permits: @escaping () -> Bool) {
         if tab.isPrivate {
-            guard permits(), let target = runtime(for: kind, in: tab.personaID), target.kind == kind else { return }
+            guard permits(), let target = runtime(for: kind, in: tab.personaID), target.kind == kind else {
+                if tab.requestedEngineSwitch == kind { tab.requestedEngineSwitch = nil }
+                return
+            }
             let page = makeWebContents(url: tab.url, engine: kind, state: nil, in: tab.personaID, agentTab: tab.agentOwnerID != nil)
             replaceWebContents(of: tab, with: page)
             tab.preferredEngine = kind
             tab.requestedEngineSwitch = nil
             return
         }
-        guard let target = runtime(for: kind, in: tab.personaID), target.kind == kind else { return }
-        // The page loads in the other engine once it has this engine's cookies, so the site stays signed in.
-        engines(of: tab.personaID).cookieSync.copy(from: source, to: target) { [weak self, weak tab] in
-            guard let self, let tab, permits(), tab.engineKind != kind, self.allTabs.contains(where: { $0.id == tab.id }) else { return }
-            if tab.pendingSyncEngine == kind { tab.pendingSyncEngine = nil }
+        guard let target = runtime(for: kind, in: tab.personaID), target.kind == kind else {
             if tab.requestedEngineSwitch == kind { tab.requestedEngineSwitch = nil }
+            return
+        }
+        let original = tab.webContents
+        // The page loads in the other engine once it has this engine's cookies, so the site stays signed in.
+        engines(of: tab.personaID).cookieSync.copy(from: source, to: target) { [weak self, weak tab, weak original] in
+            guard let self, let tab, permits() else { return }
+            if tab.requestedEngineSwitch == kind { tab.requestedEngineSwitch = nil }
+            guard tab.webContents === original, tab.engineKind != kind, self.allTabs.contains(where: { $0 === tab }) else { return }
+            if tab.pendingSyncEngine == kind { tab.pendingSyncEngine = nil }
             let state = tab.preferredEngine == kind ? tab.restorableStateForPreferredEngine : nil
             let replacement = self.makeWebContents(url: tab.url, engine: kind, state: state, in: tab.personaID, agentTab: tab.agentOwnerID != nil)
             self.replaceWebContents(of: tab, with: replacement)
@@ -2211,8 +2240,10 @@ final class EngineRuntime {
         tab.answersBeforeUnloadWithStay = false
         // Asking means closing the browser, which would stop its downloads, so such a tab leaves at once; its kept page answers the handlers with Leave when it moves to a blank page.
         guard !tab.webContents.closingStopsDownloads else { return leave(tab) }
-        tab.webContents.tryToClose { [weak tab] agrees in
-            guard agrees, let tab else { return }
+        let page = tab.webContents
+        // Only a page that the tab replaced meanwhile, as in an engine switch, has no say. Chromium already closes the browser of one that agrees, whatever document or space the tab has by then.
+        page.tryToClose { [weak tab, weak page] agrees in
+            guard agrees, let tab, tab.webContents === page else { return }
             leave(tab)
         }
     }
@@ -2241,7 +2272,7 @@ final class EngineRuntime {
 
     /// Takes a tab out of its space's list or its favorite and returns whether it was still there: a window that shows its page in fullscreen leaves it, its prompts end, it leaves the tab close log's `reason` and each window's switcher order, its page closes (`retire`), `closedRecord` joins the closed list, and each window that selected it selects another tab (`moveSelections(awayFrom:reason:)`).
     @discardableResult
-    func removeTab(_ tab: Tab, closedRecord: SessionSnapshot.TabRecord?, reason: TabCloseReason, eventReason: BrowserTabCloseReason? = nil) -> Bool {
+    func removeTab(_ tab: Tab, closedRecord: SessionSnapshot.TabRecord?, reason: TabCloseReason, eventReason: BrowserTabCloseReason? = nil, movedToAnotherPersona: Bool = false) -> Bool {
         guard tabs.contains(where: { $0.id == tab.id }) || favoriteTabs.values.contains(where: { $0 === tab }) else { return false }
         windows.forEach { $0.setPageFullscreen(false, of: tab) }
         // Its popups close first, so that what they asked ends with the tab. Ending the tab's prompts runs the code that asked for them before `dismiss` returns. The lists are read afterwards, and a tab that closed meanwhile is left alone.
@@ -2256,7 +2287,7 @@ final class EngineRuntime {
         privateEventSource.tabWillClose(tab, reason: eventReason ?? BrowserTabCloseReason(reason))
         let owner = tab.agentOwnerID
         let logs = owner == nil && !tab.isPrivate
-        recordClose(of: tab, reason: reason, logs: logs)
+        recordClose(of: tab, reason: reason, logs: logs, movedToAnotherPersona: movedToAnotherPersona)
         if let index { tabs.remove(at: index) }
         if let favoriteID { favoriteTabs[favoriteID] = nil }
         if owner == nil { agentMonitor?.userDocumentDidEnd(in: tab.id, document: tab.documentID) }
@@ -2286,7 +2317,7 @@ final class EngineRuntime {
         downloadOnlyTabIDs.remove(tab.id)
         moveSelections(awayFrom: tab, reason: reason)
         retire(tab.unloadToSavedPage(), of: tab.personaID)
-        (tab.webContents as? UnloadedWebContents).map { $0.loadSiteIcon(stored: $0.url.flatMap { siteIcons.icon(for: $0, in: tab.personaID) }) }
+        (tab.webContents as? UnloadedWebContents)?.loadSiteIcon()
         loadPageIfShown(tab)
         return true
     }
@@ -2857,9 +2888,9 @@ final class EngineRuntime {
     public let engineStartLog = EngineStartLog()
 
     /// Drops a closing tab from each window's switcher order and, when `logs` holds, logs it with its crash count and the engines' total.
-    private func recordClose(of tab: Tab, reason: TabCloseReason, logs: Bool) {
+    private func recordClose(of tab: Tab, reason: TabCloseReason, logs: Bool, movedToAnotherPersona: Bool) {
         windows.forEach { $0.forgetActivation(of: tab.id) }
-        if logs { closeLog.record(TabCloseLogEntry(reason: reason, tab: tab, sessionCrashCount: rendererCrashCount)) }
+        if logs { closeLog.record(TabCloseLogEntry(reason: reason, tab: tab, sessionCrashCount: rendererCrashCount, movedToAnotherPersona: movedToAnotherPersona)) }
     }
 
     // MARK: Site data
@@ -3104,7 +3135,11 @@ final class EngineRuntime {
         }
         // They join right after the tabs they replace, as restored tabs do, so the hooks post no new tab for them.
         pairs.forEach { $0.new.isRestored = true }
-        tabs = tabs.flatMap { tab in [tab] + pairs.filter { $0.old === tab }.map(\.new) }
+        let replacements = Dictionary(uniqueKeysWithValues: pairs.map { (ObjectIdentifier($0.old), $0.new) })
+        tabs = tabs.flatMap { tab in
+            if let replacement = replacements[ObjectIdentifier(tab)] { return [tab, replacement] }
+            return [tab]
+        }
         pairs.forEach { $0.new.isRestored = false }
         return pairs
     }
@@ -3127,7 +3162,7 @@ final class EngineRuntime {
         }
         for (old, new) in moved where new !== old {
             for index in windowsToReopen.indices where windowsToReopen[index].selectedTabID == old.id { windowsToReopen[index].selectedTabID = new.id }
-            _ = removeTab(old, closedRecord: nil, reason: .persona)
+            _ = removeTab(old, closedRecord: nil, reason: .persona, movedToAnotherPersona: true)
         }
     }
 
@@ -3737,6 +3772,9 @@ extension BrowserSession {
             if let panes = splitTabIDs.removeValue(forKey: old), splitTabIDs[new] == nil { splitTabIDs[new] = panes }
             for window in windows where window.currentSpaceID == old { window.currentSpaceID = new }
             for index in windowsToReopen.indices where windowsToReopen[index].currentSpaceID == old { windowsToReopen[index].currentSpaceID = new }
+            for (id, source) in movedFavoriteSources where source.spaceID == old {
+                movedFavoriteSources[id]?.spaceID = new
+            }
             changedSpaces[old] = new
         }
         let oldFolders = Dictionary(before.folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -3752,7 +3790,12 @@ extension BrowserSession {
         for (old, new) in replacements.favorites {
             guard old != new, let source = before.favorites.first(where: { $0.id == old }),
                   favorites.contains(where: { $0.id == new && $0.resolvedPersonaID == source.resolvedPersonaID }) else { continue }
-            if let tab = favoriteTabs.removeValue(forKey: old) { favoriteTabs[new] = tab }
+            transferringFavoriteTab = favoriteTabs[old]
+            defer { transferringFavoriteTab = nil }
+            if let tab = favoriteTabs.removeValue(forKey: old) {
+                favoriteTabs[new] = tab
+                movedFavoriteSources[new] = movedFavoriteSources.removeValue(forKey: old)
+            }
             if var saved = savedFavoriteTabs.removeValue(forKey: old) { saved.favoriteID = new; savedFavoriteTabs[new] = saved }
             favorites.removeAll { $0.id == old }
         }
@@ -3900,6 +3943,7 @@ extension BrowserSession {
                 let page = UnloadedWebContents(url: incoming.savedPage?.url, title: incoming.savedPage?.title ?? "", engine: incoming.engine, state: nil)
                 tab = makeTab(page, id: incoming.id, spaceID: incoming.spaceID, personaID: incoming.personaID, pinned: true)
                 tab.savedPage = incoming.savedPage
+                page.loadSiteIcon()
                 addedTabs.append(tab)
             }
             if tab.spaceID != incoming.spaceID {
@@ -3909,11 +3953,18 @@ extension BrowserSession {
             }
             if tab.folderID != incoming.folderID { tab.folderID = incoming.folderID }
             if tab.customTitle != incoming.customTitle { tab.customTitle = incoming.customTitle }
-            let changedPage = tab.savedPage != incoming.savedPage
-            if changedPage { tab.savedPage = incoming.savedPage }
-            if !tab.isLoaded, changedPage || tab.engineKind != incoming.engine {
-                let page = UnloadedWebContents(url: incoming.savedPage?.url, title: incoming.savedPage?.title ?? "", engine: incoming.engine, state: nil)
-                tab.replaceWebContents(with: page)
+            let changedAddress = tab.savedPage?.url != incoming.savedPage?.url
+            let changedTitle = tab.savedPage?.title != incoming.savedPage?.title
+            if changedAddress || changedTitle { tab.savedPage = incoming.savedPage }
+            if let current = tab.webContents as? UnloadedWebContents {
+                if changedAddress || tab.engineKind != incoming.engine {
+                    let page = UnloadedWebContents(url: incoming.savedPage?.url, title: incoming.savedPage?.title ?? "", engine: incoming.engine,
+                                                   state: nil, isAudioMuted: current.isAudioMuted)
+                    tab.replaceWebContents(with: page)
+                    page.loadSiteIcon()
+                } else if changedTitle, current.url == incoming.savedPage?.url {
+                    current.updateTitle(incoming.savedPage?.title ?? "")
+                }
             }
             if tab.engineKind == incoming.engine { tab.preferredEngine = incoming.engine }
             tab.pendingSyncEngine = tab.preferredEngine == incoming.engine ? nil : incoming.engine
@@ -4037,7 +4088,7 @@ extension BrowserSession {
               let neighbor = neighbor(ofSpace: id) else { return }
         guard source.resolvedPersonaID != target.resolvedPersonaID else { return removeSpace(id, movingContentsTo: targetID) }
         carryContents(ofSpace: id, toSpace: targetID, persona: target.resolvedPersonaID)
-        for window in windows where window.currentSpaceID == id { window.switchToSpace(targetID) }
+        for window in windows where window.kind == .main && window.currentSpaceID == id { window.switchToSpace(targetID) }
         removeSpace(id, movingContentsTo: neighbor)
     }
 
@@ -4053,7 +4104,7 @@ extension BrowserSession {
             moved.personaID = targetID
             insert(moved)
             carryContents(ofSpace: space.id, toSpace: moved.id, persona: targetID)
-            for window in windows where window.currentSpaceID == space.id { window.switchToSpace(moved.id) }
+            for window in windows where window.kind == .main && window.currentSpaceID == space.id { window.switchToSpace(moved.id) }
             for index in windowsToReopen.indices where windowsToReopen[index].currentSpaceID == space.id { windowsToReopen[index].currentSpaceID = moved.id }
         }
         let addresses = Set(favorites(in: targetID).map(\.url))
@@ -4147,7 +4198,7 @@ extension BrowserSession {
         for (old, new) in carried {
             for window in windows where window.selectedTabID == old.id { window.selectTab(new.id) }
             for index in windowsToReopen.indices where windowsToReopen[index].selectedTabID == old.id { windowsToReopen[index].selectedTabID = new.id }
-            _ = removeTab(old, closedRecord: nil, reason: .persona)
+            _ = removeTab(old, closedRecord: nil, reason: .persona, movedToAnotherPersona: true)
         }
     }
 }
@@ -4157,14 +4208,22 @@ extension BrowserSession {
 extension BrowserSession {
     /// Unloads the loaded tabs that no window shows and that `TabUnloading.tabsToUnload` picks (bookmark rule 5): for the archive timer without `pressure`, after the hours that Settings ▸ Tabs & Appearance saves under `TabUnloading.unloadAfterHoursKey`, or at the memory pressure source's level.
     func unloadInactiveTabs(pressure: UnloadPressure?) {
-        let candidates = allTabs.compactMap(unloadCandidate)
+        let snapshot = allTabs
+        let byID = Dictionary(snapshot.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let openers = Set(snapshot.compactMap { tab -> ObjectIdentifier? in
+            guard let opener = tab.opener, window(showing: tab) != nil else { return nil }
+            return ObjectIdentifier(opener)
+        })
+        let candidates = snapshot.compactMap { unloadCandidate($0, visibleOpeners: openers) }
         for id in TabUnloading.tabsToUnload(candidates, after: TabUnloading.unloadAfterHours(in: userDefaults), pressure: pressure) {
-            if let tab = allTabs.first(where: { $0.id == id }) { unloadAutomatically(tab) }
+            guard let tab = byID[id], tab.isLoaded, window(showing: tab) == nil,
+                  (tab.isPrivate ? privateEventSource : eventSource).contains(tab) else { continue }
+            unloadAutomatically(tab)
         }
     }
 
     /// The tab as automatic unloading weighs it, with what keeps it loaded, or nil for a tab without its page, one that a window shows, and one whose page has not answered an earlier unload yet.
-    func unloadCandidate(_ tab: Tab) -> UnloadCandidate? {
+    private func unloadCandidate(_ tab: Tab, visibleOpeners: Set<ObjectIdentifier>) -> UnloadCandidate? {
         guard tab.isLoaded, window(showing: tab) == nil, !tab.answersBeforeUnloadWithStay else { return nil }
         let page = tab.webContents
         var exclusions: Set<UnloadExclusion> = []
@@ -4181,8 +4240,8 @@ extension BrowserSession {
         if tab.isInSmallWindow { exclusions.insert(.smallWindow) }
         if page.devTools?.isOpen == true { exclusions.insert(.developerTools) }
         // A page whose popups are open in Peek, shown or waiting, keeps them their opener.
-        if allTabs.contains(where: { $0.opener === page && window(showing: $0) != nil }) || hasPopups(tab.id) { exclusions.insert(.opener) }
-        let kind: UnloadCandidate.Kind = tab.spaceID == nil ? .favorite : tab.isPinned ? .pinned : .open
+        if visibleOpeners.contains(ObjectIdentifier(page)) || hasPopups(tab.id) { exclusions.insert(.opener) }
+        let kind: UnloadCandidate.Kind = tab.isPrivate ? .open : tab.spaceID == nil ? .favorite : tab.isPinned ? .pinned : .open
         return UnloadCandidate(id: tab.id, kind: kind, lastActivatedAt: tab.lastActivatedAt, exclusions: exclusions)
     }
 
@@ -4199,12 +4258,14 @@ extension BrowserSession {
 
     /// An automatic unload: the tab keeps its place, folder, split view, and ID, and a favorite's tab its favorite, with a stand-in that keeps its address, title, icon, and its engine's page state (`Tab.unloadKeepingPage()`), while its page closes. Nothing joins the closed list or the tab close log, and its row keeps its icon, so it requests none. A window loads each pane again as it shows the split view.
     func unloadKeepingPage(_ tab: Tab) {
-        guard allTabs.contains(where: { $0 === tab }) else { return }
+        let source = tab.isPrivate ? privateEventSource : eventSource
+        guard source.contains(tab) else { return }
+        let page = tab.webContents
         // A popup that the page opened after it was asked to leave closes, and a prompt that came meanwhile ends; their code can close the tab, so the lists are read again afterwards.
         closePopups(ofTab: tab.id)
         abandonPageDownloads(of: tab)
         prompts.dismiss(tabID: tab.id)
-        guard allTabs.contains(where: { $0 === tab }), tab.isLoaded else { return }
+        guard source.contains(tab), tab.webContents === page, tab.isLoaded else { return }
         // The favorites grid reads from the session whether a favorite's page is open (`hasOpenPage(_:)`).
         if tab.spaceID == nil { objectWillChange.send() }
         retire(tab.unloadKeepingPage(), of: tab.personaID)
@@ -4280,7 +4341,7 @@ extension BrowserSession {
 
     /// The downloads in progress or paused. Quitting stops them, and the next launch does not list them.
     public var unfinishedDownloadCount: Int {
-        downloads.count { !$0.isFinished }
+        downloads.count { !$0.isFinished } + privateDownloads.count { !$0.isFinished }
     }
 
     /// Checks again for a folder removed since the engine's preferences last changed.
@@ -4394,8 +4455,12 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
         // A download the user asked for in the tab's own menus goes on outside the page's gate, also after the user refused the page's downloads.
         if let request = allTabs.first(where: { $0.webContents === item.webContents })?.takeUserDownloadRequest(for: item) {
             admittedDownloads.add(item)
-            // A file the request names takes the download when no other download holds it.
-            if let destination = request.destination, let entry = entry(for: item), entry.reserveDestination(destination) { return completion(destination) }
+            // A file the request names takes the download when no other download holds it. When something took its path since the agent asked, the download ends, as nobody waits for a save panel.
+            if let destination = request.destination {
+                guard !FileManager.default.fileExists(atPath: destination.path), let entry = entry(for: item), entry.reserveDestination(destination) else { return completion(nil) }
+                explicitlyNamedDownloads.add(entry)
+                return completion(destination)
+            }
             return chooseDestination(for: item, in: downloads, defaultFilename: defaultFilename, alwaysAsks: request.savesPage, completion: completion)
         }
         // What the developer tools save, as a screenshot, the user asked for there, so it goes on outside the page's gate too.
@@ -4498,10 +4563,14 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
     /// Saves in the downloads folder with an unused name, or opens a save panel when the profile is set to ask or `alwaysAsks`, as for Save Page As…: a sheet on the key window, or a panel of its own over a small window. A small window closes with its tab, which a tab that only downloads does on the next turn of the run loop, and closing would cancel a sheet on it.
     private func chooseDestination(for item: any EngineDownloadItem, in downloads: any EngineDownloads, defaultFilename: String, alwaysAsks: Bool = false, neverAsks: Bool = false,
                                    completion: @escaping (URL?) -> Void) {
-        guard let entry = entry(for: item), let preferences = runtime(owning: downloads)?.context.preferences else { return completion(nil) }
+        guard let entry = entry(for: item), var preferences = runtime(owning: downloads)?.context.preferences else { return completion(nil) }
         // A restarted transfer keeps its accepted name unless a file now occupies it.
         if let url = entry.chosenDestination, !FileManager.default.fileExists(atPath: url.path), entry.reserveDestination(url) {
             return completion(url)
+        }
+        if privateRuntimes[entry.personaID] != nil {
+            preferences.downloadFilePath = Self.savedDownloadsFolder(in: userDefaults)
+            preferences.promptForDownloadPath = userDefaults.bool(forKey: Self.asksWhereToSaveDownloadsKey)
         }
         let directory = downloadsDirectory(for: preferences)
         guard preferences.promptForDownloadPath || alwaysAsks, !neverAsks else {
@@ -4525,7 +4594,10 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
         let finish = { [weak self] (response: NSApplication.ModalResponse) in
             guard let self, response == .OK, let url = panel.url, self.entry(for: entry.item) === entry,
                   entry.item.state != .completed, entry.item.state != .cancelled else { return completion(nil) }
-            if entry.reserveDestination(url) { return completion(url) }
+            if entry.reserveDestination(url) {
+                self.explicitlyNamedDownloads.add(entry)
+                return completion(url)
+            }
             let suggested = entry.unusedDestination(for: url.lastPathComponent, in: url.deletingLastPathComponent())
             self.showDownloadPanel(for: entry, suggested: suggested, message: localized("Another download is saving to that name. Choose a different name."), completion: completion)
         }

@@ -59,6 +59,7 @@ public struct TabCloseLogEntry: Identifiable {
     public let id = UUID()
     public let date = Date()
     public let reason: TabCloseReason
+    let movedToAnotherPersona: Bool
     public let title: String
     public let url: URL?
     public let engine: EngineKind?
@@ -67,7 +68,8 @@ public struct TabCloseLogEntry: Identifiable {
     /// The engines' total of page process crashes this launch when the tab closed.
     public let sessionCrashCount: Int
 
-    @MainActor init(reason: TabCloseReason, tab: Tab, sessionCrashCount: Int) {
+    @MainActor init(reason: TabCloseReason, tab: Tab, sessionCrashCount: Int, movedToAnotherPersona: Bool = false) {
+        self.movedToAnotherPersona = movedToAnotherPersona
         self.reason = reason
         title = tab.displayTitle
         url = tab.url
@@ -78,6 +80,7 @@ public struct TabCloseLogEntry: Identifiable {
 
     /// A tab archived at restore, before it had a page.
     init(archived record: SessionSnapshot.TabRecord) {
+        movedToAnotherPersona = false
         reason = .archive
         title = record.customTitle ?? (record.title.isEmpty ? record.url?.host ?? localized("New Tab") : record.title)
         url = record.url
@@ -185,7 +188,7 @@ private struct TabCloseLogView: View {
                     .width(min: 110, ideal: 130)
                     TableColumn(localized("Reason")) { entry in
                         Text(entry.reason.title)
-                            .help(entry.reason.detail)
+                            .help(entry.movedToAnotherPersona ? localized("Moved to another Persona") : entry.reason.detail)
                     }
                     .width(min: 60, ideal: 70)
                     TableColumn(localized("Title")) { entry in

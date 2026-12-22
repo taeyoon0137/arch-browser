@@ -60,7 +60,7 @@ struct PageAreaView: View {
                 pageLayer(isPageFullscreen: isPageFullscreen, previous: retained ? previous?.tab : nil)
                     .opacity(hidden ? 0 : 1)
                     .allowsHitTesting(!retained && (previous == nil || previous?.frames != nil))
-                    .accessibilityHidden(retained)
+                    .accessibilityHidden(while: retained)
             }
         }
     }
@@ -79,11 +79,14 @@ struct PageAreaView: View {
             .modifier(PeekRecede(isCovered: isCoveredByPreview, pagesToRescale: { [weak model] in
                 model.map { Self.pagesShown(in: $0).map(\.webContents) } ?? []
             }))
-            .accessibilityHidden(windowModel.preview != nil || windowModel.agentPageExpansion != nil)
+            .accessibilityHidden(while: windowModel.preview != nil || windowModel.agentPageExpansion != nil)
             // A preview floats over the whole page area, whatever its panes.
             .overlay {
                 if let preview = windowModel.preview {
                     PagePreviewOverlay(preview: preview, prompts: session.prompts)
+                        .onReceive(preview.objectWillChange) { _ in
+                            if windowModel.preview === preview { windowModel.selectedTabChanges.objectWillChange.send() }
+                        }
                         .id(ObjectIdentifier(preview))
                 }
             }
@@ -142,7 +145,7 @@ struct PageAreaView: View {
                         .background(DevToolsSharedFrame(seesThrough: true))
                         .padding(margins)
                         .allowsHitTesting(!windowModel.shows(tab))
-                        .accessibilityHidden(windowModel.shows(tab))
+                        .accessibilityHidden(while: windowModel.shows(tab))
                 }
             }
             // A page that enters fullscreen takes the window into full screen and leaves it with the page; leaving the window's full screen ends the page's.
@@ -385,7 +388,7 @@ private struct PagePaneView: View {
                     .opacity(hidesPanels ? 0 : 1)
                     .allowsHitTesting(!hidesPanels)
                     .disabled(isCapturingRegion)
-                    .accessibilityHidden(hidesPanels)
+                    .accessibilityHidden(while: hidesPanels)
                     .animation(PromptMotion.scrim(reduceMotion: reduceMotion), value: showsCard)
                     .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindBarVisible)
                     .animation(PromptMotion.arrival(reduceMotion: reduceMotion), value: windowModel.isFindPending)
@@ -460,7 +463,7 @@ private struct PaneSlot<Page: View>: View {
                 // Leaving, the placeholder lies over the page that is back, which takes the clicks and keys.
                 ShownElsewhereView(tab: tab, closePane: shows ? nil : closePane, image: image ?? heldImage, phase: phase, isCovered: drivesCover)
                     .allowsHitTesting(!shows && !drivesCover)
-                    .accessibilityHidden(shows)
+                    .accessibilityHidden(while: shows)
                     .transition(.identity)
             }
         }
@@ -656,7 +659,7 @@ struct ShownElsewhereView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tab.shownTitle)
-        .accessibilityHidden(isCovered)
+        .accessibilityHidden(while: isCovered)
     }
 
     /// Where the page is in use, and Bring Back.

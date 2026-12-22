@@ -752,7 +752,7 @@ struct SpaceTabsView: View {
                                                                                      rowFrames: frames, emptyFolderFrames: reachableEmptyFolderFrames(at: point)) : nil
         setDropTarget(\.targetFolderID, to: folderDestination, delay: folderTargetDelay)
         // Over the page area beside the list, the pane under the pointer shows where the tab opens in split view.
-        setDropTarget(\.splitDrop, to: sidebarDrag.targetSpaceID == nil && point.x > pageFrame.maxX ? sidebarDrag.splitDrop(of: tab, at: point, in: windowModel) : nil, delay: splitTargetDelay)
+        setDropTarget(\.splitDrop, to: sidebarDrag.targetSpaceID == nil && point.x > pageFrame.maxX ? sidebarDrag.splitDrop(of: tab, at: point, in: windowModel) : nil, delay: splitTargetDelay, slides: true)
         // The row under the pointer makes room for the dragged tab, with a light haptic at each new position. A collapsed folder's selected tab does not, since the tab would join the folder and hide on release; the folder's row takes it instead. A row of the tab's own list makes room once the pointer crosses its middle, and a row of the other list, past the divider, as soon as the pointer reaches it, so the tab pins or unpins wherever it enters the other list's rows (`SidebarTabSlot.placement`). The divider ends the pinned list; the New Tab row and the empty space below it end the open list. Between them, where no row takes a pinned tab, it goes before the next open tab outside folders (`SidebarTabSlot.unpinning`).
         guard tabReorder.acceptsRow(at: point, in: list, excluding: sidebarDrag.targetFavoriteSpaceID == space.id ? sidebarDrag.favoriteBarFrames[space.id] : nil) else {
             rowDelay.cancel()
@@ -862,14 +862,19 @@ struct SpaceTabsView: View {
         SidebarTabSlot.listEnd(at: point, divider: pinnedListEndFrame, newTabRow: openFrames[Self.openListEndID], list: tabsFrame)
     }
 
-    /// Highlights a confirmed target; leaving clears it immediately without feedback.
-    private func setDropTarget<Target: Equatable>(_ keyPath: ReferenceWritableKeyPath<SidebarDragState, Target?>, to target: Target?, delay: SidebarHoverDelay<Target>) {
+    /// Highlights a confirmed target; leaving clears it immediately without feedback. A target that `slides` has one highlight, which moves straight to the next place, so that it stays the same control and a release never takes the place that the pointer left.
+    private func setDropTarget<Target: Equatable>(_ keyPath: ReferenceWritableKeyPath<SidebarDragState, Target?>, to target: Target?, delay: SidebarHoverDelay<Target>, slides: Bool = false) {
         guard sidebarDrag[keyPath: keyPath] != target else { delay.cancel(); return }
-        guard let target else {
+        if slides, target != nil, sidebarDrag[keyPath: keyPath] != nil {
             delay.cancel()
             withAnimation(.easeInOut(duration: 0.15)) { sidebarDrag[keyPath: keyPath] = target }
+            SidebarHaptics.alignment()
             return
         }
+        if sidebarDrag[keyPath: keyPath] != nil {
+            withAnimation(.easeInOut(duration: 0.15)) { sidebarDrag[keyPath: keyPath] = nil }
+        }
+        guard let target else { delay.cancel(); return }
         let item = sidebarDrag.item
         delay.offer(target) {
             guard sidebarDrag.owner == dragOwner, sidebarDrag.item == item, !sidebarDrag.isSettling else { return }
@@ -956,7 +961,7 @@ private struct CollapsedWhileDragged: ViewModifier {
                     RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ArchColor.placeholderFill(in: colorScheme, isPrivate: theme.isPrivate).opacity(isLifted ? 1 : 0))
                 }
             }
-            .accessibilityHidden(isCollapsed)
+            .accessibilityHidden(while: isCollapsed)
             .padding(.bottom, isCollapsed ? 0 : SpaceTabsView.rowSpacing)
     }
 }

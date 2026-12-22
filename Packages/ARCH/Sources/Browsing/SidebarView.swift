@@ -263,7 +263,7 @@ struct SidebarSpaceContent: View {
                                 // Follow the visible space within this Persona, stopping at either end of its group.
                                 .modifier(PersonaGridOffset(position: position, start: CGFloat(start) * width, travel: CGFloat(max(0, spaces.count - 1)) * width))
                                 .allowsHitTesting(isCurrentPersona)
-                                .accessibilityHidden(!isCurrentPersona)
+                                .accessibilityHidden(while: !isCurrentPersona)
                         }
                         GeometryReader { page in
                             HStack(alignment: .top, spacing: 0) {
@@ -274,7 +274,7 @@ struct SidebarSpaceContent: View {
                                         // Clipping alone does not keep offscreen pages from receiving clicks or accessibility actions.
                                         .allowsHitTesting(isCurrent)
                                         .accessibilityElement(children: isCurrent ? .contain : .ignore)
-                                        .accessibilityHidden(!isCurrent)
+                                        .accessibilityHidden(while: !isCurrent)
                                 }
                             }
                         }
@@ -400,7 +400,7 @@ struct SidebarColumn: View {
             LibraryPanel(session: session, windowButtons: windowButtons)
                 .frame(width: libraryWidth)
                 .allowsHitTesting(progress > 0)
-                .accessibilityHidden(progress == 0)
+                .accessibilityHidden(while: progress == 0)
             // The line sits in the middle of the gap, from below the window buttons' row to above the bottom bar, at the sidebar's spacing from each.
             Rectangle().fill(ArchColor.columnDivider).frame(width: 1)
                 .padding(.top, SidebarTopRow.topPadding(below: windowButtons) + SidebarTopRow.height + SidebarView.rowSpacing)
@@ -415,7 +415,7 @@ struct SidebarColumn: View {
                 .compositingGroup()
                 .opacity(1 - Self.displacedDimming * progress)
                 .allowsHitTesting(progress == 0)
-                .accessibilityHidden(progress > 0)
+                .accessibilityHidden(while: progress > 0)
                 .overlay {
                     if windowModel.isLibraryVisible, !isFloating {
                         Color.clear
@@ -471,7 +471,7 @@ struct SelectedTabHeaderView: View {
     let windowButtons: WindowButtonMetrics
 
     var body: some View {
-        SidebarTopRow(windowButtons: windowButtons, tab: tab)
+        SidebarTopRow(windowButtons: windowButtons)
         AddressPillView(session: session, tab: tab)
     }
 }
@@ -489,7 +489,6 @@ struct SidebarTopRow: View {
     /// Observed for the selected tab's state, which this view reads through the window model.
     @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     let windowButtons: WindowButtonMetrics
-    var tab: Tab?
 
     var body: some View {
         HStack(spacing: 4) {
@@ -497,15 +496,16 @@ struct SidebarTopRow: View {
             Spacer()
             // The navigation buttons touch and end 4 points in, as the address pill's buttons below do, so the two rows' buttons line up.
             HStack(spacing: 0) {
-                SidebarIconButton(symbol: "chevron.left", label: localized("Back"), shortcut: shortcut("goBack"), action: windowModel.goBack).disabled(!windowModel.canGoBack(in: tab))
-                SidebarIconButton(symbol: "chevron.right", label: localized("Forward"), shortcut: shortcut("goForward"), action: windowModel.goForward).disabled(tab?.canGoForward != true)
-                if tab?.isLoading == true {
+                SidebarIconButton(symbol: "chevron.left", label: localized("Back"), shortcut: shortcut("goBack"), action: windowModel.goBack).disabled(!windowModel.canGoBack)
+                SidebarIconButton(symbol: "chevron.right", label: localized("Forward"), shortcut: shortcut("goForward"), action: windowModel.goForward).disabled(!windowModel.canGoForward)
+                if windowModel.isLoadingPage {
                     SidebarIconButton(symbol: "xmark", label: localized("Stop Loading"), shortcut: shortcut("stopLoading"), action: windowModel.stopLoading)
                 } else {
                     // Disabled where Reload Page is, as under an internal page, which it does not reach.
                     ReloadButton(windowModel: windowModel, shortcut: shortcut("reload")).disabled(!windowModel.canReload)
                 }
             }
+            .background(SiteControlAnchor(windowModel: windowModel, button: \.navigationButtonsView))
         }
         .frame(height: Self.height)
         // The sidebar's margin comes on top of this, so the row starts one margin past the last traffic light.

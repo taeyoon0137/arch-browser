@@ -91,12 +91,52 @@ public enum GoogleAccountAddress {
         url.map { service(of: $0) != nil } ?? false
     }
 
-    /// Whether `host` is Google's: `google.com` or a country domain such as `google.co.kr`, or a host under one.
+    // https://www.google.com/supported_domains, and google.dev
+    private static let domains: Set<String> = [
+        "google.com", "google.ad", "google.ae", "google.com.af", "google.com.ag",
+        "google.al", "google.am", "google.co.ao", "google.com.ar", "google.as",
+        "google.at", "google.com.au", "google.az", "google.ba", "google.com.bd",
+        "google.be", "google.bf", "google.bg", "google.com.bh", "google.bi",
+        "google.bj", "google.com.bn", "google.com.bo", "google.com.br", "google.bs",
+        "google.bt", "google.co.bw", "google.by", "google.com.bz", "google.ca",
+        "google.cd", "google.cf", "google.cg", "google.ch", "google.ci",
+        "google.co.ck", "google.cl", "google.cm", "google.cn", "google.com.co",
+        "google.co.cr", "google.com.cu", "google.cv", "google.com.cy", "google.cz",
+        "google.de", "google.dj", "google.dk", "google.dm", "google.com.do",
+        "google.dz", "google.com.ec", "google.ee", "google.com.eg", "google.es",
+        "google.com.et", "google.fi", "google.com.fj", "google.fm", "google.fr",
+        "google.ga", "google.ge", "google.gg", "google.com.gh", "google.com.gi",
+        "google.gl", "google.gm", "google.gr", "google.com.gt", "google.gy",
+        "google.com.hk", "google.hn", "google.hr", "google.ht", "google.hu",
+        "google.co.id", "google.ie", "google.co.il", "google.im", "google.co.in",
+        "google.iq", "google.is", "google.it", "google.je", "google.com.jm",
+        "google.jo", "google.co.jp", "google.co.ke", "google.com.kh", "google.ki",
+        "google.kg", "google.co.kr", "google.com.kw", "google.kz", "google.la",
+        "google.com.lb", "google.li", "google.lk", "google.co.ls", "google.lt",
+        "google.lu", "google.lv", "google.com.ly", "google.co.ma", "google.md",
+        "google.me", "google.mg", "google.mk", "google.ml", "google.com.mm",
+        "google.mn", "google.com.mt", "google.mu", "google.mv", "google.mw",
+        "google.com.mx", "google.com.my", "google.co.mz", "google.com.na", "google.com.ng",
+        "google.com.ni", "google.ne", "google.nl", "google.no", "google.com.np",
+        "google.nr", "google.nu", "google.co.nz", "google.com.om", "google.com.pa",
+        "google.com.pe", "google.com.pg", "google.com.ph", "google.com.pk", "google.pl",
+        "google.pn", "google.com.pr", "google.ps", "google.pt", "google.com.py",
+        "google.com.qa", "google.ro", "google.ru", "google.rw", "google.com.sa",
+        "google.com.sb", "google.sc", "google.se", "google.com.sg", "google.sh",
+        "google.si", "google.sk", "google.com.sl", "google.sn", "google.so",
+        "google.sm", "google.sr", "google.st", "google.com.sv", "google.td",
+        "google.tg", "google.co.th", "google.com.tj", "google.tl", "google.tm",
+        "google.tn", "google.to", "google.com.tr", "google.tt", "google.com.tw",
+        "google.co.tz", "google.com.ua", "google.co.ug", "google.co.uk", "google.com.uy",
+        "google.co.uz", "google.com.vc", "google.co.ve", "google.co.vi", "google.com.vn",
+        "google.vu", "google.ws", "google.rs", "google.co.za", "google.co.zm",
+        "google.co.zw", "google.cat", "google.dev",
+    ]
+
     static func isGoogleHost(_ host: String) -> Bool {
-        let labels = host.lowercased().split(separator: ".")
-        guard let google = labels.lastIndex(of: "google") else { return false }
-        let suffix = labels[labels.index(after: google)...]
-        return (1...2).contains(suffix.count) && suffix.allSatisfy { (2...3).contains($0.count) }
+        let labels = host.lowercased().split(separator: ".", omittingEmptySubsequences: false)
+        guard let google = labels.lastIndex(of: "google"), !labels.contains("") else { return false }
+        return domains.contains(labels[google...].joined(separator: "."))
     }
 
     /// Who started a navigation from the page at `page`: the app's own load counts as outside, whatever the tab showed.
@@ -126,37 +166,34 @@ public enum GoogleAccountAddress {
     public static func explicitIndex(in url: URL) -> Int? {
         guard let service = service(of: url), let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         let isListed = !service.prefixes.isEmpty
-        if isListed, let index = split(components.path, of: service)?.index { return index }
+        if isListed, let index = split(components.percentEncodedPath, of: service)?.index { return index }
         if let value = components.queryItems?.last(where: { $0.name == "authuser" })?.value, let index = Int(value),
            (0...maximumIndex).contains(index) { return index }
-        return isListed ? nil : anySegment(in: components.path)?.index
+        return isListed ? nil : anySegment(in: components.percentEncodedPath)?.index
     }
 
     /// `url` under the account `index`: in the `/u/N/` segment where the service's address has one or Chromium names one for it, else in `authuser`. With `servicePage`, the service's start page under that account in place of a deeper `/u/N/` page, since a message or folder of one account is not another's. Nil for an address that is not a service page.
     public static func address(_ url: URL, index: Int, servicePage: Bool = false) -> URL? {
         guard let service = service(of: url), (0...maximumIndex).contains(index),
               var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        if let parts = split(components.path, of: service), parts.index != nil || !service.segmentOnlyAtPrefix || parts.rest.isEmpty {
-            components.path = parts.prefix + "u/\(index)/" + (servicePage ? "" : parts.rest)
-            if servicePage {
-                components.queryItems = nil
-                components.fragment = nil
-            } else {
-                let items = (components.queryItems ?? []).filter { $0.name != "authuser" }
-                components.queryItems = items.isEmpty ? nil : items
-            }
+        if let parts = split(components.percentEncodedPath, of: service), parts.index != nil || !service.segmentOnlyAtPrefix || parts.rest.isEmpty {
+            components.percentEncodedPath = parts.prefix + "u/\(index)/" + (servicePage ? "" : parts.rest)
+        } else if service.prefixes.isEmpty, let segment = anySegment(in: components.percentEncodedPath) {
+            components.percentEncodedPath = segment.before + "/u/\(index)/" + (servicePage ? "" : segment.after)
+        } else {
+            // The encoded items keep a value such as `c%2B%2B` as it is; `queryItems` would write it as `c++`, which means spaces.
+            var items = (components.percentEncodedQueryItems ?? []).filter { $0.name != "authuser" }
+            items.append(URLQueryItem(name: "authuser", value: String(index)))
+            components.percentEncodedQueryItems = items
             return components.url
         }
-        // A page of an unlisted host that already has a segment keeps its form.
-        if service.prefixes.isEmpty, let segment = anySegment(in: components.path) {
-            components.path = segment.before + "/u/\(index)/" + segment.after
-            let items = (components.queryItems ?? []).filter { $0.name != "authuser" }
-            components.queryItems = items.isEmpty ? nil : items
-            return components.url
+        if servicePage {
+            components.queryItems = nil
+            components.fragment = nil
+        } else {
+            let items = (components.percentEncodedQueryItems ?? []).filter { $0.name != "authuser" }
+            components.percentEncodedQueryItems = items.isEmpty ? nil : items
         }
-        var items = (components.queryItems ?? []).filter { $0.name != "authuser" }
-        items.append(URLQueryItem(name: "authuser", value: String(index)))
-        components.queryItems = items
         return components.url
     }
 
@@ -303,6 +340,18 @@ public enum GoogleAccountList {
 
 /// Each Persona's current Google account and, in memory, its signed-in accounts. The session owns one. The current index of each Persona is kept in `google-accounts.json` in the app's data folder, which no sync carries; the account lists are read again after each launch.
 @MainActor public final class GoogleAccounts: ObservableObject {
+    // The engine creates the page before its tab exists. Hand its rewritten address to that tab exactly once.
+    private let initialRequests = NSMapTable<AnyObject, NSURL>(keyOptions: [.weakMemory, .objectPointerPersonality], valueOptions: .strongMemory)
+
+    func rememberRequest(_ url: URL, for page: any EngineWebContents) {
+        initialRequests.setObject(url as NSURL, forKey: page)
+    }
+
+    func takeRequest(for page: any EngineWebContents) -> URL? {
+        defer { initialRequests.removeObject(forKey: page) }
+        return initialRequests.object(forKey: page) as URL?
+    }
+
     /// The defaults key of the switch in Settings ▸ Websites. On by default.
     public static let enabledKey = "GoogleAccounts.keepsAccount"
 
@@ -361,7 +410,7 @@ public enum GoogleAccountList {
 
     /// Where a tab's navigation goes to keep the Persona's account (`GoogleAccountAddress.destination(for:currentIndex:source:)`), or nil to let it go where it asked. Only a navigation of the tab's own page asks: a redirect, a move in the history, and a reload go where they lead.
     func destination(for action: EngineNavigationAction, from page: URL?, in personaID: UUID) -> URL? {
-        guard isEnabled, action.disposition == .currentTab, !action.isRedirect, !action.isHistoryNavigation else { return nil }
+        guard isEnabled, action.isPlainGET, action.disposition == .currentTab, !action.isRedirect, !action.isHistoryNavigation else { return nil }
         return GoogleAccountAddress.destination(for: action.url, currentIndex: currentIndex(in: personaID),
                                                 source: GoogleAccountAddress.source(page: page, isAppLoad: action.isAppLoad))
     }
@@ -405,7 +454,7 @@ public enum GoogleAccountList {
     public func refresh(_ personaID: UUID, engine: EngineKind? = nil) {
         guard readers[personaID] == nil, let runtime = runtime?(personaID, engine) else { return }
         staleLists.remove(personaID)
-        if case .loaded = lists[personaID] {} else { lists[personaID] = .loading }
+        if lists[personaID] == nil { lists[personaID] = .loading }
         let reader = GoogleAccountListReader(runtime: runtime) { [weak self] accounts in
             guard let self else { return }
             readers[personaID] = nil

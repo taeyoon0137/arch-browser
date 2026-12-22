@@ -12,6 +12,7 @@ struct PromptCard: View {
     /// Whether the card arrives now for the first time, when a failed login shakes it.
     let isArriving: Bool
     let takesFocusOnAppear: Bool
+    var canFocusOnAppear: () -> Bool = { true }
     /// Each change asks the card to take the focus.
     let focusRequests: Int
     let onFocusChange: (Bool) -> Void
@@ -70,7 +71,9 @@ struct PromptCard: View {
         }
         .onChange(of: focusRequests) { takeFocus() }
         .onAppear {
-            if takesFocusOnAppear { DispatchQueue.main.async { takeFocus() } }
+            if takesFocusOnAppear {
+                DispatchQueue.main.async { if canFocusOnAppear() { takeFocus() } }
+            }
             if isArriving, content.shakesOnArrival, !reduceMotion {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { withAnimation(PromptMotion.shake) { shakes += 1 } }
             }

@@ -62,12 +62,18 @@ import Foundation
         return answerNow.map(Decision.now) ?? .later
     }
 
-    private func confirmWork(asked: Work?, answer: @escaping (Bool) -> Void) {
+    private func confirmWork(asked: Work?, saveResolved: Bool = false, answer: @escaping (Bool) -> Void) {
         let current = work()
-        guard !current.isEmpty, asked.map(current.exceeds) ?? true else { return save(answer) }
+        guard !current.isEmpty, asked.map(current.exceeds) ?? true else {
+            if saveResolved { return answer(true) }
+            return save { [weak self] quits in
+                guard quits, let self else { return answer(false) }
+                confirmWork(asked: asked, saveResolved: true, answer: answer)
+            }
+        }
         ask(current) { [weak self] quits in
             guard quits, let self else { return answer(false) }
-            confirmWork(asked: current, answer: answer)
+            confirmWork(asked: current, saveResolved: saveResolved, answer: answer)
         }
     }
 }

@@ -413,8 +413,7 @@ struct FavoritesGridView: View {
 
     private func tile(_ favorite: Favorite, selected: Favorite.ID?, collapsed: Bool) -> some View {
         FavoriteTileView(favorite: favorite, isActive: favorite.id == selected, isOpen: session.hasOpenPage(favorite),
-                         prompts: session.prompts, tab: session.favoriteTabs[favorite.id],
-                         storedIcon: session.siteIcons.icon(for: favorite.url, in: personaID))
+                         prompts: session.prompts, tab: session.favoriteTabs[favorite.id], icons: session.siteIcons)
             .overlay {
                 if let acting = session.agents?.acting, let tab = session.favoriteTabs[favorite.id] {
                     AgentActingGlow(acting: acting, tabID: tab.id, cornerRadius: 10)
@@ -444,7 +443,7 @@ struct FavoritesGridView: View {
             }) { updateGap(at: $0) })
             .modifier(ShiftHoverPreview { if sidebarDrag.item == nil { windowModel.previewFavorite(favorite) } })
             .frame(width: collapsed ? 0 : nil, height: collapsed ? 0 : nil)
-            .accessibilityHidden(collapsed)
+            .accessibilityHidden(while: collapsed)
     }
 
     /// The dragged tile keeps its view while its slot opens, moves, or closes.
@@ -486,8 +485,8 @@ struct FavoriteTileView: View {
     @ObservedObject var prompts: TabPromptQueue
     /// The favorite's open tab. Its playback bars observe it independently of the grid's session updates.
     let tab: Tab?
-    /// The icon a page of the favorite's site showed before (`SiteIconStore`), used before any download.
-    var storedIcon: NSImage?
+    /// The icons that this tile and the pages of its site showed before, used before any download.
+    let icons: SiteIconStore
     private var tabID: UUID? { tab?.id }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.archControlColors) private var controlColors
@@ -551,6 +550,7 @@ struct FavoriteTileView: View {
             }
             // The open tab's page can change its icon after the tile drew the one it had; a page of the favorite's site replaces it, as it replaces the stored icon.
             .onReceive(tabIcons, perform: takeTabIcon)
+            .onChange(of: icon) { if let icon { icons.remember(icon, onTileOf: favorite) } }
     }
 
     private var tabIcons: AnyPublisher<NSImage?, Never> {
@@ -567,12 +567,12 @@ struct FavoriteTileView: View {
         guard icon == nil else { return }
         let url = favorite.url
         iconURL = url
-        if let storedIcon {
-            icon = storedIcon
+        if let shown = icons.icon(for: favorite) {
+            icon = shown
             return
         }
         FaviconLoader.loadPageIcon(for: url) { image in
-            if iconURL == url { icon = image }
+            if iconURL == url, icon == nil { icon = image }
         }
     }
 }

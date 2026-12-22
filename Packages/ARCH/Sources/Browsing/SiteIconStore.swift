@@ -8,6 +8,8 @@ import Foundation
 public final class SiteIconStore {
     private let directory: URL
     private var icons: [UUID: [String: NSImage]] = [:]
+    /// The icon each pinned tile shows and the address it shows it for, by Persona. Two pins of one host can show icons of their own, which the store by host cannot tell apart.
+    private var tiles: [UUID: [Favorite.ID: (url: URL, icon: NSImage)]] = [:]
     /// Hosts with no file, so that a row redrawing does not read the disk again.
     private var missing: [UUID: Set<String>] = [:]
     /// The stored image data by host, so that a page reporting the same icon again writes nothing.
@@ -38,6 +40,17 @@ public final class SiteIconStore {
         icons[persona, default: [:]][host] = icon
         written[persona, default: [:]][host] = data
         return icon
+    }
+
+    /// The icon that the favorite's tile last showed, for a tile drawn again and for its drag, or else its host's stored icon.
+    func icon(for favorite: Favorite) -> NSImage? {
+        if let tile = tiles[favorite.resolvedPersonaID]?[favorite.id], tile.url == favorite.url { return tile.icon }
+        return icon(for: favorite.url, in: favorite.resolvedPersonaID)
+    }
+
+    /// Keeps `icon` as the one the favorite's tile shows, until Arch quits.
+    func remember(_ icon: NSImage, onTileOf favorite: Favorite) {
+        tiles[favorite.resolvedPersonaID, default: [:]][favorite.id] = (favorite.url, icon)
     }
 
     /// Stores `icon` as the icon of `url`'s host in the Persona, scaled to fit `pixelSize`.
@@ -71,6 +84,7 @@ public final class SiteIconStore {
     @discardableResult
     func removeAll(ofPersona persona: UUID) -> Bool {
         icons[persona] = nil
+        tiles[persona] = nil
         written[persona] = nil
         missing[persona] = nil
         let folder = folder(persona)

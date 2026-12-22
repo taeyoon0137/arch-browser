@@ -27,6 +27,7 @@ enum GoogleAccountText {
 struct GoogleAccountTabLayer: View {
     @ObservedObject var accounts: GoogleAccounts
     @ObservedObject var tab: Tab
+    @EnvironmentObject private var windowModel: BrowserWindowModel
     @ObservedObject private var model: GoogleAccountTabModel
     /// Whether something over the pane's top hides the tab: a prompt card, or the tab-in-use banner.
     let isSuppressed: Bool
@@ -67,6 +68,7 @@ struct GoogleAccountTabLayer: View {
     }
 
     var body: some View {
+        let suppressed = isSuppressed || windowModel.regionCaptureTabID == tab.id
         if isEnabled, tab.googleAccounts != nil, GoogleAccountAddress.isServicePage(tab.url), hasSignedInAccount {
             let current = accounts.currentIndex(in: tab.personaID)
             PageHangingLayer { size in
@@ -79,17 +81,17 @@ struct GoogleAccountTabLayer: View {
             }
             .opacity(model.isHidden ? 0 : 1)
             .allowsHitTesting(!model.isHidden)
-            .accessibilityHidden(model.isHidden)
+            .accessibilityHidden(while: model.isHidden)
             .animation(reduceMotion ? nil : PromptMotion.arrival(reduceMotion: false), value: model.shape)
             .animation(reduceMotion ? nil : PromptMotion.scrim(reduceMotion: false), value: model.isHidden)
             .onAppear {
-                model.setHidden(isSuppressed)
+                model.setHidden(suppressed)
                 model.paneDidAppear(isServicePage: true, account: current)
                 DispatchQueue.main.async {
                     withAnimation(reduceMotion ? nil : PromptMotion.arrival(reduceMotion: false)) { isPlaced = true }
                 }
             }
-            .onChange(of: isSuppressed) { _, suppressed in model.setHidden(suppressed) }
+            .onChange(of: suppressed) { _, suppressed in model.setHidden(suppressed) }
             .onChange(of: model.shape) { _, shape in
                 if shape == .list { accounts.refreshIfOld(tab.personaID, engine: tab.engineKind) }
             }
@@ -117,29 +119,29 @@ struct GoogleAccountTabLayer: View {
         let label = GoogleAccountTabLabel(index: current, caption: caption, name: name, isListOpen: isOpen, maxWidth: maxWidth)
             .foregroundStyle(mark.color)
         return VStack(spacing: 0) {
-            ZStack {
-                Button(action: toggleList) {
+            Button(action: toggleList) {
+                ZStack {
                     label
                         .frame(width: contentWidth, height: Self.tabHeight)
-                        .contentShape(Rectangle())
+                        // The bar's label leaves quickly as the card opens, so it never shows over the card's title.
+                        .opacity(isOpen ? 0 : 1)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isOpen)
+                    Text("Google Account", bundle: .module)
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: listWidth - 2 * GoogleAccountListContent.inset - 16, height: Self.tabHeight, alignment: .leading)
+                        .frame(width: contentWidth, height: Self.tabHeight)
+                        .opacity(isOpen ? 1 : 0)
                 }
-                .buttonStyle(.archPlain)
-                .help(localized("Google Account: \(name)"))
-                .accessibilityLabel(localized("Google Account: \(name)"))
-                .accessibilityHidden(!isGrown || isOpen)
-                // The bar's label leaves quickly as the card opens, so it never shows over the card's title.
-                .opacity(isOpen ? 0 : 1)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isOpen)
-                .allowsHitTesting(!isOpen)
-                // Opened, the surface is a card, and its first line is the card's title where the bar's label was.
-                Text("Google Account", bundle: .module)
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: listWidth - 2 * GoogleAccountListContent.inset - 16, height: Self.tabHeight, alignment: .leading)
-                    .frame(width: contentWidth, height: Self.tabHeight)
-                    .opacity(isOpen ? 1 : 0)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityHidden(!isOpen)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.archPlain)
+            // The help is also what VoiceOver reads after the name, so the open card's title keeps its name.
+            .help(isOpen ? localized("Close") : localized("Google Account: \(name)"))
+            .accessibilityLabel(isOpen ? localized("Google Account") : localized("Google Account: \(name)"))
+            .accessibilityAddTraits(isOpen ? .isHeader : [])
+            .accessibilityHidden(while: !isGrown)
+            // In front of the list, whose scroll view reaches up under the window's title bar and so over this row, where it would take the click.
+            .zIndex(1)
             GoogleAccountListContent(accounts: accounts, tab: tab, current: current, maxRowsHeight: maxRowsHeight) { index in
                 model.closeList()
                 switchAccount(index)
@@ -148,7 +150,7 @@ struct GoogleAccountTabLayer: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
             .opacity(isOpen ? 1 : 0)
             .allowsHitTesting(isOpen)
-            .accessibilityHidden(!isOpen)
+            .accessibilityHidden(while: !isOpen)
         }
         .frame(width: contentWidth)
         .fixedSize(horizontal: false, vertical: true)

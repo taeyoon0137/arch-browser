@@ -49,7 +49,7 @@ struct PictureInPictureVisibility {
         weak var contents: (any EngineWebContents)?
         weak var sourceWindow: NSWindow?
     }
-    private var waitingInOtherWindow: Waiting?
+    private var waitingInOtherWindow: [Waiting] = []
     private var canStart: (any EngineWebContents, (any EngineWebContents)?) -> Bool = { _, _ in true }
     /// Whether a browser window other than the active one still shows the page inline, as after the user moves to another visible window.
     var showsInOtherWindow: (any EngineWebContents) -> Bool = { _ in false }
@@ -125,36 +125,33 @@ struct PictureInPictureVisibility {
         var sourceWindow = previouslyFocusedWindow ?? previous?.view.window
         previouslyFocused = isVisible ? selected : nil
         previouslyFocusedWindow = isVisible ? selected?.view.window : nil
-        if !enabled || (isVisible && selected === pendingDeparture?.contents) { pendingDeparture = nil }
+        if let pendingDeparture, !enabled || isInline(pendingDeparture.contents) { self.pendingDeparture = nil }
+        waitingInOtherWindow.removeAll { !enabled || $0.contents == nil || (isVisible && $0.contents === selected) }
         // Native reports can arrive after the entry result. Only a presentation observed active can be retired from its later inactive report.
         if let request {
             if request.contents.isInPictureInPicture { request.hasObservedActive = true }
             else if request.hasObservedActive && !request.isStarting && !request.isStopping { self.request = nil }
         }
-        if let request, !enabled || (isVisible && selected === request.contents) { stop(request) }
+        if let request, !enabled || isInline(request.contents) { stop(request) }
         // A timed-out entry can arrive later and fail its first exit after Swift released the request.
         // The engine's ownership check makes these retries harmless for manual and page presentations.
-        if !enabled {
-            for contents in activePresentations where contents !== selected { stopUntracked(contents) }
+        for contents in activePresentations where contents !== selected && (!enabled || showsInOtherWindow(contents)) {
+            stopUntracked(contents)
         }
         if !enabled || isVisible, let selected { stopUntracked(selected) }
-        if let waiting = waitingInOtherWindow?.contents {
-            if !enabled || (isVisible && selected === waiting) { waitingInOtherWindow = nil }
-            else if !showsInOtherWindow(waiting), previous == nil || (isVisible && selected === previous) {
-                previous = waiting
-                sourceWindow = waitingInOtherWindow?.sourceWindow ?? waiting.view.window
-                waitingInOtherWindow = nil
-            }
-        } else {
-            waitingInOtherWindow = nil
+        guard enabled else { return }
+        if let page = previous, showsInOtherWindow(page), !page.isInPictureInPicture,
+           !waitingInOtherWindow.contains(where: { $0.contents === page }) {
+            waitingInOtherWindow.append(Waiting(contents: page, sourceWindow: sourceWindow))
         }
-        guard enabled, let previous,
-              !previous.isInPictureInPicture || (request?.shouldStop == true && request?.contents === previous),
-              !isVisible || selected !== previous else { return }
-        if showsInOtherWindow(previous) {
-            waitingInOtherWindow = Waiting(contents: previous, sourceWindow: sourceWindow)
-            return
+        if previous == nil || previous.map(isInline) == true {
+            // Until a start answers, the pages that left view stay in the list, where `finished` finds them if it fails.
+            if let request, request.isStarting, !request.shouldStop { return }
+            guard let departure = takeDeparture() else { return }
+            previous = departure.contents
+            sourceWindow = departure.sourceWindow
         }
+        guard let previous, !previous.isInPictureInPicture || (request?.shouldStop == true && request?.contents === previous) else { return }
         if let request {
             // A quick return and second departure waits for the first request to finish stopping. An inactive report without an observed start is also reconciled through the owned stop, rather than abandoning an entry whose native report was late.
             guard request.shouldStop || (!request.isStarting && !request.contents.isInPictureInPicture),
@@ -166,13 +163,28 @@ struct PictureInPictureVisibility {
         }
     }
 
+    /// Whether a window shows the page: the active one, as of the last update, or another.
+    private func isInline(_ page: any EngineWebContents) -> Bool {
+        previouslyFocused === page || showsInOtherWindow(page)
+    }
+
+    /// Takes the page left last among the waiting ones that no window shows any more.
+    private func takeDeparture() -> Departure? {
+        for (index, waiting) in waitingInOtherWindow.enumerated().reversed() {
+            guard let page = waiting.contents, !isInline(page), !page.isInPictureInPicture else { continue }
+            waitingInOtherWindow.remove(at: index)
+            return Departure(contents: page, sourceWindow: waiting.sourceWindow ?? page.view.window)
+        }
+        return nil
+    }
+
     private func stopUntracked(_ contents: any EngineWebContents) {
         guard contents !== request?.contents, contents.isInPictureInPicture else { return }
         contents.setAutomaticPictureInPicture(false, sourceWindow: nil) { _ in }
     }
 
     private func start(_ contents: any EngineWebContents, sourceWindow: NSWindow?, afterStopping stopped: (any EngineWebContents)? = nil) {
-        guard (!contents.isInPictureInPicture || contents === stopped), canStart(contents, stopped) else { return }
+        guard !showsInOtherWindow(contents), (!contents.isInPictureInPicture || contents === stopped), canStart(contents, stopped) else { return }
         let pending = Request(contents)
         request = pending
         contents.setAutomaticPictureInPicture(true, sourceWindow: sourceWindow) { [weak self, weak pending] started in
@@ -185,6 +197,9 @@ struct PictureInPictureVisibility {
                 else if !pending.isStopping { self.finished(pending, stopped: false) }
             } else if !started {
                 self.finished(pending, stopped: false)
+            } else {
+                // Only one page shows in picture in picture, so ending this one later must not start another that left view before.
+                self.waitingInOtherWindow.removeAll { $0.contents.map(self.isInline) != true }
             }
         }
     }
@@ -205,7 +220,7 @@ struct PictureInPictureVisibility {
         // A refused exit still belongs to us. A later return or settings change may retry it.
         if pending.shouldStop && !stopped && pending.contents.isInPictureInPicture { return }
         request = nil
-        guard let next = pendingDeparture else { return }
+        guard let next = pendingDeparture ?? takeDeparture() else { return }
         pendingDeparture = nil
         start(next.contents, sourceWindow: next.sourceWindow, afterStopping: stopped ? pending.contents : nil)
     }
@@ -213,7 +228,7 @@ struct PictureInPictureVisibility {
     /// Replacing a selected tab's engine keeps its focus without creating a departure from the old page.
     func contentsWillBeReplaced(_ contents: any EngineWebContents, with replacement: any EngineWebContents) {
         if previouslyFocused === contents { previouslyFocused = replacement }
-        if waitingInOtherWindow?.contents === contents { waitingInOtherWindow?.contents = replacement }
+        if let index = waitingInOtherWindow.firstIndex(where: { $0.contents === contents }) { waitingInOtherWindow[index].contents = replacement }
     }
 
     /// The engine has closed or replaced this page and owns ending its native presentations.
@@ -223,7 +238,7 @@ struct PictureInPictureVisibility {
             previouslyFocusedWindow = nil
         }
         if pendingDeparture?.contents === contents { pendingDeparture = nil }
-        if waitingInOtherWindow?.contents === contents { waitingInOtherWindow = nil }
+        waitingInOtherWindow.removeAll { $0.contents === contents }
         if let request, request.contents === contents { finished(request, stopped: true) }
     }
 
@@ -232,7 +247,7 @@ struct PictureInPictureVisibility {
         if let contents = window.selectedTab?.webContents {
             if previouslyFocused === contents { previouslyFocused = nil }
             if pendingDeparture?.contents === contents { pendingDeparture = nil }
-            if waitingInOtherWindow?.contents === contents { waitingInOtherWindow = nil }
+            waitingInOtherWindow.removeAll { $0.contents === contents }
         }
         if let request, window.shownTabIDs.contains(where: { id in window.session.allTabs.first { $0.id == id }?.webContents === request.contents }) {
             stop(request)

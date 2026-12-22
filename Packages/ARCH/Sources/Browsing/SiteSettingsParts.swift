@@ -158,10 +158,12 @@ struct ExtensionActionIcon: View {
         .buttonStyle(SiteTileStyle(isHovering: isHovering && isEnabled))
         .opacity(isEnabled ? 1 : 0.4)
         .onHover { isHovering = $0 }
-        .help(title == name ? title : "\(title) \u{2014} \(name)")
-        .accessibilityLabel(title)
+        .help(actionLabel)
+        .accessibilityLabel(actionLabel)
         .accessibilityValue(badge ?? "")
     }
+
+    private var actionLabel: String { title == name ? title : "\(title) \u{2014} \(name)" }
 
     private var iconView: some View {
         Group {

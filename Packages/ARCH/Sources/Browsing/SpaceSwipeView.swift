@@ -111,10 +111,11 @@ final class SpaceSwipeNSView: NSView {
             ownsSwipe = true
         }
         let interval = event.timestamp - lastTimestamp
-        if interval > 0, deltaX != 0 {
-            velocity = velocity * 0.6 + deltaX / CGFloat(interval) * 0.4
+        if interval > 0.1 { velocity = 0 }
+        if deltaX != 0 {
+            if interval > 0 { velocity = velocity * 0.6 + deltaX / CGFloat(interval) * 0.4 }
+            lastTimestamp = event.timestamp
         }
-        lastTimestamp = event.timestamp
         if isEnding {
             // A cancelled gesture returns to the starting position.
             onEnd?(event.phase == .cancelled ? 0 : travel.width, event.phase == .cancelled ? 0 : velocity)

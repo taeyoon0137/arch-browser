@@ -96,11 +96,15 @@ public struct SiteRuleSite: Equatable, Hashable, Sendable {
     func matches(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
               let candidate = url.host.map(Self.normalizedHost) else { return false }
-        let isOwnSite = candidate == host || (!Self.isExactHost(host) && !Self.isExactHost(candidate) && SiteEquivalents.areSameSite(candidate, host))
+        let isOwnSite = sharesHost(with: candidate)
         let matchesHost = isOwnSite || (includesSubdomains && candidate.hasSuffix(".\(host)"))
         guard matchesHost else { return false }
         let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
         return pathPrefix.isEmpty || path == pathPrefix || path.hasPrefix(pathPrefix + "/")
+    }
+
+    func sharesHost(with candidate: String) -> Bool {
+        candidate == host || (!Self.isExactHost(host) && !Self.isExactHost(candidate) && SiteEquivalents.areSameSite(candidate, host))
     }
 
     static func normalizedHost(_ value: String) -> String {

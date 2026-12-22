@@ -188,7 +188,7 @@ struct AgentPageExpansionOverlay: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(tab.shownTitle)
-        .accessibilityHidden(!isExpanded)
+        .accessibilityHidden(while: !isExpanded)
         .onAppear {
             if expansion?.sourceRectInWindow == nil || reduceMotion {
                 appeared = true

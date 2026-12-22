@@ -32,6 +32,7 @@ import Terminal
     private var sync: SyncController?
     /// Sparkle's updater, in an app bundle made with the update signing key (`docs/updates.md`).
     private var updates: AppUpdates?
+    private let fieldFocus = WindowFieldFocus()
     /// Registered for remote notifications while sync runs or the release notice is on (`docs/updates.md`, Release notice).
     private let remoteNotifications = RemoteNotificationRegistration(register: { NSApp.registerForRemoteNotifications() },
                                                                      unregister: { NSApp.unregisterForRemoteNotifications() })
@@ -461,6 +462,7 @@ import Terminal
 
     /// A Dock click opens a main window where the last one was while Settings, History, or another of the app's windows keeps the app running without one. Otherwise AppKit brings the windows forward as usual.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        guard session != nil else { return nil }
         let menu = NSMenu()
         let regular = menu.addItem(withTitle: localized("New Window"), action: #selector(newWindow), keyEquivalent: "")
         regular.target = self
@@ -1115,6 +1117,8 @@ import Terminal
         if let action = item.action, !WindowCards.allowsCommand(action, on: activeWindow?.nsWindow, windowIndependent: Self.windowIndependentActions) {
             return false
         }
+        // Reopening acts on the sidebar target, so from a small window it waits for that window's card too, which ⌘Z's monitor leaves to this check.
+        if item.action == #selector(reopenClosedTab), WindowCards.isShowing(on: session?.lastMainWindow?.nsWindow) { return false }
         if activeWindow?.isPrivate == true {
             let unavailable: [Selector] = [#selector(newSpace), #selector(nextSpace), #selector(previousSpace),
                 #selector(newPersona), #selector(renamePersona), #selector(deletePersona), #selector(mergePersona),
@@ -1307,6 +1311,8 @@ import Terminal
             guard let self, let session = self.session, session.activeWindow?.isPrivate != true, session.undoableCloseCount > 0 else { return event }
             let pressed = KeyShortcut(event: event)
             if pressed != nil, pressed == self.undoItem.flatMap(KeyShortcut.init(menuItem:)) {
+                guard !WindowCards.isShowing(on: session.activeWindow?.nsWindow),
+                      !WindowCards.isShowing(on: session.lastMainWindow?.nsWindow) else { return event }
                 self.reopenClosedTab()
                 CommandKeyState.shared.noteCommandUse()
                 return nil
@@ -1383,7 +1389,8 @@ import Terminal
         }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, !isReleasingPress, event.timestamp != releasedTimestamp else { return event }
-            guard let shortcut = doublePressShortcut(of: event), !event.isARepeat else {
+            guard let shortcut = doublePressShortcut(of: event), !event.isARepeat,
+                  !WindowCards.isShowing(on: (session.activeWindow ?? session.lastMainWindow)?.nsWindow) else {
                 releaseHeldPress()
                 shortcutPresses.reset()
                 lastShortcut = nil
@@ -1417,6 +1424,11 @@ import Terminal
                 case .number:
                     // The menu selects the tab at once; the window it acts on is kept for a second press.
                     numberPressWindow = frontSidebarTarget()
+                    if WindowCards.isShowing(on: numberPressWindow?.nsWindow) {
+                        shortcutPresses.reset()
+                        lastShortcut = nil
+                        numberPressWindow = nil
+                    }
                     return event
                 }
             case .second:
@@ -1437,6 +1449,7 @@ import Terminal
                 case .number(let number):
                     let window = numberPressWindow ?? frontSidebarTarget()
                     numberPressWindow = nil
+                    guard !WindowCards.isShowing(on: window.nsWindow) else { return event }
                     window.undoLastNumberShortcut()
                     window.switchToSpace(numbered: number)
                 }
@@ -1477,6 +1490,7 @@ import Terminal
             guard let session = self?.session else { return event }
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if event.keyCode == 48, modifiers == .control || modifiers == [.control, .shift], let windowModel = session.window(for: event.window), windowModel.kind == .main {
+                guard !WindowCards.isShowing(on: windowModel.nsWindow) else { return event }
                 let backward = modifiers.contains(.shift)
                 if windowModel.isTabSwitcherVisible {
                     windowModel.moveTabSwitcherHighlight(backward: backward)
@@ -1492,7 +1506,10 @@ import Terminal
         }
         NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
             if let session = self?.session, !event.modifierFlags.contains(.control) {
-                session.windows.filter(\.isTabSwitcherVisible).forEach { $0.commitTabSwitcher() }
+                for window in session.windows where window.isTabSwitcherVisible {
+                    if WindowCards.isShowing(on: window.nsWindow) { window.cancelTabSwitcher() }
+                    else { window.commitTabSwitcher() }
+                }
             }
             return event
         }

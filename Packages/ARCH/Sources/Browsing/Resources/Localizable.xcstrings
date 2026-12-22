@@ -41,6 +41,16 @@
         }
       }
     },
+    "Moved to another Persona" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다른 Persona로 이동됨"
+          }
+        }
+      }
+    },
     "Pop-ups and links to other apps on WebKit" : {
       "localizations" : {
         "ko" : {

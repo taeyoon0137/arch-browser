@@ -153,7 +153,17 @@ struct SidebarDropTarget: ViewModifier {
                 }
             }
             .onDrop(of: Self.types, isTargeted: $isTargeted) { providers in
-                Self.loadURLs(from: providers) { urls in urls.forEach { windowModel.openTab(url: $0) } }
+                let window = windowModel
+                let spaceID = window.currentSpaceID
+                Self.loadURLs(from: providers) { [weak window, weak session = window.session] urls in
+                    guard let session, session.spaces.contains(where: { $0.id == spaceID }) else { return }
+                    // The addresses can arrive after the user has gone on to another space, where the tabs then open behind.
+                    if let window, window.currentSpaceID == spaceID, session.windows.contains(where: { $0 === window }) {
+                        urls.forEach { window.openTab(url: $0) }
+                    } else {
+                        urls.forEach { session.openTab(url: $0, in: spaceID, select: false) }
+                    }
+                }
                 return true
             }
     }

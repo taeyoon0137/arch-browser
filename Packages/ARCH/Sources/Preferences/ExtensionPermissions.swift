@@ -422,7 +422,7 @@ struct PermissionLineRow: View {
             Image(systemName: line.symbol)
                 .foregroundStyle(line.isUnknown ? AnyShapeStyle(ArchColor.warning) : AnyShapeStyle(.secondary))
                 .accessibilityLabel(line.isUnknown ? localized("Warning") : "")
-                .accessibilityHidden(!line.isUnknown)
+                .accessibilityHidden(while: !line.isUnknown)
         }
     }
 }
