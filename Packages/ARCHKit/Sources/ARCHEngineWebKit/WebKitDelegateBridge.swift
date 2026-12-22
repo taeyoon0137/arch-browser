@@ -172,12 +172,12 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         return navigationAction.targetFrame == nil ? .newForegroundTab : .currentTab
     }
 
-    /// The origin of the frame that started a navigation, as an address with an empty path, or nil when the origin is opaque or unknown, which leaves its protocol empty.
+    /// The origin of the frame that started a navigation, as an address with the path `/`, or nil when the origin is opaque or unknown, which leaves its protocol empty.
     private static func sourceOrigin(of navigationAction: WKNavigationAction) -> URL? {
         address(of: navigationAction.sourceFrame.securityOrigin)
     }
 
-    /// A security origin as an address with an empty path, or nil when the origin is opaque or unknown, which leaves its protocol empty.
+    /// A security origin as an address with the path `/`, or nil when the origin is opaque or unknown, which leaves its protocol empty.
     private static func address(of origin: WKSecurityOrigin) -> URL? {
         guard !origin.protocol.isEmpty else { return nil }
         let port = origin.port == 0 ? "" : ":\(origin.port)"

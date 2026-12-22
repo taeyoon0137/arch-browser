@@ -21,7 +21,7 @@ public struct EngineFileChooserRequest: Equatable, Sendable {
     public var acceptedTypes: [String]
     /// The file name the page suggests for `save`, without a folder; nil for the other modes.
     public var suggestedName: String?
-    /// The origin of the frame that asks, which receives the files, as an address with an empty path. Nil when the engine cannot tell, as Chromium cannot, whose chooser names no frame, and for an origin without a host, such as a sandboxed or `data:` frame's.
+    /// The origin of the frame that asks, which receives the files, as an address with the path `/`. Nil when the engine cannot tell, as Chromium cannot, whose chooser names no frame, and for an origin without a host, such as a sandboxed or `data:` frame's.
     public var origin: URL?
     /// The origin of the page the tab shows, from the address its main frame committed, never from one it is still loading, which the page can start; nil when unknown or without a host. A panel names who asks from `origin` and this, not from the tab's address.
     public var pageOrigin: URL?
@@ -41,7 +41,7 @@ public struct EngineFileChooserRequest: Equatable, Sendable {
         self.pageOrigin = pageOrigin.flatMap(Self.origin(of:))
     }
 
-    /// An address's scheme, host, and port with an empty path, or nil for an address without a host, as `about:`, `data:`, `blob:`, and `file:` addresses are.
+    /// An address's scheme, host, and port with the path `/`, or nil for an address without a host, as `about:`, `data:`, `blob:`, and `file:` addresses are.
     private static func origin(of url: URL) -> URL? {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true), components.scheme != nil,
               let host = components.host, !host.isEmpty else { return nil }
