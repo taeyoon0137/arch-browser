@@ -29,8 +29,10 @@ struct WebContentsHostView: NSViewRepresentable {
     }
 
     func updateNSView(_ container: ContainerView, context: Context) {
-        container.layer?.cornerRadius = cornerRadius
-        container.layer?.maskedCorners = corners.layerCorners
+        // A simulated device's page floats apart from docked tools and rounds every corner at the device's radius (`DeviceSimulationSpace`).
+        let deviceRadius = context.environment.devicePageCornerRadius
+        container.layer?.cornerRadius = deviceRadius ?? cornerRadius
+        container.layer?.maskedCorners = deviceRadius != nil ? PageFrameCorners.all.layerCorners : corners.layerCorners
         container.onClick = onClick
         container.hidesPageFromAccessibility = hidesPageFromAccessibility
         container.setContentView(contentView)

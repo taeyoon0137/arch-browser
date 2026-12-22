@@ -93,6 +93,12 @@ public final class DevToolsDock: ObservableObject {
     /// Whether the tools paint no surface of their own (`EngineDevTools.showsViewBehind`), so that the window's background shows through them; otherwise they paint the window's surface token.
     var showsWindowBehind: Bool { devTools?.showsViewBehind ?? false }
 
+    /// Whether the strip offers the device preview's toggle: the tools' own toolbar shows none.
+    var stripShowsDevicePreviewToggle: Bool { devTools?.showsDevicePreviewToggle != true }
+
+    /// The device preview settings of the tools this dock follows: each tab's tools own theirs, so the strip's toggle acts on the selected tab alone. While the dock follows no tools they are the disabled fallback.
+    var devicePreviewSettings: DeviceSimulationSettings { .forTools(devTools) }
+
     /// The side the page makes room on, or nil while the selected tab's tools are closed or float.
     var dockedSide: DevToolsSide? { view != nil && settings.side != .floating ? settings.side : nil }
 
@@ -191,10 +197,16 @@ final class DevToolsUndockedWindows: NSObject, NSWindowDelegate {
     func follow(_ devTools: any EngineDevTools) {
         guard devTools.didChangeView == nil else { return }
         devTools.uiDelegate = DevToolsRequests.shared
+        DeviceSimulationSettings.forTools(devTools).follow(devTools)
         devTools.didChangeView = { [weak self, weak devTools] in
             guard let self, let devTools else { return }
-            // Closed tools take their questions with them, before their window closes.
-            if devTools.view == nil { DevToolsRequests.shared.end(for: devTools) }
+            // Every pane of the tools' tab reads their view and whether they are open, selected or not, so each learns of an open or a close.
+            DeviceSimulationSettings.forTools(devTools).objectWillChange.send()
+            // Closed tools take their questions and any device off the page with them, before their window closes.
+            if devTools.view == nil {
+                DevToolsRequests.shared.end(for: devTools)
+                DeviceSimulationSettings.forTools(devTools).toolsDidClose()
+            }
             // A window shows only the view it was given, so a closed view closes it.
             if let window = self.window(of: devTools), window.toolsView !== devTools.view { window.close() }
             self.viewDidChange.send(devTools)
@@ -317,7 +329,7 @@ final class DevToolsWindow: NSWindow {
     private func layOut() {
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 960, height: 640))
         let stripHeight = DevToolsControlStrip.height + 1
-        let strip = DevToolsWindowStrip(title: stripTitle, dock: { [weak self] side in
+        let strip = DevToolsWindowStrip(title: stripTitle, showsDevicePreviewToggle: devTools?.showsDevicePreviewToggle != true, settings: DeviceSimulationSettings.forTools(devTools), dock: { [weak self] side in
             DevToolsDockSettings.shared.side = side
             if let devTools = self?.devTools { DevToolsDock.dock(devTools) }
         })
@@ -575,7 +587,8 @@ private struct DevToolsPanel: View {
     /// The strip over the tools' view, or over their last look.
     private func panel(still: DevToolsStill?) -> some View {
         VStack(spacing: 0) {
-            DevToolsControlStrip(side: side, title: localized("Developer Tools"), showsWindowControls: true, dock: { dock.choose($0) }, close: { dock.closeTools() })
+            DevToolsControlStrip(side: side, title: localized("Developer Tools"), showsWindowControls: true, showsDevicePreviewToggle: dock.stripShowsDevicePreviewToggle,
+                                 settings: dock.devicePreviewSettings, dock: { dock.choose($0) }, close: { dock.closeTools() })
             Rectangle().fill(((still?.placement.showsWindowBehind ?? dock.showsWindowBehind) ? theme.translucentDivider : theme.divider).color).frame(height: 1 / max(1, displayScale))
             if let still {
                 // The tools' last look keeps its size from their place's top leading corner, as their view showed it.
@@ -601,6 +614,10 @@ struct DevToolsControlStrip: View {
     let title: String?
     /// Whether Undock and Close show; the tools' window has its own title bar and close button.
     let showsWindowControls: Bool
+    /// Whether the device preview's toggle shows, for tools whose own toolbar has none.
+    var showsDevicePreviewToggle = true
+    /// The device preview settings of the tools this strip belongs to, which its toggle acts on.
+    let settings: DeviceSimulationSettings
     let dock: (DevToolsSide) -> Void
     let close: () -> Void
 
@@ -626,6 +643,7 @@ struct DevToolsControlStrip: View {
                     .padding(.leading, 8)
             }
             Spacer(minLength: 4)
+            if showsDevicePreviewToggle { DeviceSimulationControls(settings: settings) }
             ForEach([DevToolsSide.left, .bottom, .right], id: \.self) { candidate in
                 ArchIconButton(symbol: Self.symbol(for: candidate), label: candidate.title, size: .small, isOn: candidate == side) { dock(candidate) }
             }
@@ -651,6 +669,8 @@ final class DevToolsWindowTitle: ObservableObject {
 /// The strip along a tools window's clear title bar: room for the traffic light buttons, the window's title, and the dock sides, over the theme's quiet line.
 private struct DevToolsWindowStrip: View {
     @ObservedObject var title: DevToolsWindowTitle
+    let showsDevicePreviewToggle: Bool
+    let settings: DeviceSimulationSettings
     let dock: (DevToolsSide) -> Void
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var colorScheme
@@ -658,7 +678,7 @@ private struct DevToolsWindowStrip: View {
     var body: some View {
         VStack(spacing: 0) {
             // The strip pads its title by 11 points of its own.
-            DevToolsControlStrip(side: .floating, title: title.text, showsWindowControls: false, dock: dock, close: {})
+            DevToolsControlStrip(side: .floating, title: title.text, showsWindowControls: false, showsDevicePreviewToggle: showsDevicePreviewToggle, settings: settings, dock: dock, close: {})
                 .padding(.leading, max(0, title.leading - 11))
                 .background(DevToolsWindowDragArea())
             // The tools paint no surface of their own over the window's, so the line is the translucent divider, as over docked tools that do the same.

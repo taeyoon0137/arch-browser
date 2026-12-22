@@ -821,6 +821,36 @@
         }
       }
     },
+    "Rotate" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "회전"
+          }
+        }
+      }
+    },
+    "Rotate Left" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "왼쪽으로 회전"
+          }
+        }
+      }
+    },
+    "Rotate Right" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오른쪽으로 회전"
+          }
+        }
+      }
+    },
     "Run Now" : {
       "localizations" : {
         "ko" : {
@@ -857,6 +887,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "작업 검색"
+          }
+        }
+      }
+    },
+    "Show Device Frame" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 프레임 보기"
           }
         }
       }
@@ -9547,6 +9587,336 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arch의 기본 스타일 없이 엔진이 그리는 그대로 이 사이트를 보여 줍니다."
+          }
+        }
+      }
+    },
+    "%@ has no frame yet. Apple offers its devices’ bezels under Product Bezels on Apple Design Resources." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 프레임이 아직 없습니다. Apple은 Apple Design Resources의 Product Bezels에서 기기 베젤을 제공합니다."
+          }
+        }
+      }
+    },
+    "Address Bar: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "주소 막대: %@"
+          }
+        }
+      }
+    },
+    "Arch draws %@ from the frames folder around the page." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 프레임 폴더의 %@ 파일을 페이지 둘레에 그립니다."
+          }
+        }
+      }
+    },
+    "Arch reads %@ in the frames folder. Arch doesn’t include Apple’s bezels, because Apple’s license doesn’t allow Arch to share them." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch는 프레임 폴더에서 %@ 파일을 읽습니다. Apple 사용권이 배포를 허용하지 않아 Arch에는 Apple 베젤이 들어 있지 않습니다."
+          }
+        }
+      }
+    },
+    "Ask Agent to Install" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에게 설치 맡기기"
+          }
+        }
+      }
+    },
+    "Bottom" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하단"
+          }
+        }
+      }
+    },
+    "Close Device Preview" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 미리보기 닫기"
+          }
+        }
+      }
+    },
+    "Compact" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "간결"
+          }
+        }
+      }
+    },
+    "Copy one image of it on its side to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가로로 놓인 이미지 하나를 %@ 경로로 복사하세요."
+          }
+        }
+      }
+    },
+    "Device" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기"
+          }
+        }
+      }
+    },
+    "Device Frame" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 프레임"
+          }
+        }
+      }
+    },
+    "Device Preview" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 미리보기"
+          }
+        }
+      }
+    },
+    "Folded" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접힘"
+          }
+        }
+      }
+    },
+    "Unfolded" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "펼침"
+          }
+        }
+      }
+    },
+    "Left Half" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "왼쪽 절반"
+          }
+        }
+      }
+    },
+    "Right Half" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오른쪽 절반"
+          }
+        }
+      }
+    },
+    "How the device is folded, or which half of its split screen has the page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기를 접었는지 펼쳤는지, 또는 분할 화면의 어느 쪽 절반에 페이지가 있는지"
+          }
+        }
+      }
+    },
+    "For the unfolded device, use the image that shows its inner screen, never the one whose name says Outer Closed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "펼친 기기에는 안쪽 화면이 보이는 이미지를 쓰고, 이름에 Outer Closed가 들어간 이미지는 쓰지 마세요."
+          }
+        }
+      }
+    },
+    "Fit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맞추기"
+          }
+        }
+      }
+    },
+    "For the folded device, use the image whose name says Outer Closed." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "접은 기기에는 이름에 Outer Closed가 들어간 이미지를 쓰세요."
+          }
+        }
+      }
+    },
+    "Install Apple’s product bezel for %@ as a device frame for Arch’s device preview. On %@, under Product Bezels, download the “Photoshop, PNG” disk image that includes %@. Apple’s license applies to this download and I have not accepted it. Before you accept it or open the disk image, ask me to read and accept the license, and wait for my explicit yes; never accept it for me. Once I have said yes, open the disk image, and from its PNG folder copy one image of %@ held upright to %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@의 Apple 제품 베젤을 Arch 기기 미리보기의 기기 프레임으로 설치하세요. %2$@의 Product Bezels에서 %3$@이(가) 들어 있는 “Photoshop, PNG” 디스크 이미지를 받으세요. 이 다운로드에는 Apple 사용권이 적용되며 저는 아직 동의하지 않았습니다. 사용권에 동의하거나 디스크 이미지를 열기 전에 제게 사용권을 읽고 동의해 달라고 요청하고, 제가 분명히 동의한다고 답할 때까지 기다리세요. 제 대신 동의하지 마세요. 제가 동의한다고 답하면 디스크 이미지를 열고 PNG 폴더에서 %4$@을(를) 세로로 든 이미지 하나를 %5$@ 경로로 복사하세요."
+          }
+        }
+      }
+    },
+    "Keep the image as it is. Then eject the disk image and delete the download." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이미지는 그대로 두세요. 그런 다음 디스크 이미지를 꺼내고 받은 파일을 지우세요."
+          }
+        }
+      }
+    },
+    "Browser" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "브라우저"
+          }
+        }
+      }
+    },
+    "Scale" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배율"
+          }
+        }
+      }
+    },
+    "Screen Size" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "화면 크기"
+          }
+        }
+      }
+    },
+    "Show Frames Folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프레임 폴더 보기"
+          }
+        }
+      }
+    },
+    "Show the page in the device’s browser, or full screen in an app’s web view" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지를 기기의 브라우저에서 보거나 앱의 웹 뷰에서 전체 화면으로 봅니다"
+          }
+        }
+      }
+    },
+    "The agent downloads the bezel from Apple and puts it in the frames folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 Apple에서 베젤을 받아 프레임 폴더에 넣습니다"
+          }
+        }
+      }
+    },
+    "The version of the device’s browser that the preview draws" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미리보기가 그리는 기기 브라우저의 버전"
+          }
+        }
+      }
+    },
+    "Top" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "상단"
+          }
+        }
+      }
+    },
+    "Web View" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "웹 뷰"
+          }
+        }
+      }
+    },
+    "WebKit follows the device’s user agent and width." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit은 기기의 사용자 에이전트와 폭을 따릅니다."
+          }
+        }
+      }
+    },
+    "Where the device’s browser puts its address bar" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기의 브라우저가 주소 막대를 두는 곳"
           }
         }
       }

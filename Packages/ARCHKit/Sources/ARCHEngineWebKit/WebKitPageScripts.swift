@@ -13,16 +13,47 @@ final class WebKitUserContentController: WKUserContentController {
     private var openWorlds: Set<String> = []
     /// The page scripts the controller runs.
     private(set) var pageScripts: [EnginePageScript] = []
-    /// The user style sheets the controller holds, in order, which it applies while the private API flags allow them (`WebKitUserStyleSheetAPI`).
+    /// The user style sheets the app gave the controller (`setUserStyleSheets`), in order, without the device's. A web contents a page opens shares the controller, so it starts from these, and a child made from a web contents' sheets inherits only these.
     private(set) var userStyleSheets: [EngineUserStyleSheet] = []
+    /// Whether the app's latest call gave no sheets on purpose, which also keeps the device's off.
+    private var optsOutOfDeviceStyleSheets = false
+    /// The web contents that share the controller, which the device's sheet needs all to simulate an iPhone: the sheet is the controller's and reaches every page that uses it, so a popup that does not simulate one keeps it off.
+    private let members = NSHashTable<WebKitWebContents>.weakObjects()
+    /// The sheets the controller holds, in order, which it applies while the private API flags allow them (`WebKitUserStyleSheetAPI`): the app's, then the device's.
+    private var heldStyleSheets: [EngineUserStyleSheet] = []
     /// The sheets WebKit has from the controller, in order, with its object for each.
     private(set) var installedStyleSheets: [(sheet: EngineUserStyleSheet, object: AnyObject)] = []
     /// Follows the private API flags while the controller holds sheets, so that it removes them when the flags turn off and puts them back when they turn on.
     private var flagsSubscription: AnyCancellable?
 
-    @MainActor func setUserStyleSheets(_ sheets: [EngineUserStyleSheet]) {
-        guard sheets != userStyleSheets else { return }
+    /// Replaces the app's sheets. `explicit` is the app's own call: an empty list from it opts out of the device's sheet as well, while the empty list a new web contents starts from does not.
+    @MainActor func setUserStyleSheets(_ sheets: [EngineUserStyleSheet], explicit: Bool = false) {
         userStyleSheets = sheets
+        optsOutOfDeviceStyleSheets = explicit && sheets.isEmpty
+        applyStyleSheets()
+    }
+
+    /// Counts a web contents among those that share the controller.
+    @MainActor func add(member: WebKitWebContents) {
+        members.add(member)
+        applyStyleSheets()
+    }
+
+    /// Removes a discarded web contents from those that share the controller and reapplies the sheets for the rest, which changes nothing unless the device's sheet now applies or no longer does.
+    @MainActor func remove(member: WebKitWebContents) {
+        members.remove(member)
+        applyStyleSheets()
+    }
+
+    /// Holds the app's sheets, then the iPhone's form controls while every web contents that shares the controller simulates an iPhone and the app has not opted out, and puts them in or out of WebKit.
+    @MainActor func applyStyleSheets() {
+        var sheets = userStyleSheets
+        let all = members.allObjects
+        if !optsOutOfDeviceStyleSheets, !all.isEmpty, all.allSatisfy(\.simulatesIPhone), let device = WebKitWebContents.iPhoneFormControls {
+            sheets.append(device)
+        }
+        guard sheets != heldStyleSheets else { return }
+        heldStyleSheets = sheets
         if sheets.isEmpty {
             flagsSubscription = nil
         } else if flagsSubscription == nil {
@@ -36,7 +67,7 @@ final class WebKitUserContentController: WKUserContentController {
 
     /// Installs the held sheets while the flags allow them, and removes every sheet it installed once they do not.
     @MainActor func syncUserStyleSheets() {
-        let wanted = WebKitUserStyleSheetAPI.isAllowed ? userStyleSheets : []
+        let wanted = WebKitUserStyleSheetAPI.isAllowed ? heldStyleSheets : []
         guard installedStyleSheets.map(\.sheet) != wanted else { return }
         WebKitUserStyleSheetAPI.apply(wanted, to: self, installed: &installedStyleSheets)
     }
@@ -197,7 +228,19 @@ extension WebKitWebContents {
     /// WebKit has user style sheets only as private API (`WebKitUserStyleSheetAPI`): true while the controller has its sheets installed, which it removes when the flags turn off.
     public var appliesUserStyleSheets: Bool { MainActor.assumeIsolated { userContent.appliesUserStyleSheets } }
     public func setUserStyleSheets(_ sheets: [EngineUserStyleSheet]) {
-        MainActor.assumeIsolated { userContent.setUserStyleSheets(sheets) }
+        MainActor.assumeIsolated { userContent.setUserStyleSheets(sheets, explicit: true) }
+    }
+
+    /// The form controls of an iPhone, as its browser draws them (`iPhoneFormControls.css`), read once.
+    static let iPhoneFormControls: EngineUserStyleSheet? = Bundle.module.url(forResource: "iPhoneFormControls", withExtension: "css")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }.map(EngineUserStyleSheet.init(source:))
+
+    /// Whether the page simulates an iPhone (`deviceEmulation`).
+    var simulatesIPhone: Bool { deviceEmulation?.userAgent.contains("iPhone") == true }
+
+    /// The app's sheets, then, while every page that shares the controller simulates an iPhone, the iPhone's form controls, which come off again as soon as one stops, without a reload: WebKit restyles the page as a sheet comes and goes. The app's sheets stay the controller's own, whichever page asks.
+    func syncDeviceStyleSheets() {
+        MainActor.assumeIsolated { userContent.applyStyleSheets() }
     }
 
     /// The content controller, which a popup shares with its opener.

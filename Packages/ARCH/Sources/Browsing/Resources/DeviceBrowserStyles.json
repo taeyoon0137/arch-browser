@@ -1,0 +1,441 @@
+{
+  "format": 1,
+  "styles": [
+    {
+      "id": "ios-27",
+      "name": "iOS 27",
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), the device's browser and a full-screen web view",
+        "runtime": "iOS 27.0 (24A434) on iPhone 17, iPhone 18 Pro, and iPad Pro 11-inch (M5); iOS 27.1 (24A94425) on iPhone Duo",
+        "date": "2026-12-17"
+      },
+      "runtimes": ["iOS 27"],
+      "glass": {
+        "light": { "base": 115, "slope": 0.54 },
+        "dark": { "base": 32, "slope": 0.6 }
+      },
+      "families": [
+        {
+          "id": "iphone-duo-closed",
+          "templates": ["iphone-duo"],
+          "keys": ["folded", "left", "right"],
+          "statusBar": "column",
+          "viewportUnits": true,
+          "layouts": [
+            {
+              "id": "compact",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 0, "right": 84, "bottom": 98, "left": 0 },
+                  "items": [
+                    { "kind": "address", "frame": { "left": 23.3, "right": 107.7, "bottom": 34, "height": 49 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 0, "right": 84, "bottom": 80, "left": 0 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": -42, "bottom": 34.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "bottom",
+              "sameAs": "compact"
+            },
+            {
+              "id": "top",
+              "largeBelowStatusBar": true,
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 88, "right": 84, "bottom": 0, "left": 0 },
+                  "safeArea": { "bottom": 34 },
+                  "items": [
+                    { "kind": "address", "frame": { "left": 23.3, "right": 107.7, "top": 23.5, "height": 49 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 70, "right": 84, "bottom": 0, "left": 0 },
+                  "safeArea": { "bottom": 34 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": -42, "top": 24.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            }
+          ],
+          "fixedItemsByKey": {
+            "folded": [
+              { "kind": "status", "frame": { "right": 0, "top": 80, "width": 84, "height": 64 } },
+              { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "right": 23.7, "top": 174, "width": 49, "height": 49 } },
+              { "kind": "button", "symbol": "book", "frame": { "right": 23.7, "top": 233.3, "width": 49, "height": 49 } },
+              { "kind": "stack", "symbols": ["plus", "square.on.square"], "frame": { "right": 23.7, "bottom": 29, "width": 49, "height": 107 } }
+            ],
+            "left": [
+              { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "right": 23.7, "top": 23.5, "width": 49, "height": 49 } },
+              { "kind": "button", "symbol": "book", "frame": { "right": 23.7, "top": 83.5, "width": 49, "height": 49 } },
+              { "kind": "stack", "symbols": ["plus", "square.on.square"], "frame": { "right": 23.7, "bottom": 34, "width": 49, "height": 103 } }
+            ],
+            "right": [
+              { "kind": "status", "frame": { "right": 0, "top": 31, "width": 84, "height": 64 } },
+              { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "right": 23.7, "top": 123.5, "width": 49, "height": 49 } },
+              { "kind": "button", "symbol": "book", "frame": { "right": 23.7, "top": 183.5, "width": 49, "height": 49 } },
+              { "kind": "stack", "symbols": ["plus", "square.on.square"], "frame": { "right": 23.7, "bottom": 34, "width": 49, "height": 103 } }
+            ]
+          },
+          "webView": {
+            "viewport": { "top": 0, "right": 84, "bottom": 0, "left": 0 },
+            "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "coverSafeArea": { "right": 84, "bottom": 34 }
+          },
+          "webViewOverrides": {
+            "left": {
+              "viewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "coverSafeArea": { "bottom": 34 }
+            }
+          }
+        },
+        {
+          "id": "iphone-duo-closed-landscape",
+          "templates": ["iphone-duo"],
+          "keys": ["folded-landscape"],
+          "statusBar": "column",
+          "viewportUnits": true,
+          "layouts": [
+            {
+              "id": "compact",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 0, "right": 84, "bottom": 98, "left": 0 },
+                  "items": [
+                    { "kind": "address", "frame": { "centerX": 0, "bottom": 34, "width": 335, "height": 49 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 0, "right": 84, "bottom": 80, "left": 0 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": 0, "bottom": 34.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "bottom",
+              "sameAs": "compact"
+            },
+            {
+              "id": "top",
+              "largeBelowStatusBar": true,
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 88, "right": 84, "bottom": 0, "left": 0 },
+                  "safeArea": { "bottom": 34 },
+                  "items": [
+                    { "kind": "address", "frame": { "centerX": 0, "top": 23.5, "width": 335, "height": 49 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 70, "right": 84, "bottom": 0, "left": 0 },
+                  "safeArea": { "bottom": 34 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": 0, "top": 24.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            }
+          ],
+          "fixedItemsByKey": {
+            "folded-landscape": [
+              { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "right": 23.7, "top": 23.5, "width": 49, "height": 49 } },
+              { "kind": "button", "symbol": "book", "frame": { "right": 23.7, "top": 83.5, "width": 49, "height": 49 } },
+              { "kind": "stack", "symbols": ["plus", "square.on.square"], "frame": { "right": 23.7, "bottom": 84, "width": 49, "height": 101 } }
+            ]
+          },
+          "webView": {
+            "viewport": { "top": 0, "right": 84, "bottom": 0, "left": 0 },
+            "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "coverSafeArea": { "right": 84, "bottom": 34 }
+          }
+        },
+        {
+          "id": "iphone-duo-closed-landscape-left",
+          "templates": ["iphone-duo"],
+          "keys": ["folded-landscape-left"],
+          "statusBar": "column",
+          "viewportUnits": true,
+          "layouts": [
+            {
+              "id": "compact",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 0, "right": 0, "bottom": 98, "left": 84 },
+                  "items": [
+                    { "kind": "address", "frame": { "centerX": 0, "bottom": 34, "width": 335, "height": 49 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 0, "right": 0, "bottom": 80, "left": 84 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": 0, "bottom": 34.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "bottom",
+              "sameAs": "compact"
+            },
+            {
+              "id": "top",
+              "largeBelowStatusBar": true,
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 88, "right": 0, "bottom": 0, "left": 84 },
+                  "safeArea": { "bottom": 34 },
+                  "items": [
+                    { "kind": "address", "frame": { "centerX": 0, "top": 23.5, "width": 335, "height": 49 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 70, "right": 0, "bottom": 0, "left": 84 },
+                  "safeArea": { "bottom": 34 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": 0, "top": 24.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            }
+          ],
+          "fixedItemsByKey": {
+            "folded-landscape-left": [
+              { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "left": 23.5, "top": 82.5, "width": 49, "height": 49 } },
+              { "kind": "button", "symbol": "book", "frame": { "left": 23.5, "top": 142.5, "width": 49, "height": 49 } },
+              { "kind": "stack", "symbols": ["plus", "square.on.square"], "frame": { "left": 23.5, "top": 330, "width": 49, "height": 101 } }
+            ]
+          },
+          "webView": {
+            "viewport": { "top": 0, "right": 0, "bottom": 0, "left": 84 },
+            "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "coverSafeArea": { "left": 84, "bottom": 34 }
+          }
+        },
+        {
+          "id": "iphone-duo-unfolded",
+          "templates": ["iphone-duo"],
+          "keys": ["unfolded"],
+          "statusBar": "tablet",
+          "hidesBrowserStatusBar": true,
+          "tintsBar": true,
+          "viewportUnits": true,
+          "layouts": [
+            {
+              "id": "top",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 80, "bottom": 0 },
+                  "safeArea": { "top": 2, "bottom": 34 },
+                  "items": [
+                    { "kind": "bar", "frame": { "left": 0, "right": 0, "top": 0, "height": 80 } },
+                    { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "left": 16.5, "top": 26.5, "width": 44, "height": 44 } },
+                    { "kind": "button", "symbol": "book", "frame": { "left": 72, "top": 26.5, "width": 44, "height": 44 } },
+                    { "kind": "address", "frame": { "centerX": -29.5, "top": 26.5, "width": 240, "height": 44 } },
+                    { "kind": "toolbar", "symbols": ["plus", "square.on.square"], "frame": { "right": 144, "top": 26.5, "width": 88, "height": 44 }, "symbolInsets": [22, 22] },
+                    { "kind": "clock", "frame": { "right": 80, "top": 26.5, "width": 40, "height": 44 } },
+                    { "kind": "wifi", "frame": { "right": 38, "top": 26.5, "width": 20, "height": 44 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 51, "bottom": 0 },
+                  "safeArea": { "top": 31, "bottom": 34 },
+                  "items": [
+                    { "kind": "bar", "frame": { "left": 0, "right": 0, "top": 0, "height": 51 } },
+                    { "kind": "host", "frame": { "centerX": 0, "top": 24, "width": 68, "height": 20 } }
+                  ]
+                }
+              }
+            }
+          ],
+          "webView": {
+            "viewport": { "top": 82, "right": 0, "bottom": 0, "left": 0 },
+            "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "coverSafeArea": { "top": 82, "bottom": 34 }
+          },
+          "webViewOverrides": {
+            "unfolded-landscape": {
+              "viewport": { "top": 0, "right": 84, "bottom": 0, "left": 0 },
+              "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "coverSafeArea": { "right": 84, "bottom": 34 }
+            }
+          }
+        },
+        {
+          "id": "iphone-duo-unfolded-landscape",
+          "templates": ["iphone-duo"],
+          "keys": ["unfolded-landscape", "unfolded-landscape-left"],
+          "statusBar": "tablet",
+          "hidesBrowserStatusBar": true,
+          "tintsBar": true,
+          "viewportUnits": true,
+          "layouts": [
+            {
+              "id": "top",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 80, "bottom": 0 },
+                  "safeArea": { "top": 2, "bottom": 34 },
+                  "items": [
+                    { "kind": "bar", "frame": { "left": 0, "right": 0, "top": 0, "height": 80 } },
+                    { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "left": 16.5, "top": 26.5, "width": 44, "height": 44 } },
+                    { "kind": "button", "symbol": "book", "frame": { "left": 72, "top": 26.5, "width": 44, "height": 44 } },
+                    { "kind": "address", "frame": { "centerX": 0, "top": 26.5, "width": 360, "height": 44 } },
+                    { "kind": "toolbar", "symbols": ["plus", "square.on.square"], "frame": { "right": 144, "top": 26.5, "width": 88, "height": 44 }, "symbolInsets": [22, 22] },
+                    { "kind": "clock", "frame": { "right": 80, "top": 26.5, "width": 40, "height": 44 } },
+                    { "kind": "wifi", "frame": { "right": 38, "top": 26.5, "width": 20, "height": 44 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 51, "bottom": 0 },
+                  "safeArea": { "top": 31, "bottom": 34 },
+                  "items": [
+                    { "kind": "bar", "frame": { "left": 0, "right": 0, "top": 0, "height": 51 } },
+                    { "kind": "host", "frame": { "centerX": 0, "top": 24, "width": 68, "height": 20 } }
+                  ]
+                }
+              }
+            }
+          ],
+          "webView": {
+            "viewport": { "top": 82, "right": 0, "bottom": 0, "left": 0 },
+            "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "coverSafeArea": { "top": 82, "bottom": 34 }
+          },
+          "webViewOverrides": {
+            "unfolded-landscape": {
+              "viewport": { "top": 0, "right": 84, "bottom": 0, "left": 0 },
+              "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "coverSafeArea": { "right": 84, "bottom": 34 }
+            },
+            "unfolded-landscape-left": {
+              "viewport": { "top": 0, "right": 0, "bottom": 0, "left": 84 },
+              "coverViewport": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+              "coverSafeArea": { "left": 84, "bottom": 34 }
+            }
+          }
+        },
+        {
+          "id": "iphone",
+          "kinds": ["phone"],
+          "statusBar": "row",
+          "viewportUnits": true,
+          "layouts": [
+            {
+              "id": "compact",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 0, "topBelowStatusBar": true, "bottom": 98 },
+                  "items": [
+                    { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "left": 33.3, "bottom": 33.3, "width": 49.3, "height": 49.3 } },
+                    { "kind": "address", "frame": { "left": 89.3, "right": 89.3, "bottom": 33.3, "height": 49.3 } },
+                    { "kind": "button", "symbol": "square.on.square", "frame": { "right": 33.7, "bottom": 33.3, "width": 49.3, "height": 49.3 } }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 0, "topBelowStatusBar": true, "bottom": 58 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": 0, "bottom": 13.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "bottom",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 0, "topBelowStatusBar": true, "bottom": 158 },
+                  "items": [
+                    { "kind": "panel", "frame": { "left": 13.3, "right": 13.7, "bottom": 13.3, "height": 129.3 }, "cornerRadius": 40 },
+                    { "kind": "field", "frame": { "left": 31, "right": 31.3, "bottom": 78.3, "height": 47.7 } },
+                    { "kind": "toolbar", "symbols": ["chevron.left", "chevron.right", "square.and.arrow.up", "book", "square.on.square"], "actions": ["back", "forward"], "frame": { "left": 13.3, "right": 13.7, "bottom": 34.2, "height": 30 }, "symbolInsets": [39.2, 42.6], "glass": false }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 0, "topBelowStatusBar": true, "bottom": 58 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": 0, "bottom": 13.7, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            },
+            {
+              "id": "top",
+              "largeBelowStatusBar": true,
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 60, "topBelowStatusBar": true, "bottom": 92 },
+                  "items": [
+                    { "kind": "address", "frame": { "left": 15.3, "right": 15.7, "top": -0.7, "topBelowStatusBar": true, "height": 45 } },
+                    { "kind": "toolbar", "symbols": ["chevron.left", "chevron.right", "square.and.arrow.up", "book", "square.on.square"], "actions": ["back", "forward"], "frame": { "left": 27.3, "right": 27.7, "bottom": 27.7, "height": 49 }, "symbolInsets": [31.2, 34.6] }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 44, "topBelowStatusBar": true, "bottom": 0 },
+                  "safeArea": { "bottom": 34 },
+                  "coverSafeArea": { "bottom": 34 },
+                  "items": [
+                    { "kind": "host", "frame": { "centerX": 0, "top": -0.7, "topBelowStatusBar": true, "width": 86.3, "height": 33 } }
+                  ]
+                }
+              }
+            }
+          ],
+          "webView": {
+            "viewport": { "top": 0, "topBelowStatusBar": true, "bottom": 0 },
+            "coverViewport": { "top": 0, "bottom": 0 },
+            "coverSafeArea": { "top": 0, "topIsStatusBar": true, "bottom": 34 }
+          }
+        },
+        {
+          "id": "ipad",
+          "kinds": ["tablet"],
+          "statusBar": "tablet",
+          "tintsBar": true,
+          "viewportUnits": true,
+          "layouts": [
+            {
+              "id": "compact",
+              "states": {
+                "expanded": {
+                  "viewport": { "top": 86, "bottom": 0 },
+                  "safeArea": { "bottom": 20 },
+                  "coverSafeArea": { "bottom": 20 },
+                  "items": [
+                    { "kind": "bar", "frame": { "left": 0, "right": 0, "top": 0, "height": 86 } },
+                    { "kind": "button", "symbol": "sidebar.left", "frame": { "left": 9.5, "top": 32, "width": 44.5, "height": 43.5 } },
+                    { "kind": "button", "symbol": "chevron.left", "action": "back", "frame": { "left": 65.5, "top": 32, "width": 44.5, "height": 43.5 } },
+                    { "kind": "address", "frame": { "left": 236.5, "right": 237, "top": 32, "height": 43.5 } },
+                    { "kind": "toolbar", "symbols": ["square.and.arrow.up", "plus", "square.on.square"], "frame": { "right": 10, "top": 32, "width": 132.5, "height": 43.5 }, "symbolInsets": [22, 22] }
+                  ]
+                },
+                "collapsed": {
+                  "viewport": { "top": 57, "bottom": 0 },
+                  "safeArea": { "bottom": 20 },
+                  "coverSafeArea": { "bottom": 20 },
+                  "items": [
+                    { "kind": "bar", "frame": { "left": 0, "right": 0, "top": 0, "height": 57 } },
+                    { "kind": "host", "frame": { "centerX": 0, "top": 30, "width": 68, "height": 20 } }
+                  ]
+                }
+              }
+            }
+          ],
+          "webView": {
+            "viewport": { "top": 32, "bottom": 0 },
+            "coverViewport": { "top": 0, "bottom": 0 },
+            "coverSafeArea": { "top": 32, "bottom": 20 }
+          }
+        }
+      ]
+    }
+  ]
+}

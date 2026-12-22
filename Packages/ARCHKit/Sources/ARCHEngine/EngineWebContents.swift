@@ -85,6 +85,10 @@ public protocol EngineWebContents: AnyObject {
     var placementZoom: Double? { get set }
     /// The app no longer shows the page where a placement's zoom may apply again, as when a hand-off that showed it in the agent panel ends: the engine lets go of what it kept to apply `placementZoom`, which it leaves nil. An engine that keeps nothing does nothing (the default implementation).
     func endPlacementZoom()
+    /// A device whose screen the page simulates while developer tools show it, or nil for none: the page lays out in the device's viewport at its pixel ratio and orientation, sends its user agent, takes touch, and reads its safe area in `env()`. The logical viewport stays exactly the device's; where the device draws native glass over the page, the app sizes the view to the viewport at `EngineDeviceEmulation.scale` extended vertically by `paintInsetTop` and `paintInsetBottom`, so the live page lies beneath the glass, and the engine maps input back through that extension. An engine without it shows the page as it is (the default implementation).
+    var deviceEmulation: EngineDeviceEmulation? { get set }
+    /// Called on the main thread, while `deviceEmulation` is set, with what the page shows that the app draws a device's browser around: its edge colors, its scroll, and whether its viewport meta tag covers the screen. An engine without it never calls it (the default implementation).
+    var devicePageDidChange: ((EngineDevicePage) -> Void)? { get set }
 
     var navigationController: any EngineNavigationController { get }
     var mediaSession: any EngineMediaSession { get }
@@ -173,6 +177,100 @@ public struct EngineFrameError: Error, Equatable, Sendable {
     public init() {}
 }
 
+/// What a page shows on a simulated device (`EngineWebContents.devicePageDidChange`).
+public struct EngineDevicePage: Equatable, Sendable {
+    /// The colors the page shows along its top and bottom edges, as CSS `rgb()` or `rgba()` text: the background of the element there or of one it nests in, else the page's own background.
+    public var topColor: String?
+    public var bottomColor: String?
+    /// How far the page has scrolled down, in CSS pixels, and whether the scroll followed the user's own input rather than a script.
+    public var scrollY: Double
+    public var scrolledByUser: Bool
+    /// Whether the document's viewport meta tag has `viewport-fit=cover`.
+    public var coversViewport: Bool
+    /// Counts the documents the main frame committed since the emulation began: a report from another document than the last one starts over.
+    public var document: Int
+
+    public init(topColor: String? = nil, bottomColor: String? = nil, scrollY: Double = 0, scrolledByUser: Bool = false, coversViewport: Bool = false, document: Int = 0) {
+        self.topColor = topColor
+        self.bottomColor = bottomColor
+        self.scrollY = scrollY
+        self.scrolledByUser = scrolledByUser
+        self.coversViewport = coversViewport
+        self.document = document
+    }
+}
+
+/// The values a page reads on a simulated device (`EngineWebContents.deviceEmulation`), in CSS pixels.
+public struct EngineDeviceEmulation: Equatable, Sendable {
+    /// Edge lengths in CSS pixels, as `env(safe-area-inset-*)` reads them.
+    public struct Insets: Equatable, Sendable {
+        public var top, right, bottom, left: Double
+        public init(top: Double = 0, right: Double = 0, bottom: Double = 0, left: Double = 0) {
+            self.top = top
+            self.right = right
+            self.bottom = bottom
+            self.left = left
+        }
+    }
+
+    /// The viewport the page lays out in: `innerWidth` and `innerHeight`.
+    public var viewportWidth: Int
+    public var viewportHeight: Int
+    /// `screen.width` and `screen.height`.
+    public var screenWidth: Int
+    public var screenHeight: Int
+    public var pixelRatio: Double
+    public var isLandscape: Bool
+    /// Whether the device on its side was turned counterclockwise (its top toward the left), which a page reads as `landscape-primary` at 90°; clockwise, the default (its top toward the right), is `landscape-secondary` at 270°, as measured on an iOS 27.1 simulator. Meaningless while `isLandscape` is false.
+    public var isLandscapeReversed: Bool
+    public var userAgent: String
+    /// `navigator.platform`, or nil to keep the engine's.
+    public var platform: String?
+    /// `navigator.maxTouchPoints`; 0 leaves touch off.
+    public var maxTouchPoints: Int
+    /// The safe area of a page without `viewport-fit=cover`.
+    public var safeArea: Insets
+    /// The safe area of a page whose viewport meta tag has `viewport-fit=cover`.
+    public var coverSafeArea: Insets
+    /// View points per CSS pixel: the view is `viewportWidth × scale` by `viewportHeight × scale` points.
+    public var scale: Double
+    /// The heights `svh` and `lvh` read, in CSS pixels, where the device's browser measured them apart from the viewport (`dvh`, which is the actual viewport). Nil leaves both at the viewport's own height.
+    public var smallViewportHeight: Int?
+    public var largeViewportHeight: Int?
+    /// How far the physical host extends above and below the logical viewport, in CSS pixels, measured from the actual display, where the device's native glass lies over the live page. The page's viewport (`vh`, `vw`, `visualViewport`) stays exactly `viewportWidth × viewportHeight`; only the live chrome has insets, and both are 0 otherwise.
+    public var paintInsetTop: Int
+    public var paintInsetBottom: Int
+
+    public init(viewportWidth: Int, viewportHeight: Int, screenWidth: Int, screenHeight: Int, pixelRatio: Double, isLandscape: Bool, userAgent: String,
+                platform: String?, maxTouchPoints: Int, safeArea: Insets, coverSafeArea: Insets, scale: Double,
+                smallViewportHeight: Int? = nil, largeViewportHeight: Int? = nil, isLandscapeReversed: Bool = false,
+                paintInsetTop: Int = 0, paintInsetBottom: Int = 0) {
+        self.paintInsetTop = max(0, paintInsetTop)
+        self.paintInsetBottom = max(0, paintInsetBottom)
+        self.isLandscapeReversed = isLandscape && isLandscapeReversed
+        self.smallViewportHeight = smallViewportHeight
+        self.largeViewportHeight = largeViewportHeight
+        self.viewportWidth = viewportWidth
+        self.viewportHeight = viewportHeight
+        self.screenWidth = screenWidth
+        self.screenHeight = screenHeight
+        self.pixelRatio = pixelRatio
+        self.isLandscape = isLandscape
+        self.userAgent = userAgent
+        self.platform = platform
+        self.maxTouchPoints = maxTouchPoints
+        self.safeArea = safeArea
+        self.coverSafeArea = coverSafeArea
+        self.scale = scale
+    }
+
+    /// The `screen.orientation` a page reads: `portrait-primary` at 0°, `landscape-primary` at 90° (counterclockwise), or `landscape-secondary` at 270° (clockwise).
+    public var screenOrientation: (type: String, angle: Int) {
+        guard isLandscape else { return ("portraitPrimary", 0) }
+        return isLandscapeReversed ? ("landscapePrimary", 90) : ("landscapeSecondary", 270)
+    }
+}
+
 public extension EngineWebContents {
     /// A web contents that cannot give the user's gesture runs the function without it.
     func executeJavaScriptWithUserGesture(_ script: String, inWorld world: String, completion: @escaping (Result<String?, Error>) -> Void) {
@@ -187,6 +285,14 @@ public extension EngineWebContents {
         set {}
     }
     func endPlacementZoom() {}
+    var deviceEmulation: EngineDeviceEmulation? {
+        get { nil }
+        set {}
+    }
+    var devicePageDidChange: ((EngineDevicePage) -> Void)? {
+        get { nil }
+        set {}
+    }
     var canSetAudioMuted: Bool { false }
     var isAudioMuted: Bool { false }
     @discardableResult func setAudioMuted(_ muted: Bool) -> Bool { false }
@@ -374,6 +480,12 @@ public protocol EngineDevTools: AnyObject {
     func commands(matching query: String, limit: Int, completion: @escaping ([EngineDevToolsCommand]?) -> Void)
     /// Runs the command that `commands(matching:limit:completion:)` listed under `id`, in these tools alone. For a command whose `requiresVisibleTools` is true, the app calls `open(colorTokens:)` first, so the tools show what the command reveals. `completion` takes whether the tools found and ran it; false when they closed, reloaded without it, or do not know it.
     func runCommand(_ id: String, completion: @escaping (Bool) -> Void)
+    /// Whether the tools, as last opened, show the app's device preview toggle in their own toolbar, beside Select an Element. Tools that show none return false, and the app offers the toggle itself.
+    var showsDevicePreviewToggle: Bool { get }
+    /// Whether the device preview is on, which the tools' toggle shows. Tools without the toggle ignore it.
+    var isDevicePreviewOn: Bool { get set }
+    /// Called on the main thread when the user clicks the tools' device preview toggle.
+    var didToggleDevicePreview: (() -> Void)? { get set }
 }
 
 /// A command of the developer tools' command menu.
@@ -433,6 +545,15 @@ extension EngineDevTools {
     public func endCommandSearch() {}
     public func commands(matching query: String, limit: Int, completion: @escaping ([EngineDevToolsCommand]?) -> Void) { completion(nil) }
     public func runCommand(_ id: String, completion: @escaping (Bool) -> Void) { completion(false) }
+    public var showsDevicePreviewToggle: Bool { false }
+    public var isDevicePreviewOn: Bool {
+        get { false }
+        set {}
+    }
+    public var didToggleDevicePreview: (() -> Void)? {
+        get { nil }
+        set {}
+    }
 }
 
 /// Colors by role name, such as `surface-window` or `syntax-keyword`, each a CSS color, in the light and dark appearances: the app's color tokens as an engine's web screens take them.
