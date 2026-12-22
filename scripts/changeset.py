@@ -179,8 +179,7 @@ def write_notes(notes, date, version, section):
     comment_end = max((match.end() for match in re.finditer(r"<!--.*?-->", notes, re.DOTALL)), default=0)
     first = re.compile(r"^## (.+?)\s*$", re.MULTILINE).search(notes, comment_end)
     if first and first.group(1) == date:
-        insert = first.end() + 1
-        return notes[:insert] + "\n" + section + notes[insert:].lstrip("\n")
+        return notes[:first.end()].rstrip("\n") + "\n\n" + section + notes[first.end():].lstrip("\n")
     block = f"## {date}\n\n" + section
     if first:
         return notes[:first.start()] + block + notes[first.start():]
@@ -226,6 +225,8 @@ def release(args):
                 shutil.copyfile(korean, LANGUAGES["ko"] / f"WhatsNew-{changeset.image}-{appearance}.png")
                 used.append(korean)
     BUNDLE_SCRIPT.write_text(VERSION_LINE.sub(f'VERSION="{version}"', BUNDLE_SCRIPT.read_text(), count=1))
+    # Two changesets may name the same screenshots.
+    used = list(dict.fromkeys(used))
     for path in [changeset.path for changeset in changesets] + used:
         path.unlink()
     print(f"released {version} on {day}: wrote the English and Korean notes and {len(used)} screenshot(s), set VERSION in {relative(BUNDLE_SCRIPT)}, and removed {len(changesets)} changeset(s)")
