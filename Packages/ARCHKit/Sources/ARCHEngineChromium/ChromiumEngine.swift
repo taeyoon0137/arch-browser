@@ -442,6 +442,8 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
         NotificationCenter.default.removeObserver(observer)
         placementFrameObserver = nil
         sentPageScale = nil
+        // A simulated device keeps its own emulated viewport.
+        guard deviceEmulation == nil else { return }
         // Chromium gives the page back a viewport from before the emulated one, so the view is sized again once it is at its own size in the window.
         browser?.clearPageScale { [weak self] in
             guard let self, self.placementFrameObserver == nil, self.isAtOwnSizeInWindow else { return }
@@ -452,9 +454,160 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     /// The emulated viewport last sent, in whole CSS pixels, so that an animation's frames that round to it send nothing.
     private var sentPageScale: (scale: Double, width: Int, height: Int)?
 
+    /// The simulated device, through the DevTools protocol's `Emulation` domain on the browser's own DevTools client (`ARCHCEFBrowser.callDevToolsMethod(_:params:completion:)`): the viewport at the device's pixel ratio, orientation, and screen size, drawn at `scale`; its user agent and platform; touch from the mouse; and its safe area, which Chromium sets in `env()` whatever the page's viewport, so the page's `viewport-fit` chooses between the device's two (`coverSafeArea`) as each document finishes loading. While it is set, a placement's zoom waits.
+    public var deviceEmulation: EngineDeviceEmulation? {
+        didSet {
+            guard deviceEmulation != oldValue else { return }
+            applyDeviceEmulation(from: oldValue)
+        }
+    }
+    /// Whether the main frame's current document asks for `viewport-fit=cover`, as last read.
+    private var documentCoversViewport = false
+
+    private func applyDeviceEmulation(from old: EngineDeviceEmulation?) {
+        guard let browser else { return }
+        guard let device = deviceEmulation else {
+            documentCoversViewport = false
+            devicePage = EngineDevicePage()
+            executeJavaScript(ChromiumDevicePageScript.stop, inWorld: ChromiumDevicePageScript.world) { _ in }
+            browser.callDevToolsMethod("Emulation.setSafeAreaInsetsOverride", params: ["insets": [String: Any]()], completion: nil)
+            clearSmallViewportHeightOverride()
+            lastSentViewportHeight = nil
+            browser.callDevToolsMethod("Emulation.setEmitTouchEventsForMouse", params: ["enabled": false], completion: nil)
+            browser.callDevToolsMethod("Emulation.setTouchEmulationEnabled", params: ["enabled": false], completion: nil)
+            browser.callDevToolsMethod("Emulation.setUserAgentOverride", params: ["userAgent": ""], completion: nil)
+            browser.callDevToolsMethod("Emulation.clearDeviceMetricsOverride", params: [:]) { [weak self] _ in
+                guard let self, self.deviceEmulation == nil else { return }
+                // A placement's zoom that waited applies now; otherwise the view is sized again, as when a placement ends.
+                if self.placementFrameObserver != nil {
+                    self.sentPageScale = nil
+                    self.applyPlacementZoom()
+                } else if self.isAtOwnSizeInWindow {
+                    self.resizeHostViews()
+                }
+            }
+            return
+        }
+        // The viewport and the small-viewport override (with the paint insets) are sent together from one snapshot.
+        scheduleDeviceMetrics()
+        if old?.userAgent != device.userAgent || old?.platform != device.platform {
+            var params: [String: Any] = ["userAgent": device.userAgent]
+            if let platform = device.platform { params["platform"] = platform }
+            browser.callDevToolsMethod("Emulation.setUserAgentOverride", params: params, completion: nil)
+        }
+        if old?.maxTouchPoints != device.maxTouchPoints {
+            let touches = device.maxTouchPoints > 0
+            browser.callDevToolsMethod("Emulation.setTouchEmulationEnabled", params: touches ? ["enabled": true, "maxTouchPoints": device.maxTouchPoints] : ["enabled": false], completion: nil)
+            browser.callDevToolsMethod("Emulation.setEmitTouchEventsForMouse", params: touches ? ["enabled": true, "configuration": "mobile"] : ["enabled": false], completion: nil)
+        }
+        applyDeviceSafeArea()
+        if old == nil { watchDevicePage() }
+    }
+
+    /// Whether a send of the device's metrics waits for the main queue.
+    private var sendsDeviceMetrics = false
+
+    /// Sends the device's viewport once AppKit has fitted the page's view, since Chromium sizes the page to the emulated viewport at once, which, sent before the view reaches the size of the host's new layout, leaves the browser view's margins at their old sizes. Changes before then are sent as one, and none is sent once the device is cleared.
+    private func scheduleDeviceMetrics() {
+        guard !sendsDeviceMetrics else { return }
+        sendsDeviceMetrics = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.sendDeviceMetrics() }
+        }
+    }
+
+    private func sendDeviceMetrics() {
+        sendsDeviceMetrics = false
+        guard let device = deviceEmulation, let browser else { return }
+        // A host taller than the viewport (paint insets) keeps the logical viewport exactly: the emulation must not size the visible area to it. Sent explicitly either way, so a transition never leaves the earlier value.
+        let metrics: [String: Any] = [
+            "width": device.viewportWidth, "height": device.viewportHeight, "deviceScaleFactor": device.pixelRatio, "mobile": true,
+            "scale": device.scale, "screenWidth": device.screenWidth, "screenHeight": device.screenHeight,
+            "screenOrientation": ["type": device.screenOrientation.type, "angle": device.screenOrientation.angle],
+            "dontSetVisibleSize": device.paintInsetTop > 0 || device.paintInsetBottom > 0,
+        ]
+        let small = smallViewportParams(for: device)
+        let grows = lastSentViewportHeight.map { device.viewportHeight > $0 } ?? true
+        lastSentViewportHeight = device.viewportHeight
+        // Back to back, so the page is never painted between them: a taller viewport takes its height before the insets shrink, and a shorter one takes its larger insets before the height shrinks.
+        if grows {
+            browser.callDevToolsMethod("Emulation.setDeviceMetricsOverride", params: metrics, completion: nil)
+            browser.callDevToolsMethod("Emulation.setSmallViewportHeightDifferenceOverride", params: small, completion: nil)
+        } else {
+            browser.callDevToolsMethod("Emulation.setSmallViewportHeightDifferenceOverride", params: small, completion: nil)
+            browser.callDevToolsMethod("Emulation.setDeviceMetricsOverride", params: metrics, completion: nil)
+        }
+    }
+
+    /// The viewport height last sent, to order the two commands. Reset when the device is cleared.
+    private var lastSentViewportHeight: Int?
+
+    /// Sends `svh` and `lvh` through the experimental `Emulation.setSmallViewportHeightDifferenceOverride`: `smallViewportHeight`, the `difference` large less small (0 where they are equal, as in a web view), and `outerHeight`, the screen height the page reads. Without positive measured heights, or with the large one below the small one, the override is cleared with all three at 0. A failed send is not retried or cleared, since a reply can belong to an earlier command; Chromium without the method ignores the call.
+    private func smallViewportParams(for device: EngineDeviceEmulation) -> [String: Any] {
+        guard let small = device.smallViewportHeight, let large = device.largeViewportHeight, small > 0, large >= small else {
+            return [
+                "difference": 0, "smallViewportHeight": 0, "outerHeight": 0,
+                "paintInsetTop": device.paintInsetTop, "paintInsetBottom": device.paintInsetBottom,
+            ]
+        }
+        return [
+            "difference": large - small, "smallViewportHeight": small, "outerHeight": device.screenHeight,
+            "paintInsetTop": device.paintInsetTop, "paintInsetBottom": device.paintInsetBottom,
+        ]
+    }
+
+    /// Clears the override: the three heights and both insets at 0.
+    private func clearSmallViewportHeightOverride() {
+        browser?.callDevToolsMethod("Emulation.setSmallViewportHeightDifferenceOverride", params: [
+            "difference": 0, "smallViewportHeight": 0, "outerHeight": 0,
+            "paintInsetTop": 0, "paintInsetBottom": 0,
+        ], completion: nil)
+    }
+
+    public var devicePageDidChange: ((EngineDevicePage) -> Void)?
+    /// What the page last reported in `ChromiumDevicePageScript.world`, with the viewport fit read for the safe area.
+    private var devicePage = EngineDevicePage()
+
+    /// Starts the page's reports of its edge colors, scroll, and `viewport-fit` in a world of the adapter's own, again in each document. The script carries the document's count, so a report that lands after another document committed is dropped.
+    private func watchDevicePage() {
+        guard deviceEmulation != nil, !isDeviceDiscarded else { return }
+        executeJavaScript(ChromiumDevicePageScript.source(document: deviceDocument), inWorld: ChromiumDevicePageScript.world) { _ in }
+    }
+
+    /// Counts the documents the main frame committed, so that a report for an earlier one is dropped.
+    private var deviceDocument = 0
+    /// Set when the page closes, after which no report is taken.
+    private var isDeviceDiscarded = false
+
+    /// Takes a page's report for the current document: a change in its `viewport-fit` sends the device's safe area for it, at once and whenever the meta tag changes after load.
+    private func receiveDevicePageReport(_ report: ChromiumDevicePageScript.Report) {
+        guard deviceEmulation != nil, !isDeviceDiscarded, report.document == deviceDocument else { return }
+        if report.cover != documentCoversViewport {
+            documentCoversViewport = report.cover
+            applyDeviceSafeArea()
+        }
+        reportDevicePage(EngineDevicePage(topColor: report.top, bottomColor: report.bottom, scrollY: report.y, scrolledByUser: report.user,
+                                          coversViewport: documentCoversViewport, document: deviceDocument))
+    }
+
+    private func reportDevicePage(_ page: EngineDevicePage) {
+        guard deviceEmulation != nil, !isDeviceDiscarded, page != devicePage else { return }
+        devicePage = page
+        devicePageDidChange?(page)
+    }
+
+    /// Sends the safe area for the document's `viewport-fit`.
+    private func applyDeviceSafeArea() {
+        guard let device = deviceEmulation else { return }
+        let insets = documentCoversViewport ? device.coverSafeArea : device.safeArea
+        browser?.callDevToolsMethod("Emulation.setSafeAreaInsetsOverride", params: ["insets": [
+            "top": Int(insets.top.rounded()), "right": Int(insets.right.rounded()), "bottom": Int(insets.bottom.rounded()), "left": Int(insets.left.rounded()),
+        ]], completion: nil)
+    }
+
     /// Sends the emulated viewport for the view's size now, once a placement's zoom was ever set.
     private func applyPlacementZoom() {
-        guard placementFrameObserver != nil, !view.bounds.isEmpty else { return }
+        guard placementFrameObserver != nil, deviceEmulation == nil, !view.bounds.isEmpty else { return }
         let scale = placementZoom.map { $0 / max(0.01, zoomFactor) } ?? 1
         let width = Int((view.bounds.width / scale).rounded()), height = Int((view.bounds.height / scale).rounded())
         if let sent = sentPageScale, abs(sent.scale - scale) < 0.0001, sent.width == width, sent.height == height { return }
@@ -920,6 +1073,8 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
     }
     /// The tools close with the page. CEF reports their close only once the browser has closed, when this object may be gone, so the app learns of it now. The engine ends the page's picture in picture as the browser closes, also unreported then, so the system's window closes now.
     func discard() {
+        isDeviceDiscarded = true
+        devicePageDidChange = nil
         (devTools as? ChromiumDevTools)?.discard()
         (devTools as? ChromiumDevTools)?.setView(nil)
         MainActor.assumeIsolated { pictureInPicture?.engineDidStop() }
@@ -1034,9 +1189,17 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         pictureInPictureSourceWindow = nil
         pictureInPictureWindows.removeAllObjects()
         pictureInPictureVideoID = nil
+        if deviceEmulation != nil, documentCoversViewport {
+            documentCoversViewport = false
+            applyDeviceSafeArea()
+        }
+        deviceDocument += 1
+        if deviceEmulation != nil { reportDevicePage(EngineDevicePage(topColor: devicePage.topColor, bottomColor: devicePage.bottomColor, document: deviceDocument)) }
         uiDelegate?.webContents(self, didCommitDocumentAt: URL(string: url))
     }
     public func cefBrowserDidFinishLoadingDocument() {
+        watchDevicePage()
+        (devTools as? ChromiumDevTools)?.openDevicePreviewBridge()
         uiDelegate?.webContentsDidFinishLoadingDocument(self)
         if favicon == nil && !loadingFavicon { loadFavicon([]) }
     }
@@ -1574,6 +1737,19 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
 
     public func cefBrowserDevToolsDidOpen(_ view: NSView) {
         (devTools as? ChromiumDevTools)?.setView(view)
+        (devTools as? ChromiumDevTools)?.openDevicePreviewBridge()
+    }
+
+    public func cefBrowserDidReceiveDevToolsEvent(_ method: String, params: [String: Any]) {
+        guard method == "Runtime.bindingCalled", params["name"] as? String == ChromiumDevTools.devicePreviewBinding,
+              params["payload"] as? String == "toggle", let contextID = params["executionContextId"] as? Int else { return }
+        (devTools as? ChromiumDevTools)?.bindingCalled(inContext: contextID)
+    }
+
+    /// Calls a DevTools protocol method through the browser's own client (`ARCHCEFBrowser.callDevToolsMethod(_:params:completion:)`).
+    fileprivate func callDevToolsMethod(_ method: String, params: [String: Any], completion: ((([String: Any])?) -> Void)?) {
+        guard let browser else { completion?(nil); return }
+        browser.callDevToolsMethod(method, params: params) { result in completion?(result as? [String: Any]) }
     }
 
     public func cefBrowserDevToolsDidClose() {
@@ -1680,6 +1856,12 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     }
 
     public func cefBrowserDidReceivePageScriptMessage(_ json: String, world: String, frameURL: String, isMainFrame: Bool, reply: @escaping (String?) -> Void) {
+        if world == ChromiumDevicePageScript.world {
+            if isMainFrame, let report = try? JSONDecoder().decode(ChromiumDevicePageScript.Report.self, from: Data(json.utf8)) {
+                receiveDevicePageReport(report)
+            }
+            return reply(nil)
+        }
         if world == ChromiumPictureInPictureScript.world {
             if isMainFrame, let report = try? JSONDecoder().decode(ChromiumPictureInPictureGeometry.Snapshot.self, from: Data(json.utf8)) {
                 acceptPictureInPictureGeometry(report)
@@ -1776,6 +1958,8 @@ final class ChromiumDevTools: EngineDevTools {
             return
         }
         isStageReady = false
+        bridgeGeneration += 1
+        bridgeContextID = nil
         if isStaged {
             // The tools that nobody saw are gone, so what waited on them stops, and a search that still runs gets new ones.
             isStaged = false
@@ -1817,6 +2001,8 @@ final class ChromiumDevTools: EngineDevTools {
     /// The tab closed: nothing waits on its tools any more.
     func discard() {
         isDiscarded = true
+        bridgeGeneration += 1
+        bridgeContextID = nil
         isSearching = false
         searchSession += 1
         commandTicket += 1
@@ -1856,6 +2042,50 @@ final class ChromiumDevTools: EngineDevTools {
     }
 
     private(set) var showsViewBehind = false
+    private(set) var showsDevicePreviewToggle = false
+    var isDevicePreviewOn = false {
+        didSet { if isDevicePreviewOn != oldValue { sendDevicePreviewState() } }
+    }
+    var didToggleDevicePreview: (() -> Void)?
+
+    /// The world in the page's main frame through which the tools' device preview toggle reaches the app (`DevToolsDevicePreview.js`), and the binding the browser's own DevTools client adds there. The binding reports to that client alone, and the page's scripts cannot reach the world.
+    static let devicePreviewWorld = "ARCHDevicePreviewBridge"
+    static let devicePreviewBinding = "__archDevicePreview"
+    /// The bridge world's context in the current document, once opened.
+    private var bridgeContextID: Int?
+
+    /// Opens the bridge world in the main frame's current document, while the tools show the toggle, binds the toggle's report there, and writes the state the toggle shows.
+    /// Only tools in view open it: staged tools wait for `open()`, which opens it as they are promoted. Counts the openings and what ends them (tools that closed or staged again), so that an answer that lands after either is dropped.
+    func openDevicePreviewBridge() {
+        guard showsDevicePreviewToggle, isOpen, !isDiscarded else { return }
+        bridgeGeneration += 1
+        let generation = bridgeGeneration
+        func current(_ devTools: ChromiumDevTools?) -> ChromiumDevTools? {
+            guard let devTools, devTools.bridgeGeneration == generation, devTools.isOpen, !devTools.isDiscarded else { return nil }
+            return devTools
+        }
+        webContents.callDevToolsMethod("Page.getFrameTree", params: [:]) { [weak self] result in
+            guard let self = current(self), let frame = (result?["frameTree"] as? [String: Any])?["frame"] as? [String: Any], let frameID = frame["id"] as? String else { return }
+            self.webContents.callDevToolsMethod("Page.createIsolatedWorld", params: ["frameId": frameID, "worldName": Self.devicePreviewWorld]) { [weak self] result in
+                guard let self = current(self), let contextID = result?["executionContextId"] as? Int else { return }
+                self.bridgeContextID = contextID
+                self.webContents.callDevToolsMethod("Runtime.addBinding", params: ["name": Self.devicePreviewBinding, "executionContextName": Self.devicePreviewWorld]) { [weak self] _ in
+                    current(self)?.sendDevicePreviewState()
+                }
+            }
+        }
+    }
+    private var bridgeGeneration = 0
+
+    fileprivate func bindingCalled(inContext contextID: Int) {
+        guard contextID == bridgeContextID else { return }
+        didToggleDevicePreview?()
+    }
+
+    private func sendDevicePreviewState() {
+        guard let bridgeContextID, isOpen else { return }
+        webContents.callDevToolsMethod("Runtime.evaluate", params: ["expression": "globalThis.__archDevicePreviewOn = \(isDevicePreviewOn)", "contextId": bridgeContextID], completion: nil)
+    }
 
     /// Tools staged for a search are not open for the app.
     var isOpen: Bool { webContents.hasDevTools && !isStaged }
@@ -1874,6 +2104,8 @@ final class ChromiumDevTools: EngineDevTools {
             setView(staged)
             if let colorTokens { setColorTokens(colorTokens) }
             webContents.showDevTools()
+            // The staged tools skipped the bridge while out of sight, and no new document loads for them now.
+            openDevicePreviewBridge()
             return
         }
         openFrontend(with: colorTokens)
@@ -1885,11 +2117,14 @@ final class ChromiumDevTools: EngineDevTools {
             let flags = PrivateAPIFlags.shared
             let parts = FrontendParts(usesStyles: flags.allows(ChromiumDevToolsFrontend.lookFeatureID),
                                       usesModules: flags.allows(ChromiumDevToolsFrontend.additionsFeatureID),
+                                      showsDevicePreview: frontend.showsDevicePreview,
                                       seesThrough: frontend.seesThrough)
             return (frontend.script, parts)
         }
         frontendParts = frontend?.parts
         showsViewBehind = frontend?.parts.seesThrough ?? false
+        showsDevicePreviewToggle = frontend?.parts.showsDevicePreview ?? false
+        bridgeContextID = nil
         webContents.setDevToolsFrontendScript(frontend?.script)
         self.colorTokens = colorTokens
         shownColorTokens = colorTokens
@@ -1922,6 +2157,7 @@ final class ChromiumDevTools: EngineDevTools {
     private struct FrontendParts {
         var usesStyles: Bool
         var usesModules: Bool
+        var showsDevicePreview: Bool
         var seesThrough: Bool
     }
 
@@ -1941,7 +2177,7 @@ final class ChromiumDevTools: EngineDevTools {
         if current != colorTokens {
             self.colorTokens = colorTokens
             let script = MainActor.assumeIsolated {
-                ChromiumDevToolsFrontend.script(usesStyles: parts.usesStyles, usesModules: parts.usesModules, seesThrough: parts.seesThrough, colorTokens: colorTokens)
+                ChromiumDevToolsFrontend.script(usesStyles: parts.usesStyles, usesModules: parts.usesModules, showsDevicePreview: parts.showsDevicePreview, seesThrough: parts.seesThrough, colorTokens: colorTokens)
             }
             webContents.setDevToolsFrontendScript(script)
         }

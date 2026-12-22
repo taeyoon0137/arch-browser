@@ -1,0 +1,2893 @@
+{
+  "format": 1,
+  "templates": [
+    {
+      "id": "iphone-duo",
+      "cornerRadius": 59,
+      "leftCornerRadius": 8,
+      "innerCornerRadius": 55,
+      "name": "iPhone Duo",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 466,
+          "height": 678
+        },
+        "reportedScreen": {
+          "width": 466,
+          "height": 678
+        },
+        "viewport": {
+          "x": 0,
+          "y": 0,
+          "width": 382,
+          "height": 580
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "landscape": {
+        "screen": { "width": 678, "height": 466 },
+        "reportedScreen": { "width": 678, "height": 466 },
+        "viewport": { "x": 0, "y": 0, "width": 594, "height": 368 },
+        "safeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+        "coverSafeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 }
+      },
+      "modes": [
+        { "id": "folded" },
+        {
+          "id": "unfolded",
+          "frame": "iphone-duo-unfolded",
+          "portrait": {
+            "screen": { "width": 669, "height": 951 },
+            "reportedScreen": { "width": 669, "height": 951 },
+            "viewport": { "x": 0, "y": 80, "width": 669, "height": 871 },
+            "safeArea": { "top": 2, "right": 0, "bottom": 34, "left": 0 },
+            "coverSafeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 }
+          },
+          "landscape": {
+            "screen": { "width": 951, "height": 669 },
+            "reportedScreen": { "width": 951, "height": 669 },
+            "viewport": { "x": 0, "y": 80, "width": 951, "height": 589 },
+            "safeArea": { "top": 2, "right": 0, "bottom": 34, "left": 0 },
+            "coverSafeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 }
+          }
+        },
+        {
+          "id": "left",
+          "frame": "iphone-duo-unfolded",
+          "app": { "x": 0, "y": 0, "width": 469, "height": 669 },
+          "landscape": {
+            "screen": { "width": 951, "height": 669 },
+            "reportedScreen": { "width": 951, "height": 669 },
+            "viewport": { "x": 84, "y": 0, "width": 385, "height": 571 },
+            "safeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "coverSafeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 }
+          }
+        },
+        {
+          "id": "right",
+          "frame": "iphone-duo-unfolded",
+          "app": { "x": 482, "y": 0, "width": 469, "height": 669 },
+          "landscape": {
+            "screen": { "width": 951, "height": 669 },
+            "reportedScreen": { "width": 951, "height": 669 },
+            "viewport": { "x": 482, "y": 0, "width": 385, "height": 571 },
+            "safeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 },
+            "coverSafeArea": { "top": 0, "right": 0, "bottom": 0, "left": 0 }
+          }
+        }
+      ],
+      "modesMeasured": {
+        "source": "WebKit 27.1 viewport sizes (https://webkit.org/blog/18486/webkit-features-for-safari-27-1/) and published split and safe area measurements (https://iphoneduobestpractices.com/layouts/split-view and https://iphoneduobestpractices.com/device/safe-areas).",
+        "runtime": "iOS 27.1",
+        "date": "2026-12-22"
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.1 (24A94425)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-18-pro",
+      "cornerRadius": 62,
+      "name": "iPhone 18 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 402,
+          "height": 874
+        },
+        "reportedScreen": {
+          "width": 402,
+          "height": 874
+        },
+        "viewport": {
+          "x": 0,
+          "y": 62,
+          "width": 402,
+          "height": 714
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-18-pro-max",
+      "cornerRadius": 62,
+      "name": "iPhone 18 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 440,
+          "height": 956
+        },
+        "reportedScreen": {
+          "width": 440,
+          "height": 956
+        },
+        "viewport": {
+          "x": 0,
+          "y": 62,
+          "width": 440,
+          "height": 796
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-17-pro",
+      "cornerRadius": 62,
+      "name": "iPhone 17 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 402,
+          "height": 874
+        },
+        "reportedScreen": {
+          "width": 402,
+          "height": 874
+        },
+        "viewport": {
+          "x": 0,
+          "y": 62,
+          "width": 402,
+          "height": 714
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-17-pro-max",
+      "cornerRadius": 62,
+      "name": "iPhone 17 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 440,
+          "height": 956
+        },
+        "reportedScreen": {
+          "width": 440,
+          "height": 956
+        },
+        "viewport": {
+          "x": 0,
+          "y": 62,
+          "width": 440,
+          "height": 796
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-17e",
+      "cornerRadius": 47.3333,
+      "name": "iPhone 17e",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 390,
+          "height": 844
+        },
+        "reportedScreen": {
+          "width": 390,
+          "height": 844
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 390,
+          "height": 699
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-air",
+      "cornerRadius": 62,
+      "name": "iPhone Air",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 420,
+          "height": 912
+        },
+        "reportedScreen": {
+          "width": 420,
+          "height": 912
+        },
+        "viewport": {
+          "x": 0,
+          "y": 68,
+          "width": 420,
+          "height": 746
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-17",
+      "cornerRadius": 62,
+      "name": "iPhone 17",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 402,
+          "height": 874
+        },
+        "reportedScreen": {
+          "width": 402,
+          "height": 874
+        },
+        "viewport": {
+          "x": 0,
+          "y": 62,
+          "width": 402,
+          "height": 714
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-16-pro",
+      "cornerRadius": 62,
+      "name": "iPhone 16 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 402,
+          "height": 874
+        },
+        "reportedScreen": {
+          "width": 402,
+          "height": 874
+        },
+        "viewport": {
+          "x": 0,
+          "y": 62,
+          "width": 402,
+          "height": 714
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-16-pro-max",
+      "cornerRadius": 62,
+      "name": "iPhone 16 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 440,
+          "height": 956
+        },
+        "reportedScreen": {
+          "width": 440,
+          "height": 956
+        },
+        "viewport": {
+          "x": 0,
+          "y": 62,
+          "width": 440,
+          "height": 796
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-16e",
+      "cornerRadius": 47.3333,
+      "name": "iPhone 16e",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 390,
+          "height": 844
+        },
+        "reportedScreen": {
+          "width": 390,
+          "height": 844
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 390,
+          "height": 699
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-16",
+      "cornerRadius": 55,
+      "name": "iPhone 16",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 393,
+          "height": 852
+        },
+        "reportedScreen": {
+          "width": 393,
+          "height": 852
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 393,
+          "height": 695
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-16-plus",
+      "cornerRadius": 55,
+      "name": "iPhone 16 Plus",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 430,
+          "height": 932
+        },
+        "reportedScreen": {
+          "width": 430,
+          "height": 932
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 430,
+          "height": 775
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-15-pro",
+      "cornerRadius": 55,
+      "name": "iPhone 15 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 393,
+          "height": 852
+        },
+        "reportedScreen": {
+          "width": 393,
+          "height": 852
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 393,
+          "height": 695
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-15-pro-max",
+      "cornerRadius": 55,
+      "name": "iPhone 15 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 430,
+          "height": 932
+        },
+        "reportedScreen": {
+          "width": 430,
+          "height": 932
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 430,
+          "height": 775
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-15",
+      "cornerRadius": 55,
+      "name": "iPhone 15",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 393,
+          "height": 852
+        },
+        "reportedScreen": {
+          "width": 393,
+          "height": 852
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 393,
+          "height": 695
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-15-plus",
+      "cornerRadius": 55,
+      "name": "iPhone 15 Plus",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 430,
+          "height": 932
+        },
+        "reportedScreen": {
+          "width": 430,
+          "height": 932
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 430,
+          "height": 775
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-14-pro",
+      "cornerRadius": 55,
+      "name": "iPhone 14 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 393,
+          "height": 852
+        },
+        "reportedScreen": {
+          "width": 393,
+          "height": 852
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 393,
+          "height": 695
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-14-pro-max",
+      "cornerRadius": 55,
+      "name": "iPhone 14 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 430,
+          "height": 932
+        },
+        "reportedScreen": {
+          "width": 430,
+          "height": 932
+        },
+        "viewport": {
+          "x": 0,
+          "y": 59,
+          "width": 430,
+          "height": 775
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-14",
+      "cornerRadius": 47.3333,
+      "name": "iPhone 14",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 390,
+          "height": 844
+        },
+        "reportedScreen": {
+          "width": 390,
+          "height": 844
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 390,
+          "height": 699
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-14-plus",
+      "cornerRadius": 53.3333,
+      "name": "iPhone 14 Plus",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 428,
+          "height": 926
+        },
+        "reportedScreen": {
+          "width": 428,
+          "height": 926
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 428,
+          "height": 781
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-se-3rd-generation",
+      "cornerRadius": 0,
+      "name": "iPhone SE (3rd generation)",
+      "kind": "phone",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 375,
+          "height": 667
+        },
+        "reportedScreen": {
+          "width": 375,
+          "height": 667
+        },
+        "viewport": {
+          "x": 0,
+          "y": 20,
+          "width": 375,
+          "height": 549
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-13-pro",
+      "cornerRadius": 47.3333,
+      "name": "iPhone 13 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 390,
+          "height": 844
+        },
+        "reportedScreen": {
+          "width": 390,
+          "height": 844
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 390,
+          "height": 699
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-13-pro-max",
+      "cornerRadius": 53.3333,
+      "name": "iPhone 13 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 428,
+          "height": 926
+        },
+        "reportedScreen": {
+          "width": 428,
+          "height": 926
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 428,
+          "height": 781
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-13",
+      "cornerRadius": 47.3333,
+      "name": "iPhone 13",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 390,
+          "height": 844
+        },
+        "reportedScreen": {
+          "width": 390,
+          "height": 844
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 390,
+          "height": 699
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-13-mini",
+      "cornerRadius": 44,
+      "name": "iPhone 13 mini",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 375,
+          "height": 812
+        },
+        "reportedScreen": {
+          "width": 375,
+          "height": 812
+        },
+        "viewport": {
+          "x": 0,
+          "y": 50,
+          "width": 375,
+          "height": 664
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-12-pro",
+      "cornerRadius": 47,
+      "name": "iPhone 12 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 390,
+          "height": 844
+        },
+        "reportedScreen": {
+          "width": 390,
+          "height": 844
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 390,
+          "height": 699
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-12-pro-max",
+      "cornerRadius": 53,
+      "name": "iPhone 12 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 428,
+          "height": 926
+        },
+        "reportedScreen": {
+          "width": 428,
+          "height": 926
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 428,
+          "height": 781
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-12",
+      "cornerRadius": 47,
+      "name": "iPhone 12",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 390,
+          "height": 844
+        },
+        "reportedScreen": {
+          "width": 390,
+          "height": 844
+        },
+        "viewport": {
+          "x": 0,
+          "y": 47,
+          "width": 390,
+          "height": 699
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-12-mini",
+      "cornerRadius": 44,
+      "name": "iPhone 12 mini",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 375,
+          "height": 812
+        },
+        "reportedScreen": {
+          "width": 375,
+          "height": 812
+        },
+        "viewport": {
+          "x": 0,
+          "y": 50,
+          "width": 375,
+          "height": 664
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-se-2nd-generation",
+      "cornerRadius": 0,
+      "name": "iPhone SE (2nd generation)",
+      "kind": "phone",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 375,
+          "height": 667
+        },
+        "reportedScreen": {
+          "width": 375,
+          "height": 667
+        },
+        "viewport": {
+          "x": 0,
+          "y": 20,
+          "width": 375,
+          "height": 549
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-11-pro",
+      "cornerRadius": 39,
+      "name": "iPhone 11 Pro",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 375,
+          "height": 812
+        },
+        "reportedScreen": {
+          "width": 375,
+          "height": 812
+        },
+        "viewport": {
+          "x": 0,
+          "y": 44,
+          "width": 375,
+          "height": 670
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-11-pro-max",
+      "cornerRadius": 39,
+      "name": "iPhone 11 Pro Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 414,
+          "height": 896
+        },
+        "reportedScreen": {
+          "width": 414,
+          "height": 896
+        },
+        "viewport": {
+          "x": 0,
+          "y": 44,
+          "width": 414,
+          "height": 754
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-11",
+      "cornerRadius": 41.5,
+      "name": "iPhone 11",
+      "kind": "phone",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 414,
+          "height": 896
+        },
+        "reportedScreen": {
+          "width": 414,
+          "height": 896
+        },
+        "viewport": {
+          "x": 0,
+          "y": 48,
+          "width": 414,
+          "height": 750
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-13-inch-m5",
+      "cornerRadius": 30,
+      "name": "iPad Pro 13-inch (M5)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1032,
+          "height": 1376
+        },
+        "reportedScreen": {
+          "width": 1032,
+          "height": 1376
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1032,
+          "height": 1290
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-11-inch-m5",
+      "cornerRadius": 30,
+      "name": "iPad Pro 11-inch (M5)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 834,
+          "height": 1210
+        },
+        "reportedScreen": {
+          "width": 834,
+          "height": 1210
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 834,
+          "height": 1124
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-11-inch-m4",
+      "cornerRadius": 30,
+      "name": "iPad Pro 11-inch (M4)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 834,
+          "height": 1210
+        },
+        "reportedScreen": {
+          "width": 834,
+          "height": 1210
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 834,
+          "height": 1124
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-13-inch-m4",
+      "cornerRadius": 30,
+      "name": "iPad Pro 13-inch (M4)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1032,
+          "height": 1376
+        },
+        "reportedScreen": {
+          "width": 1032,
+          "height": 1376
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1032,
+          "height": 1290
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-13-inch-m4",
+      "cornerRadius": 18,
+      "name": "iPad Air 13-inch (M4)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "reportedScreen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1024,
+          "height": 1280
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-11-inch-m4",
+      "cornerRadius": 18,
+      "name": "iPad Air 11-inch (M4)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 820,
+          "height": 1180
+        },
+        "reportedScreen": {
+          "width": 820,
+          "height": 1180
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 820,
+          "height": 1094
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-a16",
+      "cornerRadius": 25,
+      "name": "iPad (A16)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 820,
+          "height": 1180
+        },
+        "reportedScreen": {
+          "width": 820,
+          "height": 1180
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 820,
+          "height": 1094
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-13-inch-m3",
+      "cornerRadius": 18,
+      "name": "iPad Air 13-inch (M3)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "reportedScreen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1024,
+          "height": 1280
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-11-inch-m3",
+      "cornerRadius": 18,
+      "name": "iPad Air 11-inch (M3)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 820,
+          "height": 1180
+        },
+        "reportedScreen": {
+          "width": 820,
+          "height": 1180
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 820,
+          "height": 1094
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-11-inch-m2",
+      "cornerRadius": 18,
+      "name": "iPad Air 11-inch (M2)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 820,
+          "height": 1180
+        },
+        "reportedScreen": {
+          "width": 820,
+          "height": 1180
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 820,
+          "height": 1094
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-13-inch-m2",
+      "cornerRadius": 18,
+      "name": "iPad Air 13-inch (M2)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "reportedScreen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1024,
+          "height": 1280
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-mini-a17-pro",
+      "cornerRadius": 21.5,
+      "name": "iPad mini (A17 Pro)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPad",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 744,
+          "height": 1133
+        },
+        "reportedScreen": {
+          "width": 744,
+          "height": 1133
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 744,
+          "height": 1047
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-11-inch-4th-generation",
+      "cornerRadius": 18,
+      "name": "iPad Pro (11-inch) (4th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 834,
+          "height": 1194
+        },
+        "reportedScreen": {
+          "width": 834,
+          "height": 1194
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 834,
+          "height": 1108
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-12-9-inch-6th-generation",
+      "cornerRadius": 18,
+      "name": "iPad Pro (12.9-inch) (6th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "reportedScreen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1024,
+          "height": 1280
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-10th-generation",
+      "cornerRadius": 25,
+      "name": "iPad (10th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 820,
+          "height": 1180
+        },
+        "reportedScreen": {
+          "width": 820,
+          "height": 1180
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 820,
+          "height": 1094
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-5th-generation",
+      "cornerRadius": 18,
+      "name": "iPad Air (5th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 820,
+          "height": 1180
+        },
+        "reportedScreen": {
+          "width": 820,
+          "height": 1180
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 820,
+          "height": 1094
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-mini-6th-generation",
+      "cornerRadius": 21.5,
+      "name": "iPad mini (6th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (iPad; CPU OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Mobile/15E148 Safari/604.1",
+      "platform": "iPad",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 744,
+          "height": 1133
+        },
+        "reportedScreen": {
+          "width": 744,
+          "height": 1133
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 744,
+          "height": 1047
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-11-inch-3rd-generation",
+      "cornerRadius": 18,
+      "name": "iPad Pro (11-inch) (3rd generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 834,
+          "height": 1194
+        },
+        "reportedScreen": {
+          "width": 834,
+          "height": 1194
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 834,
+          "height": 1108
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-12-9-inch-5th-generation",
+      "cornerRadius": 18,
+      "name": "iPad Pro (12.9-inch) (5th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "reportedScreen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1024,
+          "height": 1280
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-9th-generation",
+      "cornerRadius": 0,
+      "name": "iPad (9th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 810,
+          "height": 1080
+        },
+        "reportedScreen": {
+          "width": 810,
+          "height": 1080
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 810,
+          "height": 994
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-4th-generation",
+      "cornerRadius": 18,
+      "name": "iPad Air (4th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 820,
+          "height": 1180
+        },
+        "reportedScreen": {
+          "width": 820,
+          "height": 1180
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 820,
+          "height": 1094
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-11-inch-2nd-generation",
+      "cornerRadius": 18,
+      "name": "iPad Pro (11-inch) (2nd generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 834,
+          "height": 1194
+        },
+        "reportedScreen": {
+          "width": 834,
+          "height": 1194
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 834,
+          "height": 1108
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-12-9-inch-4th-generation",
+      "cornerRadius": 18,
+      "name": "iPad Pro (12.9-inch) (4th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "reportedScreen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "viewport": {
+          "x": 0,
+          "y": 86,
+          "width": 1024,
+          "height": 1280
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 20,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 27.0 (24A434)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-xr",
+      "name": "iPhone Xʀ",
+      "kind": "phone",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 414,
+          "height": 896
+        },
+        "reportedScreen": {
+          "width": 414,
+          "height": 896
+        },
+        "viewport": {
+          "x": 0,
+          "y": 48,
+          "width": 414,
+          "height": 714
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-xs",
+      "name": "iPhone Xs",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 375,
+          "height": 812
+        },
+        "reportedScreen": {
+          "width": 375,
+          "height": 812
+        },
+        "viewport": {
+          "x": 0,
+          "y": 44,
+          "width": 375,
+          "height": 634
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "iphone-xs-max",
+      "name": "iPhone Xs Max",
+      "kind": "phone",
+      "pixelRatio": 3,
+      "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+      "platform": "iPhone",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 414,
+          "height": 896
+        },
+        "reportedScreen": {
+          "width": 414,
+          "height": 896
+        },
+        "viewport": {
+          "x": 0,
+          "y": 44,
+          "width": 414,
+          "height": 718
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-8th-generation",
+      "name": "iPad (8th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 810,
+          "height": 1080
+        },
+        "reportedScreen": {
+          "width": 810,
+          "height": 1080
+        },
+        "viewport": {
+          "x": 0,
+          "y": 70,
+          "width": 810,
+          "height": 1010
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-air-3rd-generation",
+      "name": "iPad Air (3rd generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 834,
+          "height": 1112
+        },
+        "reportedScreen": {
+          "width": 834,
+          "height": 1112
+        },
+        "viewport": {
+          "x": 0,
+          "y": 70,
+          "width": 834,
+          "height": 1042
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-mini-5th-generation",
+      "name": "iPad mini (5th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1",
+      "platform": "iPad",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 768,
+          "height": 1024
+        },
+        "reportedScreen": {
+          "width": 768,
+          "height": 1024
+        },
+        "viewport": {
+          "x": 0,
+          "y": 70,
+          "width": 768,
+          "height": 954
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-11-inch-1st-generation",
+      "name": "iPad Pro (11-inch) (1st generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 834,
+          "height": 1194
+        },
+        "reportedScreen": {
+          "width": 834,
+          "height": 1194
+        },
+        "viewport": {
+          "x": 0,
+          "y": 74,
+          "width": 834,
+          "height": 1120
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 25,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 25,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-pro-12-9-inch-3rd-generation",
+      "name": "iPad Pro (12.9-inch) (3rd generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "reportedScreen": {
+          "width": 1024,
+          "height": 1366
+        },
+        "viewport": {
+          "x": 0,
+          "y": 74,
+          "width": 1024,
+          "height": 1292
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 25,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 25,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    },
+    {
+      "id": "ipad-7th-generation",
+      "name": "iPad (7th generation)",
+      "kind": "tablet",
+      "pixelRatio": 2,
+      "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15",
+      "platform": "MacIntel",
+      "maxTouchPoints": 5,
+      "portrait": {
+        "screen": {
+          "width": 810,
+          "height": 1080
+        },
+        "reportedScreen": {
+          "width": 810,
+          "height": 1080
+        },
+        "viewport": {
+          "x": 0,
+          "y": 70,
+          "width": 810,
+          "height": 1010
+        },
+        "safeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        },
+        "coverSafeArea": {
+          "top": 0,
+          "right": 0,
+          "bottom": 0,
+          "left": 0
+        }
+      },
+      "measured": {
+        "source": "iOS Simulator (Xcode 27.2, 27B52), its own browser",
+        "runtime": "iOS 18.5 (22F77)",
+        "date": "2026-12-16"
+      }
+    }
+  ]
+}

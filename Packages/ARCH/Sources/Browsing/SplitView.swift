@@ -321,6 +321,7 @@ private struct PagePaneView: View {
         WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, corners: corners, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
                             standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil,
                             screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() })
+            .modifier(DeviceSimulationSpace(tab: tab, windowModel: windowModel, isPageFullscreen: isPageFullscreen, barLeadingClearance: isSplit ? PaneCloseButton.clearance : 0))
             .background(PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all))
             .overlay { PageCrashNoticeView(tab: tab) }
             .overlay {

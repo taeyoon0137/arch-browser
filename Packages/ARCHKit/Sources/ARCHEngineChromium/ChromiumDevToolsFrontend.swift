@@ -12,9 +12,10 @@ enum ChromiumDevToolsFrontend {
     static let lookFeatureID = "chromium.devToolsLook"
     static let additionsFeatureID = "chromium.devToolsAdditions"
     static let seeThroughFeatureID = "chromium.devToolsSeeThrough"
+    static let devicePreviewFeatureID = "chromium.devToolsDevicePreview"
 
     /// The names of the scripts in the module's resources, in the order they run.
-    static let scriptNames = ["DevToolsFrontend", "DevToolsDOM3D", "DevToolsExpand", "DevToolsCommands"]
+    static let scriptNames = ["DevToolsFrontend", "DevToolsDOM3D", "DevToolsExpand", "DevToolsCommands", "DevToolsDevicePreview"]
 
     /// The scripts, read once. One that the bundle lacks is left out, and the tools go without its part.
     static let scripts: [String] = scriptNames.compactMap { name in
@@ -33,6 +34,7 @@ enum ChromiumDevToolsFrontend {
         flags.register(PrivateAPIFeature(id: lookFeatureID, name: "Arch's fonts, colors, controls, and icons in Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
         flags.register(PrivateAPIFeature(id: additionsFeatureID, name: "Code coloring, 3D View, Expand All, Wrap Lines, native context menus, and the command menu in Chromium's developer tools", apiIDs: [stylesAPIID, modulesAPIID], area: .developerTools))
         flags.register(PrivateAPIFeature(id: seeThroughFeatureID, name: "The window's own background behind Chromium's developer tools", apiIDs: [stylesAPIID], area: .developerTools))
+        flags.register(PrivateAPIFeature(id: devicePreviewFeatureID, name: "Device Preview beside Select an Element in Chromium's developer tools", apiIDs: [modulesAPIID], area: .developerTools))
     }
 
     /// Whether tools opened now let the window show through: the engine gives the tools a transparent base (`ARCHCEFRuntime.showsViewBehindDevTools`), the app passes its color tokens, and the look and its see-through part are allowed. Otherwise the tools paint the window's surface token, the same color without the material's grain.
@@ -41,20 +43,23 @@ enum ChromiumDevToolsFrontend {
         return hasColorTokens && ARCHCEFRuntime.showsViewBehindDevTools && flags.allows(lookFeatureID) && flags.allows(seeThroughFeatureID)
     }
 
-    /// The script for a front-end, by what the flags allow, with whether it lets the window show through. Nil when the flags allow neither part. The parts stay as they are until the tools open next; the color tokens follow through `ChromiumDevTools.setColorTokens`.
-    static func script(colorTokens: EngineColorTokens?) -> (script: String, seesThrough: Bool)? {
+    /// The script for a front-end, by what the flags allow, with whether it lets the window show through and whether it puts Device Preview beside Select an Element (`DevToolsDevicePreview.js`). Nil when the flags allow no part. The parts stay as they are until the tools open next; the color tokens follow through `ChromiumDevTools.setColorTokens`.
+    static func script(colorTokens: EngineColorTokens?) -> (script: String, seesThrough: Bool, showsDevicePreview: Bool)? {
         let flags = PrivateAPIFlags.shared
         let usesStyles = flags.allows(lookFeatureID)
         let usesModules = flags.allows(additionsFeatureID)
-        guard !scripts.isEmpty, usesStyles || usesModules else { return nil }
+        let showsDevicePreview = flags.allows(devicePreviewFeatureID) && ARCHCEFRuntime.runsDevToolsFrontendScript
+        guard !scripts.isEmpty, usesStyles || usesModules || showsDevicePreview else { return nil }
         let seesThrough = usesStyles && seesThrough(hasColorTokens: colorTokens != nil)
-        return (script(usesStyles: usesStyles, usesModules: usesModules, seesThrough: seesThrough, colorTokens: colorTokens), seesThrough)
+        return (script(usesStyles: usesStyles, usesModules: usesModules, showsDevicePreview: showsDevicePreview, seesThrough: seesThrough, colorTokens: colorTokens),
+                seesThrough, showsDevicePreview)
     }
 
-    /// The settings and the scripts as one script: which parts run, Arch's color tokens when the app passes them, whether the window shows through, the SF Symbols for the icons, and the words, then each script in a `try` of its own, so that one that throws while it runs leaves the others running. The scripts parse as one, so a syntax error in any stops them all; the tests parse each.
-    static func script(usesStyles: Bool, usesModules: Bool, seesThrough: Bool, colorTokens: EngineColorTokens?) -> String {
+    /// The settings and the scripts as one script: which parts run, Arch's color tokens when the app passes them, whether the window shows through, the SF Symbols for the icons, and the words, then each script in a `try` of its own, so that one that throws while it runs leaves the others running. The scripts parse as one, so a syntax error in any stops them all; the tests parse each. `showsDevicePreview` is whether Device Preview goes beside Select an Element; a front-end that loads again keeps what it opened with.
+    static func script(usesStyles: Bool, usesModules: Bool, showsDevicePreview: Bool = false, seesThrough: Bool, colorTokens: EngineColorTokens?) -> String {
         var settings = "window.__archDevToolsUsesFrontendStyles = \(usesStyles);\n"
         settings += "window.__archDevToolsUsesFrontendModules = \(usesModules);\n"
+        settings += "window.__archDevicePreviewButton = \(showsDevicePreview);\n"
         settings += "window.__archDevToolsSeeThrough = \(seesThrough);\n"
         if usesStyles, let colorTokens {
             settings += "window.__archColorTokensCSS = \(javaScriptString(css(for: colorTokens)));\n"
@@ -91,6 +96,7 @@ enum ChromiumDevToolsFrontend {
         "empty": "The page has no elements to show.", "level": "depth", "padding": "padding", "margin": "margin", "children": "children",
         "capped": "Showing the first 5,000 elements",
         "expandAll": "Expand All", "collapseAll": "Collapse All", "wrapLines": "Wrap Lines",
+        "devicePreview": "Device Preview",
     ]
 
     /// The words in the app's language (`window.__archDevToolsStrings`).

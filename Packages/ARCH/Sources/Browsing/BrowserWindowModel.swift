@@ -1723,6 +1723,26 @@ public enum BrowserWindowKind {
         showAgentPanel(.composer(fresh))
     }
 
+    /// Starts an agent session on `task` at once in this window's Persona and space, sharing no page, as the device preview's Ask Agent to Install does; the session runs under the mode new sessions take. Without a model that can run it, or when it cannot start, the composer opens with the task to review.
+    func startAgentTask(_ task: String) {
+        isLibraryVisible = false
+        let context = agentComposerContext(text: task)
+        context.attachesTab = false
+        context.tab = nil
+        guard let agents = session.agents, canStartAgentTask else {
+            showAgentPanel(.composer(context))
+            return
+        }
+        context.applyDefaults(from: agents)
+        do {
+            let started = try agents.startSession(context.sessionStart(task: task, mode: agents.newSessionMode))
+            showAgentSession(started.id)
+        } catch {
+            context.problem = error.localizedDescription
+            showAgentPanel(.composer(context))
+        }
+    }
+
     func askAgentOffer(for text: String) -> AskAgentOffer? {
         AskAgentOffer(text: text, canRunSession: canStartAgentTask, context: agentComposerContext())
     }

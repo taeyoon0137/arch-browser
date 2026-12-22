@@ -480,6 +480,16 @@
           }
         }
       }
+    },
+    "Device Preview" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기기 미리보기"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -376,7 +376,10 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         installPasskeyScript()
         allowInspection()
         userContent.setPageScripts(configuration.pageScripts)
-        MainActor.assumeIsolated { userContent.setUserStyleSheets(configuration.userStyleSheets) }
+        MainActor.assumeIsolated {
+            userContent.setUserStyleSheets(configuration.userStyleSheets)
+            userContent.add(member: self)
+        }
         if let url = configuration.initialURL, waitsForExtension(ofPageAt: url) {
             waitingPage = (url, configuration.restorableState)
             return
@@ -430,6 +433,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         installAudibleScript()
         installPasskeyScript()
         allowInspection()
+        // A popup keeps its opener's controller and sheets; counting it keeps the device's sheet off its opener while the popup does not simulate an iPhone.
+        MainActor.assumeIsolated { userContent.add(member: self) }
     }
 
     /// Lets the page at `url`, the page that is about to load or by default the current one, open windows without a gesture as `WebKitBrowserContext.allowsPopups(at:)` says, and otherwise keeps the rule that it opens none. The navigation delegate calls it with each main frame response, before the page's scripts run, and again at the commit; the context calls it when the user's answer changes. A popup has preferences of its own, so its page leaves its opener's rule alone.
@@ -525,22 +530,64 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
             completion(result as? Bool == true)
         }
     }
-    /// The site's zoom, which `pageZoom` shows unless `placementZoom` is set.
+    /// The site's zoom, which `pageZoom` shows unless `placementZoom` or `deviceEmulation` is set.
     private var siteZoom: Double = 1
     public var zoomFactor: Double {
-        get { placementZoom == nil ? webView.pageZoom : siteZoom }
+        get { placementZoom == nil && deviceEmulation == nil ? webView.pageZoom : siteZoom }
         set {
             siteZoom = newValue
-            if placementZoom == nil { webView.pageZoom = newValue }
+            if placementZoom == nil && deviceEmulation == nil { webView.pageZoom = newValue }
         }
     }
     /// The web view's own `pageZoom`, which belongs to this page alone, shows the placement's zoom in place of the site's.
     public var placementZoom: Double? {
         didSet {
-            guard placementZoom != oldValue else { return }
+            guard placementZoom != oldValue, deviceEmulation == nil else { return }
             if oldValue == nil { siteZoom = webView.pageZoom }
             webView.pageZoom = placementZoom ?? siteZoom
         }
+    }
+
+    /// A simulated device, as far as WebKit's public interface reaches: the device's user agent (`customUserAgent`), and its viewport's width, which `pageZoom` gives the page across the web view's own width, as the view changes size. WebKit's Web Inspector shares the page's view and sizes the web view itself, so the app does not size it to the device; the page's height, pixel ratio, touch, and safe area stay the Mac's. `EngineDeviceEmulation.scale` does not apply.
+    public var deviceEmulation: EngineDeviceEmulation? {
+        didSet {
+            guard deviceEmulation != oldValue else { return }
+            if oldValue == nil, deviceEmulation != nil {
+                siteZoom = placementZoom == nil ? webView.pageZoom : siteZoom
+                webView.postsFrameChangedNotifications = true
+                deviceFrameObserver = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: webView, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.fitDeviceWidth() }
+                }
+            }
+            guard let device = deviceEmulation else {
+                deviceFrameObserver.map(NotificationCenter.default.removeObserver)
+                deviceFrameObserver = nil
+                webView.customUserAgent = nil
+                webView.pageZoom = placementZoom ?? siteZoom
+                syncDeviceStyleSheets()
+                return
+            }
+            if webView.customUserAgent != device.userAgent { webView.customUserAgent = device.userAgent }
+            fitDeviceWidth()
+            syncDeviceStyleSheets()
+        }
+    }
+    private var deviceFrameObserver: NSObjectProtocol?
+
+    /// The zoom that lays the page out at the device's viewport width across the web view.
+    private func fitDeviceWidth() {
+        guard let device = deviceEmulation, device.viewportWidth > 0, webView.bounds.width > 0 else { return }
+        let ratio = min(max(webView.bounds.width / Double(device.viewportWidth), 0.25), 5)
+        // WebKit stores the zoom as a Float. If that rounds above the ratio, the viewport lands a point under the breakpoint, so step down one Float.
+        var target = Float(ratio)
+        let zoom: Double
+        if Double(target) > ratio {
+            target = target.nextDown
+            zoom = Double(target)
+        } else {
+            zoom = ratio
+        }
+        if Float(webView.pageZoom) != target { webView.pageZoom = zoom }
     }
     public var mediaSession: any EngineMediaSession { webKitMediaSession }
 
@@ -703,6 +750,8 @@ public final class WebKitWebContents: NSObject, EngineWebContents {
         webView.uiDelegate = nil
         bridge = nil
         webView.load(URLRequest(url: URL(string: "about:blank")!))
+        // The page no longer counts toward the shared sheets, so the remaining members get theirs at once.
+        MainActor.assumeIsolated { userContent.remove(member: self) }
     }
     /// A `WKDownload` continues after its web view closes.
     public var closingStopsDownloads: Bool { false }

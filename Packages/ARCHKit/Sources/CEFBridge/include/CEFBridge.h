@@ -709,6 +709,9 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
                                      frameURL:(NSString *)frameURL
                                   isMainFrame:(BOOL)isMainFrame
                                         reply:(void (^)(NSString *_Nullable json))reply;
+@optional
+/// Reports an event of the DevTools session that `callDevToolsMethod:params:completion:` and the other DevTools protocol calls of this browser share, such as `Runtime.bindingCalled` for a binding the session added, with the event's parameters.
+- (void)cefBrowserDidReceiveDevToolsEvent:(NSString *)method params:(NSDictionary<NSString *, id> *)params NS_SWIFT_NAME(cefBrowserDidReceiveDevToolsEvent(_:params:));
 @end
 
 @interface ARCHCEFRuntime : NSObject
@@ -840,6 +843,10 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (void)setPageScale:(double)scale width:(double)width height:(double)height NS_SWIFT_NAME(setPageScale(_:width:height:));
 /// Ends `setPageScale:width:height:` through `Emulation.clearDeviceMetricsOverride`, then calls `completion` on the main thread. A capture still running when it ends puts the emulated viewport it found back as it finishes, so end it only once no capture runs.
 - (void)clearPageScaleWithCompletion:(void (^)(void))completion NS_SWIFT_NAME(clearPageScale(completion:));
+/// Sends the DevTools protocol's `method` with `params`, a JSON object, through the browser's own DevTools client, which the first call attaches as `setPageScale:width:height:` does, and calls `completion` on the main thread with the result object, or nil when the method fails, the page's process quits, or the browser closes first.
+- (void)callDevToolsMethod:(NSString *)method
+                    params:(NSDictionary<NSString *, id> *)params
+                completion:(void (^_Nullable)(NSDictionary *_Nullable result))completion NS_SWIFT_NAME(callDevToolsMethod(_:params:completion:));
 /// Captures the page as PNG through the DevTools protocol. `beyondViewport` captures the whole scrollable page. Calls `completion` once on the main thread, with nil when the capture fails, the page's process quits, or the browser closes first. The first capture attaches a DevTools client that stays until the browser closes, so Chromium no longer times out the page's `beforeunload` handlers: once the page hangs, `tryCloseWithCompletion:` may never complete, and `close` still closes it.
 - (void)captureScreenshotBeyondViewport:(BOOL)beyondViewport
                              completion:(void (^)(NSData *_Nullable pngData))completion NS_SWIFT_NAME(captureScreenshot(beyondViewport:completion:));

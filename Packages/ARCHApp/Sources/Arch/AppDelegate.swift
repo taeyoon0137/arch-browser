@@ -643,6 +643,7 @@ import Terminal
         viewMenu.addItem(.separator())
         let developerMenu = NSMenu(title: localized("Developer"))
         developerMenu.addItem(withTitle: localized("Show Developer Tools"), action: #selector(toggleDeveloperTools), keyEquivalent: "i").keyEquivalentModifierMask = [.command, .option]
+        developerMenu.addItem(withTitle: localized("Device Preview"), action: #selector(toggleDevicePreview), keyEquivalent: "")
         developerMenu.addItem(.separator())
         for side in DevToolsSide.allCases {
             developerMenu.addItem(withTitle: side.title, action: #selector(chooseDevToolsSide(_:)), keyEquivalent: "").representedObject = side.rawValue
@@ -810,6 +811,15 @@ import Terminal
     @objc private func toggleDeveloperTools() {
         if let devTools = DevToolsDock.floatingDevTools(in: NSApp.keyWindow) { return devTools.close() }
         session.activeWindow?.toggleDeveloperTools()
+    }
+    /// The tools the device preview command acts on: the floating tools while their window is key, whichever tab the active window shows, otherwise the active window's selected tab's, or nil with none.
+    private var devicePreviewTools: (any EngineDevTools)? {
+        DevToolsDock.floatingDevTools(in: NSApp.keyWindow) ?? session?.activeWindow?.selectedTab?.webContents.devTools
+    }
+    /// The device preview of the tools the command acts on, which shows while those tools are open; each tab's tools keep their own, and the tools' own toggle beside Select an Element does the same.
+    @objc private func toggleDevicePreview() {
+        guard let tools = devicePreviewTools else { return NSSound.beep() }
+        DeviceSimulationSettings.forTools(tools).isOn.toggle()
     }
     /// Every window's tools follow the side. So do floating tools whose window is key, also while no window shows their tab: docked, they show once a window selects it.
     @objc private func chooseDevToolsSide(_ sender: NSMenuItem) {
@@ -1140,6 +1150,11 @@ import Terminal
         if item.action == #selector(chooseDevToolsSide(_:)) {
             item.state = (item.representedObject as? String) == DevToolsDockSettings.shared.side.rawValue ? .on : .off
             return DevToolsDock.floatingDevTools(in: NSApp.keyWindow) != nil || activeWindow?.canChooseDevToolsSide == true
+        }
+        if item.action == #selector(toggleDevicePreview) {
+            let tools = devicePreviewTools
+            item.state = DeviceSimulationSettings.forTools(tools).isOn ? .on : .off
+            return tools != nil
         }
         if item.action == #selector(toggleDeveloperTools) {
             let actsOnFloatingTools = DevToolsDock.floatingDevTools(in: NSApp.keyWindow) != nil

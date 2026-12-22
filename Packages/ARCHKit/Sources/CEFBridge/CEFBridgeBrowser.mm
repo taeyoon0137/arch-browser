@@ -19,6 +19,7 @@
 #include "include/cef_download_handler.h"
 #include "include/cef_find_handler.h"
 #include "include/cef_jsdialog_handler.h"
+#include "include/cef_parser.h"
 #include "include/cef_keyboard_handler.h"
 #include "include/cef_permission_handler.h"
 #include "include/cef_picture_in_picture_handler.h"
@@ -1627,7 +1628,21 @@ public:
     // Results still pending when the agent detaches never arrive.
     void OnDevToolsAgentDetached(CefRefPtr<CefBrowser> browser) override { FinishAll(); }
 
+    // Events of this client's session, such as `Runtime.bindingCalled` for a binding it added, go to `onEvent_` on the UI thread, which is the main thread.
+    void OnDevToolsEvent(CefRefPtr<CefBrowser> browser, const CefString &method, const void *params, size_t params_size) override {
+        if (!onEvent_) { return; }
+        NSDictionary *object = nil;
+        if (params && params_size > 0) {
+            NSData *json = [NSData dataWithBytes:params length:params_size];
+            id parsed = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
+            object = [parsed isKindOfClass:NSDictionary.class] ? parsed : nil;
+        }
+        onEvent_(ToNSString(method), object ?: @{});
+    }
+    void SetOnEvent(void (^onEvent)(NSString *, NSDictionary *)) { onEvent_ = [onEvent copy]; }
+
 private:
+    void (^onEvent_)(NSString *, NSDictionary *) = nil;
     std::map<int, void (^)(NSData *_Nullable)> pending_;
     std::map<int, NSData *> early_;
     std::map<int, void (^)(BOOL)> pendingBoolean_;
@@ -2373,7 +2388,7 @@ private:
     values.mediaState = nil;
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
@@ -2528,7 +2543,7 @@ private:
 - (void)loadContextMenuBlobImage:(ARCHCEFContextMenuParams *)values completion:(void (^)(NSData *_Nullable, NSString *_Nullable))completion {
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
@@ -2597,7 +2612,7 @@ private:
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ finish(nil); });
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
@@ -2662,7 +2677,7 @@ private:
     if (!_browser) { finish(nil); return; }
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
@@ -3284,7 +3299,7 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     }
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
@@ -3301,7 +3316,7 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     }
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
@@ -3427,7 +3442,7 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     if (!_browser || !(scale > 0) || !(width > 0) || !(height > 0)) return;
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
@@ -3437,6 +3452,37 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     params->SetBool("mobile", false);
     params->SetDouble("scale", scale);
     _devToolsObserver->Call(host, "Emulation.setDeviceMetricsOverride", params, ^(NSDictionary *) {});
+}
+
+// The browser's own DevTools client, whose events go to the delegate (`cefBrowserDidReceiveDevToolsEvent:params:`).
+- (CefRefPtr<BridgeDevToolsObserver>)makeDevToolsObserver {
+    CefRefPtr<BridgeDevToolsObserver> observer = new BridgeDevToolsObserver;
+    __weak ARCHCEFBrowser *weakSelf = self;
+    observer->SetOnEvent(^(NSString *method, NSDictionary *params) {
+        ARCHCEFBrowser *strongSelf = weakSelf;
+        id<ARCHCEFBrowserDelegate> delegate = strongSelf.delegate;
+        if ([delegate respondsToSelector:@selector(cefBrowserDidReceiveDevToolsEvent:params:)]) {
+            [delegate cefBrowserDidReceiveDevToolsEvent:method params:params];
+        }
+    });
+    return observer;
+}
+
+- (void)callDevToolsMethod:(NSString *)method params:(NSDictionary<NSString *, id> *)params completion:(void (^)(NSDictionary *))completion {
+    void (^finish)(NSDictionary *) = ^(NSDictionary *result) {
+        if (completion) { dispatch_async(dispatch_get_main_queue(), ^{ completion(result); }); }
+    };
+    NSData *json = [NSJSONSerialization isValidJSONObject:params] ? [NSJSONSerialization dataWithJSONObject:params options:0 error:nil] : nil;
+    if (!_browser || !json) { finish(nil); return; }
+    std::string text(static_cast<const char *>(json.bytes), json.length);
+    CefRefPtr<CefValue> value = CefParseJSON(text, JSON_PARSER_RFC);
+    if (!value || value->GetType() != VTYPE_DICTIONARY) { finish(nil); return; }
+    CefRefPtr<CefBrowserHost> host = _browser->GetHost();
+    if (!_devToolsObserver) {
+        _devToolsObserver = [self makeDevToolsObserver];
+        _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
+    }
+    _devToolsObserver->Call(host, method.UTF8String, value->GetDictionary(), finish);
 }
 
 - (void)clearPageScaleWithCompletion:(void (^)(void))completion {
@@ -3451,7 +3497,7 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     if (!_browser) { completion(NO); return; }
     CefRefPtr<CefBrowserHost> host = _browser->GetHost();
     if (!_devToolsObserver) {
-        _devToolsObserver = new BridgeDevToolsObserver;
+        _devToolsObserver = [self makeDevToolsObserver];
         _devToolsRegistration = host->AddDevToolsMessageObserver(_devToolsObserver);
     }
     CefRefPtr<BridgeDevToolsObserver> observer = _devToolsObserver;
