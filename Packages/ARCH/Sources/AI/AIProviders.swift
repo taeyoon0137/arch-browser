@@ -44,12 +44,13 @@ public struct AIProviderConfiguration: Identifiable, Codable, Sendable, Equatabl
         name = try container.decode(String.self, forKey: .name)
         kind = try container.decode(AIProviderKind.self, forKey: .kind)
         models = try container.decodeIfPresent([AIModelConfiguration].self, forKey: .models) ?? []
-        if let limits = try container.decodeIfPresent(AIProviderLimits.self, forKey: .limits) {
-            self.limits = limits
-        } else if case .commandLine = kind {
-            limits = .commandLine
-        } else {
-            limits = .http
+        if case .commandLine = kind { limits = .commandLine } else { limits = .http }
+        if container.contains(.limits), try !container.decodeNil(forKey: .limits) {
+            let fields = try container.nestedContainer(keyedBy: AIProviderLimits.CodingKeys.self, forKey: .limits)
+            if let concurrent = try fields.decodeIfPresent(Int.self, forKey: .concurrentRequests) {
+                limits.concurrentRequests = concurrent
+            }
+            limits.requestsPerMinute = try fields.decodeIfPresent(Int.self, forKey: .requestsPerMinute)
         }
     }
 
@@ -187,6 +188,8 @@ public struct AIProviderLimits: Codable, Sendable, Equatable {
     public var concurrentRequests: Int
     /// nil means no limit.
     public var requestsPerMinute: Int?
+
+    fileprivate enum CodingKeys: String, CodingKey { case concurrentRequests, requestsPerMinute }
 
     public init(concurrentRequests: Int) {
         self.concurrentRequests = concurrentRequests

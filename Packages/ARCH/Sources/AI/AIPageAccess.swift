@@ -150,6 +150,7 @@ struct AIPartPolicy {
         var prepared = try messages.map { message in
             AIMessage(role: message.role, parts: try message.parts.map(check))
         }
+        guard inputCharacterLimit > 0 else { throw AIError.contextTooLong(provider) }
         var excess = Self.characterCount(of: prepared) - inputCharacterLimit
         guard excess > 0 else { return prepared }
         // Page text is cut first, from the end of the last page part backwards.

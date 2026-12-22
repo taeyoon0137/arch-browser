@@ -94,11 +94,13 @@ struct SettingsBackButton: View {
 /// A group of rows under a heading, with an optional footer sentence; the page's other groups follow it.
 struct SettingsGroup<Content: View>: View {
     let title: String?
+    let anchor: String?
     var footer: String?
     @ViewBuilder let content: () -> Content
 
-    init(_ title: String? = nil, footer: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String? = nil, anchor: String? = nil, footer: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
+        self.anchor = anchor
         self.footer = footer
         self.content = content
     }
@@ -109,7 +111,8 @@ struct SettingsGroup<Content: View>: View {
         } header: {
             if let title {
                 // The primary color, as a form would otherwise dim the heading of the group right below the page's title.
-                Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.primary).textCase(nil)
+                let heading = Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(.primary).textCase(nil)
+                if let anchor { heading.settingsAnchor(anchor) } else { heading }
             }
         } footer: {
             if let footer { formFootnote(footer) }

@@ -104,17 +104,18 @@ public final class TerminalWindowController: NSWindowController, NSWindowDelegat
             view.screenDidChange()
             return
         }
-        terminal.onOutput = { [weak self, weak view] data in
+        terminal.onOutput = { [weak self, weak view, weak terminal] data in
+            guard let self, let terminal, self.terminal === terminal else { return }
             screen.feed(data)
             view?.screenDidChange()
-            self?.window?.title = screen.title.isEmpty ? localized("Terminal") : screen.title
-            self?.scheduleTyping()
+            self.window?.title = screen.title.isEmpty ? localized("Terminal") : screen.title
+            self.scheduleTyping()
         }
         // The window keeps the last output readable, such as a sign-in code.
         terminal.onExit = { [weak self, weak view, weak terminal] in
-            guard let self, self.terminal === terminal else { return }
+            guard let self, let terminal, self.terminal === terminal else { return }
             self.shellHasExited = true
-            screen.feed(Data("\r\n[Process completed]\r\n".utf8))
+            screen.feed(Data(("\r\n" + localized("[Process completed]") + "\r\n").utf8))
             view?.screenDidChange()
         }
         screen.onReply = { [weak terminal] reply in terminal?.write(reply) }

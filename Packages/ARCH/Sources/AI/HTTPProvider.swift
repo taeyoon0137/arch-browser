@@ -7,6 +7,7 @@ protocol AIWireCodec: Sendable {
     static var path: String { get }
     static func body(for request: AIProviderRequest) throws -> Data
     init(provider: AIProviderID, output: AIOutputFormat)
+    var usage: AIUsage? { get }
     /// The events one server-sent event produces.
     mutating func decode(_ event: ServerSentEvent) throws -> [AIEvent]
     /// Called when the response ends: the closing events, or an error for a stream cut short.
@@ -33,11 +34,22 @@ struct HTTPProvider: AIProvider {
 
     func listModels() async throws -> [String] {
         do {
-            let (data, response) = try await session.data(for: try makeRequest(path: "models", body: nil))
-            try check(response, body: data)
-            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            guard let entries = object?["data"] as? [[String: Any]] else { throw AIError.malformedReply(localized("The model list has no data.")) }
-            return entries.compactMap { $0["id"] as? String }
+            let request = try makeRequest(path: "models", body: nil)
+            var page = request
+            var models: [String] = []
+            var cursors: Set<String> = []
+            while true {
+                let (data, response) = try await session.data(for: page)
+                try check(response, body: data)
+                let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+                guard let entries = object?["data"] as? [[String: Any]] else { throw AIError.malformedReply(localized("The model list has no data.")) }
+                models += entries.compactMap { $0["id"] as? String }
+                guard http.format == .messages, object?["has_more"] as? Bool == true else { return models }
+                guard let id = object?["last_id"] as? String, !id.isEmpty, cursors.insert(id).inserted else {
+                    throw AIError.malformedReply(localized("The model list has no data."))
+                }
+                page.url = request.url?.appending(queryItems: [URLQueryItem(name: "after_id", value: id)])
+            }
         } catch {
             throw mapped(error)
         }
@@ -85,14 +97,21 @@ struct HTTPProvider: AIProvider {
                     try check(response, body: try await Self.collect(bytes, limit: 65_536))
                 }
                 var decoder = Codec(provider: configuration.id, output: request.output)
+                func receive(_ event: ServerSentEvent) throws {
+                    let previous = decoder.usage
+                    defer {
+                        if let usage = decoder.usage, usage != previous { continuation.yield(.usage(usage)) }
+                    }
+                    for decoded in try decoder.decode(event) { continuation.yield(decoded) }
+                }
                 var parser = ServerSentEventParser()
                 for try await line in ServerSentLines(base: bytes) {
                     timer.extend(by: chunkTimeout)
                     guard let event = parser.feed(line) else { continue }
-                    for decoded in try decoder.decode(event) { continuation.yield(decoded) }
+                    try receive(event)
                 }
                 if let event = parser.flush() {
-                    for decoded in try decoder.decode(event) { continuation.yield(decoded) }
+                    try receive(event)
                 }
                 // A stream that ends because the request was cancelled is not a cut stream.
                 try Task.checkCancellation()

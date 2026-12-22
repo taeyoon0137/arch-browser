@@ -107,7 +107,7 @@ public final class AIUsageStore: ObservableObject {
 
     /// The usage totals recorded for one calendar month.
     public struct Month: Codable, Sendable {
-        /// `yyyy-MM` in the user's calendar.
+        /// `yyyy-MM` in the Gregorian calendar, in the local time zone.
         public var month: String
         public var totals: [Total]
     }
@@ -136,8 +136,8 @@ public final class AIUsageStore: ObservableObject {
         self.fileURL = fileURL
         if let data = try? Data(contentsOf: fileURL) {
             if let file = try? JSONDecoder().decode(File.self, from: data) {
-                months = Self.oneEntryPerMonth(file.months)
-                day = file.day
+                months = Self.oneEntryPerMonth(file.months.map { Month(month: Self.gregorianKey($0.month), totals: $0.totals) })
+                day = Self.gregorianKey(file.day)
                 automaticRequests = file.automaticRequests
                 agentRuns = file.agentRuns ?? [:]
             } else {
@@ -180,7 +180,7 @@ public final class AIUsageStore: ObservableObject {
 
     /// The totals `monthsAgo` months before the current one; empty when none were recorded.
     public func totals(monthsAgo: Int) -> [Total] {
-        let key = Self.monthKey(Calendar.current.date(byAdding: .month, value: -monthsAgo, to: Date()) ?? Date())
+        let key = Self.monthKey(Self.calendar.date(byAdding: .month, value: -monthsAgo, to: Date()) ?? Date())
         return months.first(where: { $0.month == key })?.totals ?? []
     }
 
@@ -276,15 +276,33 @@ public final class AIUsageStore: ObservableObject {
         try? data.write(to: fileURL, options: .atomic)
     }
 
+    private static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
+    /// A key that an earlier version wrote in the Mac's calendar, such as 2569-12 in the Buddhist one, as the Gregorian month or day that it starts in. Arch has no usage from before 2026, so a year from then on is already Gregorian.
+    private static func gregorianKey(_ key: String) -> String {
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 2 || parts.count == 3, !(2026...2100).contains(parts[0]) else { return key }
+        var components = Calendar.current.dateComponents([.era], from: Date())
+        components.year = parts[0]
+        components.month = parts[1]
+        components.day = parts.count == 3 ? parts[2] : 1
+        guard let date = Calendar.current.date(from: components) else { return key }
+        return parts.count == 3 ? dayKey(date) : monthKey(date)
+    }
+
     /// Formats the date's calendar month as the usage file's key.
     private static func monthKey(_ date: Date) -> String {
-        let components = Calendar.current.dateComponents([.year, .month], from: date)
+        let components = calendar.dateComponents([.year, .month], from: date)
         return String(format: "%04d-%02d", components.year ?? 0, components.month ?? 0)
     }
 
     /// Formats the date's calendar day as the daily count key.
     private static func dayKey(_ date: Date) -> String {
-        let components = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        let components = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", components.year ?? 0, components.month ?? 0, components.day ?? 0)
     }
 }

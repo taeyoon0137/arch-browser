@@ -126,6 +126,14 @@ struct AICommandLineEditor: View {
     @State private var checkFailed = false
     @State private var status: AIAgentToolStatus?
     @State private var statusError: String?
+    @State private var statusID = UUID()
+    /// The tool the status was last read for.
+    @State private var statusSource: AICommandLineConfiguration?
+
+    private var statusTool: AICommandLineConfiguration? {
+        guard let agent = draft.agent, let executable = draft.executableURL else { return nil }
+        return AICommandLineConfiguration(executable: executable, environment: AINameValue.dictionary(draft.environment), agent: agent)
+    }
 
     private static let presetSteps = [localized("Find the Tool"), localized("Sign In"), localized("Models and Save")]
 
@@ -142,8 +150,11 @@ struct AICommandLineEditor: View {
                 } footer: {
                     footer(step: $step, stepCount: Self.presetSteps.count)
                 }
-                // The status is read when the sheet opens and when the executable changes, on any step.
+                // The status is read when the sheet opens and when the executable changes, on any step. A changed environment is read once its step closes, so that a half-typed value never runs the tool.
                 .task(id: draft.executableURL) { await loadStatus() }
+                .onChange(of: step) {
+                    if statusTool != statusSource { Task { await loadStatus() } }
+                }
             } else {
                 AIConnectionSheet(title: draft.isNew ? localized("Add Custom Command-Line Tool") : localized("Edit Custom Command-Line Tool")) {
                     customGroups
@@ -152,11 +163,19 @@ struct AICommandLineEditor: View {
                 }
             }
         }
-        .onDisappear { checkTask?.cancel() }
+        .onChange(of: draft.configuration) {
+            checkTask?.cancel()
+            checkResult = nil
+        }
+        .onDisappear {
+            checkTask?.cancel()
+            statusID = UUID()
+        }
     }
 
     private func footer(step: Binding<Int>?, stepCount: Int) -> AIConnectionSheetFooter {
-        AIConnectionSheetFooter(name: draft.name, isNew: draft.isNew, step: step, stepCount: stepCount, canSave: draft.configuration != nil, failure: message,
+        AIConnectionSheetFooter(name: draft.name, isNew: draft.isNew, step: step, stepCount: stepCount, canSave: draft.configuration?.hasValidLimits == true,
+                                failure: draft.configuration?.limitProblem ?? message,
                                 removalNote: localized("Features that used its models use their remaining models. The tool and its sign-in stay on this Mac."),
                                 remove: remove, save: save)
     }
@@ -362,16 +381,19 @@ struct AICommandLineEditor: View {
     }
 
     private func loadStatus() async {
-        guard let agent = draft.agent, let executable = draft.executableURL else {
-            status = nil
-            statusError = nil
-            return
-        }
+        let id = UUID()
+        let tool = statusTool
+        statusID = id
+        statusSource = tool
+        status = nil
+        statusError = nil
+        guard let agent = draft.agent, let tool else { return }
         do {
-            status = try await AIAgentToolStatus.read(kind: agent, executable: executable, environment: AINameValue.dictionary(draft.environment))
-            statusError = nil
+            let result = try await AIAgentToolStatus.read(kind: agent, executable: tool.executable, environment: tool.environment)
+            guard !Task.isCancelled, id == statusID else { return }
+            status = result
         } catch {
-            status = nil
+            guard !Task.isCancelled, id == statusID else { return }
             statusError = error.localizedDescription
         }
     }
@@ -478,15 +500,18 @@ struct AICommandLineEditor: View {
         checkFailed = false
         checkTask = Task {
             do {
-                checkResult = try await service.check(configuration).trimmingCharacters(in: .whitespacesAndNewlines)
+                let result = try await service.check(configuration).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !Task.isCancelled, configuration == draft.configuration { checkResult = result }
             } catch AIError.cancelled {
                 checkResult = nil
             } catch is CancellationError {
                 // Stop ends a Claude Code or Codex check with its commands' `CancellationError` (`AIAgentCommand.run`) rather than `AIError.cancelled`; it is no failure either.
                 checkResult = nil
             } catch {
-                checkResult = settings.message(for: error)
-                checkFailed = true
+                if !Task.isCancelled, configuration == draft.configuration {
+                    checkResult = settings.message(for: error)
+                    checkFailed = true
+                }
             }
             checkTask = nil
             // A stopped check reads no status: its commands would end at once with the same cancellation.
@@ -497,7 +522,7 @@ struct AICommandLineEditor: View {
     // MARK: Saving
 
     private func save() async {
-        guard let configuration = draft.configuration else { return }
+        guard let configuration = draft.configuration, configuration.hasValidLimits else { return }
         settings.save(configuration, editedFrom: draft.originalModels)
         dismiss()
     }

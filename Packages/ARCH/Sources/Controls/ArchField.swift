@@ -129,7 +129,10 @@ public struct ArchSearchField: View {
                 .foregroundStyle(.tertiary)
                 .frame(width: 18)
                 .accessibilityHidden(true)
-            TextField(placeholder, text: $text)
+            // A form would draw the title beside the text and push the text to the trailing edge, so the prompt says the title, which stays out of sight.
+            TextField(placeholder, text: $text, prompt: Text(placeholder))
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
                 .focused(isFocused)
                 .textFieldStyle(.plain)
                 .font(.system(size: size.fontSize))

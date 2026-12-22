@@ -8,8 +8,8 @@ enum TerminalAction: Equatable {
     case control(UInt8)
     /// `ESC` followed by optional intermediate bytes and a final byte, such as `ESC 7`.
     case escape(intermediates: [UInt8], final: UInt8)
-    /// A control sequence such as `ESC [ 1 ; 2 H`. A parameter left out is 0; `:` separates parameters like `;`.
-    case controlSequence(parameters: [Int], privateMarker: UInt8?, intermediates: [UInt8], final: UInt8)
+    /// A control sequence such as `ESC [ 1 ; 2 H`. A parameter left out is 0; `:` introduces a subparameter.
+    case controlSequence(parameters: [Int], subparameters: [Int: [Int]], privateMarker: UInt8?, intermediates: [UInt8], final: UInt8)
     /// An operating system command such as `ESC ] 2 ; title BEL`, without its terminator.
     case operatingSystemCommand(String)
 }
@@ -35,6 +35,9 @@ struct TerminalParser {
     /// After `ESC` inside a string, which `\` ends.
     private var isStringEscape = false
     private var parameters: [Int] = []
+    private var subparameters: [Int: [Int]] = [:]
+    private var isSubparameter = false
+    private var parameterCount = 0
     /// The digits read so far of the parameter being read.
     private var currentParameter: Int?
     private var privateMarker: UInt8?
@@ -111,6 +114,7 @@ struct TerminalParser {
             currentParameter = min((currentParameter ?? 0) * 10 + Int(byte - UInt8(ascii: "0")), 65_535)
         case UInt8(ascii: ";"), UInt8(ascii: ":"):
             endParameter()
+            isSubparameter = byte == UInt8(ascii: ":")
         case 0x3C...0x3F:
             // A private marker counts only before any parameter.
             if parameters.isEmpty, currentParameter == nil, privateMarker == nil { privateMarker = byte }
@@ -118,7 +122,7 @@ struct TerminalParser {
             addIntermediate(byte)
         case 0x40...0x7E:
             if currentParameter != nil || !parameters.isEmpty { endParameter() }
-            perform(.controlSequence(parameters: parameters, privateMarker: privateMarker, intermediates: intermediates, final: byte))
+            perform(.controlSequence(parameters: parameters, subparameters: subparameters, privateMarker: privateMarker, intermediates: intermediates, final: byte))
             state = .ground
         default:
             state = .ground
@@ -131,8 +135,14 @@ struct TerminalParser {
 
     /// A parameter left out is 0. Parameters past the limit are dropped.
     private mutating func endParameter() {
-        if parameters.count < Self.maximumParameters { parameters.append(currentParameter ?? 0) }
-        currentParameter = nil
+        defer { currentParameter = nil }
+        guard parameterCount < Self.maximumParameters else { return }
+        parameterCount += 1
+        if isSubparameter {
+            subparameters[parameters.count - 1, default: []].append(currentParameter ?? 0)
+        } else {
+            parameters.append(currentParameter ?? 0)
+        }
     }
 
     /// Strings end with BEL or with `ESC \`. Only operating system commands are kept.
@@ -162,6 +172,9 @@ struct TerminalParser {
     private mutating func enter(_ newState: State) {
         state = newState
         parameters.removeAll(keepingCapacity: true)
+        subparameters.removeAll(keepingCapacity: true)
+        isSubparameter = false
+        parameterCount = 0
         currentParameter = nil
         privateMarker = nil
         intermediates.removeAll(keepingCapacity: true)

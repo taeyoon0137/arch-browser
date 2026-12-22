@@ -289,6 +289,9 @@ struct ClaudeCodeStreamDecoder {
     private var hasPassedInit = false
     /// Each model request's last reported usage in the current turn, for a turn that an interrupt ended.
     private var requestUsages: [AIUsage] = []
+    var streamingUsage: AIUsage? {
+        requestUsages.isEmpty ? nil : requestUsages.reduce(AIUsage(inputTokens: 0, outputTokens: 0), +)
+    }
     /// Whether a `rate_limit_event` since the last `result` reported `rejected`, and the reset time it gave.
     private var isLimitRejected = false
     private var limitResetsAt: Date?

@@ -358,6 +358,7 @@ extension AgentToolHost {
             guard let action = settings.settingsActions().first(where: { $0.id == id }) else {
                 return Self.error("actionNotFound", "Settings has no action \(id). Call list_settings for the actions.")
             }
+            guard action.isOffered else { return Self.notAvailable("Settings does not offer this action now.") }
             sentence = "\(action.title) in Settings"
             shown = localized("\(action.title) in Settings")
             let argument = arguments["feature"]?.stringValue

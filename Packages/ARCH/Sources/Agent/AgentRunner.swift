@@ -26,6 +26,8 @@ public final class AgentRunner: ObservableObject {
     private let resolve: (AIFeatureID, AIRouteChoice) throws -> [AIModelRef]
     private let provider: (AIProviderID) -> AIProviderConfiguration?
     private let reserve: (AIFeatureID, Int) -> Bool
+    /// The interface's sentence for a provider's error.
+    private let describe: (any Error) -> String
     var startCLI: ((AgentHookCLIRun, AIFeatureID, [AIModelRef], Int, String) throws -> any AgentSessionRunning)?
     var finishCLI: ((AgentHookCLIRun) -> Void)?
     var toolHost: (() -> AgentToolHost)?
@@ -38,19 +40,22 @@ public final class AgentRunner: ObservableObject {
     init(host: any AgentBrowserHost, client: any AIClient, activity: AgentActivityLog? = nil,
          resolve: @escaping (AIFeatureID, AIRouteChoice) throws -> [AIModelRef],
          provider: @escaping (AIProviderID) -> AIProviderConfiguration?,
-         reserve: @escaping (AIFeatureID, Int) -> Bool) {
+         reserve: @escaping (AIFeatureID, Int) -> Bool,
+         describe: @escaping (any Error) -> String = { $0.localizedDescription }) {
         self.host = host
         self.client = client
         self.activity = activity
         self.resolve = resolve
         self.provider = provider
         self.reserve = reserve
+        self.describe = describe
     }
 
     convenience init(host: any AgentBrowserHost, ai: AIService, activity: AgentActivityLog) {
         self.init(host: host, client: ai, activity: activity, resolve: { try ai.resolvedModels(for: $0, route: $1) },
                   provider: { id in ai.settings.providers.first { $0.id == id } },
-                  reserve: { ai.usage.reserveAgentRun(for: $0, dailyLimit: $1) })
+                  reserve: { ai.usage.reserveAgentRun(for: $0, dailyLimit: $1) },
+                  describe: { ai.settings.message(for: $0) })
     }
 
     /// Deletes the kept runs of a removed hook, or of an editor test's feature once the test ends. A run of the feature that is still ending keeps nothing.
@@ -147,7 +152,7 @@ public final class AgentRunner: ObservableObject {
         }
         let resolved: [AIModelRef]
         do { resolved = try resolve(request.feature, options.model) }
-        catch { return AgentRunResult(status: .failed, code: "routeUnavailable", message: error.localizedDescription) }
+        catch { return AgentRunResult(status: .failed, code: "routeUnavailable", message: describe(error)) }
         guard !resolved.isEmpty else { return Self.refused("noModel", "The selected route has no usable model.") }
         // A route that mixes API providers and CLI presets runs on the kind of its first usable model, with the models of that kind as its fallbacks.
         var models: [AIModelRef] = []
@@ -360,7 +365,7 @@ public final class AgentRunner: ObservableObject {
             } catch {
                 result.status = .failed
                 result.code = "modelError"
-                result.message = error.localizedDescription
+                result.message = describe(error)
             }
         }
         if Task.isCancelled {
@@ -402,7 +407,7 @@ public final class AgentRunner: ObservableObject {
         }) else { return AgentRunResult(status: .failed, code: "startFailed", message: "The session ticket could not be created.") }
         let session: any AgentSessionRunning
         do { session = try startCLI(binding, run.request.feature, models, run.request.options.limits.rounds, Self.instructions) }
-        catch { return AgentRunResult(status: .failed, code: "startFailed", message: error.localizedDescription) }
+        catch { return AgentRunResult(status: .failed, code: "startFailed", message: describe(error)) }
         defer { finishCLI?(binding) }
         var result = AgentRunResult(status: .failed, code: "sessionEnded")
         var reply = ""
@@ -439,7 +444,7 @@ public final class AgentRunner: ObservableObject {
         } catch {
             result.status = .failed
             result.code = "modelError"
-            result.message = error.localizedDescription
+            result.message = describe(error)
         }
         run.active = false
         binding.finish()

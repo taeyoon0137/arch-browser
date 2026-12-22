@@ -172,9 +172,12 @@ enum PageReply {
     /// The reply with inline Markdown (emphasis, code, and links) and its line breaks kept. A link's address follows its text and is what opens it; an address written as it is shows once.
     static func text(_ markdown: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
-        guard var parsed = try? AttributedString(markdown: closingStrongEmphasis(literalTildes(markdown)), options: options) else { return AttributedString(markdown) }
+        // A reply may already contain a zero-width space, literally or as a Markdown entity.
+        let emphasisMark = markdown.contains("\u{200B}") || markdown.contains("&")
+            ? "\u{200B}" + UUID().uuidString + "\u{200B}" : "\u{200B}"
+        guard var parsed = try? AttributedString(markdown: formatted(markdown, emphasisMark: emphasisMark), options: options) else { return AttributedString(markdown) }
         // The marks that let the emphasis close leave no trace in the reply.
-        while let mark = parsed.range(of: Self.emphasisMark) { parsed.removeSubrange(mark) }
+        while let mark = parsed.range(of: emphasisMark) { parsed.removeSubrange(mark) }
         var reply = AttributedString()
         for (link, range) in parsed.runs[\.link] {
             var piece = AttributedString(parsed[range])
@@ -199,40 +202,40 @@ enum PageReply {
         return reply
     }
 
-    static let emphasisMark = "\u{200B}"
-
-    /// Every single `~` outside code spans as a literal character: models write ranges such as `3~5개` and `10:00~12:00`, which Markdown would turn into strikethrough. A pair, as in `~~struck~~`, strikes through, as GitHub's Markdown does.
-    static func literalTildes(_ markdown: String) -> String {
-        guard markdown.contains("~") else { return markdown }
-        let pair = "\u{E000}"
-        var result = ""
-        for (index, part) in markdown.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
-            if index > 0 { result += "`" }
-            result += index % 2 == 0
-                ? part.replacingOccurrences(of: "~~", with: pair).replacingOccurrences(of: "~", with: "\\~").replacingOccurrences(of: pair, with: "~~")
-                : String(part)
-        }
-        return result
-    }
-
-    /// `**` that touches punctuation on its inside, as in `**"Name"**입니다`, where CommonMark would not close the emphasis because a letter follows the closing quote and marks: a zero-width space between them lets it close, as it does in English text, where a space or punctuation follows. Code spans stay as they are.
-    static func closingStrongEmphasis(_ markdown: String) -> String {
-        guard markdown.contains("**") else { return markdown }
-        var result = ""
-        for (index, part) in markdown.split(separator: "`", omittingEmptySubsequences: false).enumerated() {
-            if index > 0 { result += "`" }
-            // Odd parts are inside a code span.
-            guard index % 2 == 0 else { result += part; continue }
-            var text = String(part)
-            // An asterisk next to the marks belongs to them, as in ***bold italic***, so it is not the punctuation that needs the mark.
+    /// Keeps matching runs of backticks intact, including shorter runs inside a code span, and every address, bare or after a link's text: Markdown runs a bare address on to the next space, so a mark or a backslash beside it would become part of the link.
+    private static func formatted(_ markdown: String, emphasisMark: String) -> String {
+        guard markdown.contains("~") || markdown.contains("**") else { return markdown }
+        func prose(_ part: Substring) -> String {
+            var text = ""
+            var unpaired = false
+            for character in part {
+                if character == "~" {
+                    unpaired.toggle()
+                    if !unpaired { text += "~~" }
+                } else {
+                    if unpaired { text += "\\~"; unpaired = false }
+                    text.append(character)
+                }
+            }
+            if unpaired { text += "\\~" }
+            guard text.contains("**") else { return text }
+            // A zero-width boundary lets emphasis close beside punctuation followed by a letter.
             text = text.replacingOccurrences(of: #"(?<=[[\p{P}\p{S}]&&[^*]])\*\*"#, with: emphasisMark + "**", options: .regularExpression)
             text = text.replacingOccurrences(of: #"\*\*(?=[[\p{P}\p{S}]&&[^*]])"#, with: "**" + emphasisMark, options: .regularExpression)
-            // A code span's backtick is punctuation too, as in **`name`**로, though it ends the part: marks that touch it get the same space.
-            if index > 0, text.hasPrefix("**") { text = emphasisMark + text }
-            if part.endIndex != markdown.endIndex, text.hasSuffix("**") { text += emphasisMark }
-            result += text
+            if part.startIndex != markdown.startIndex, text.hasPrefix("**") { text = emphasisMark + text }
+            if markdown[part.endIndex...].first == "`", text.hasSuffix("**") { text += emphasisMark }
+            return text
         }
-        return result
+
+        var result = ""
+        var start = markdown.startIndex
+        let span = #"(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|(?<=\]\()[^\s)]+|(?:(?i:https?|ftp)://|(?<![\p{L}\p{N}])www\.)[^\s<>\]]+"#
+        while let range = markdown.range(of: span, options: .regularExpression, range: start..<markdown.endIndex) {
+            result += prose(markdown[start..<range.lowerBound])
+            result.append(contentsOf: markdown[range])
+            start = range.upperBound
+        }
+        return result + prose(markdown[start...])
     }
 
     /// The model that answered, its tokens, and the estimated cost when the model has a price. A provider that reports no usage, such as a command-line tool covered by the user's subscription, shows only the model.

@@ -28,9 +28,8 @@ struct GeneralPage: View {
     @AppStorage(BrowserSession.downloadsFolderKey) private var downloadsFolderPath: String?
     @AppStorage(BrowserSession.asksWhereToSaveDownloadsKey) private var asksWhereToSaveDownloads = false
     @AppStorage(SoundEffects.defaultsKey) private var playsSoundEffects = SoundEffects.enabledByDefault
-    /// The language choice, nil for the system's, and the one the window opened with, which the running app still uses.
+    /// The language choice, nil for the system's, for the next launch.
     @State private var language = LanguageSetting().chosen
-    @State private var languageAtOpen = LanguageSetting().chosen
 
     var body: some View {
         SettingsPage(title: localized("General")) {
@@ -60,7 +59,7 @@ struct GeneralPage: View {
                 }
                 .settingsAnchor("general.language")
                 // A choice applies from the next launch; only an app bundle can open itself again.
-                if language != languageAtOpen, DefaultBrowser.canBecomeDefault {
+                if language != SettingsAgentHost.launchLanguage, DefaultBrowser.canBecomeDefault {
                     HStack {
                         Spacer()
                         Button(localized("Relaunch")) { LanguageSetting.relaunch() }

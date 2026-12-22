@@ -78,6 +78,14 @@ public enum KoreanParticles {
         let lower = word.lowercased()
         if lower.hasSuffix("le") || lower.hasSuffix("l") { return .rieul }
         if lower.hasSuffix("ng") || lower.hasSuffix("ck") { return .consonant }
+        let previous = lower.dropLast().last
+        if lower.hasSuffix("me") || lower.hasSuffix("ne") {
+            // The e is silent after a vowel, an r, or a doubled letter, as in Home (홈), Melbourne (멜버른), or Anne (앤). It is read after another consonant or none, as in Acme (아크메) or about.me (미), and in a few words.
+            guard let before = lower.dropLast(2).last, !["anime", "resume", "sesame"].contains(where: lower.hasSuffix) else { return .vowel }
+            return "aeiouwyr".contains(before) || before == previous ? .consonant : .vowel
+        }
+        // After another consonant a k, t, or p takes a vowel, as in Work (워크) or Microsoft (소프트), unless it is doubled, as in App (앱).
+        if "ktp".contains(last), let previous, previous != last, !"aeiouy".contains(previous) { return .vowel }
         switch lower.last {
         case "c", "k", "m", "n", "p", "t": return .consonant
         default: return .vowel
