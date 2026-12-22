@@ -175,7 +175,6 @@ public enum AgentToolCatalog {
         AgentToolParameter("ref", .string, required: required, description)
     }
 
-    /// Every tool, in the catalog's order.
     /// Every tool of the catalog: the browser's own, then each area's in its own file (plugins, storage and cookies, Arch's state, history and downloads and agent sessions, settings, grants, hooks, network), so that each area's tools stay together.
     public static let tools: [AgentTool] = coreTools + pluginTools + storageTools + appTools + historyTools + settingsTools + grantTools + hookTools + networkTools
 
