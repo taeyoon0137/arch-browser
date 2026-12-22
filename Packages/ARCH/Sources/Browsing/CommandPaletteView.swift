@@ -197,8 +197,10 @@ struct CommandPaletteView: View {
     /// Arch's own commands that act on the selected tab and are available now, whose names or keywords the command text begins word by word. Blank text lists them all.
     private var archCommandRows: [PaletteItem] {
         let query = Self.commandWords(text)
+        let currentCommands = isDevToolsCommandListCurrent ? devToolsCommands?.commands : nil
         return ArchCommand.allCases.filter { command in
             guard command.isAvailable(in: windowModel) else { return false }
+            if let id = command.devToolsActionID, currentCommands?.contains(where: { $0.actionID == id }) == true { return true }
             let words = command.searchWords(isShowingDeveloperTools: windowModel.isShowingDeveloperTools).flatMap(Self.commandWords)
             return query.allSatisfy { part in words.contains { $0.hasPrefix(part) } }
         }.map(PaletteItem.archCommand)
@@ -210,6 +212,9 @@ struct CommandPaletteView: View {
         let matches = Self.commandWords(text).isEmpty ? index.allCommands : index.paletteCommands(matching: text)
         return matches.prefix(8).map(PaletteItem.command)
     }
+
+    /// The tools' capture actions that Arch's own capture commands stand for, so the palette lists each capture once.
+    private static let archCaptureActionIDs: Set<String> = Set(ArchCommand.allCases.compactMap(\.devToolsActionID))
 
     /// What one read of the tools' commands is for: the text after `>` and the tab whose tools answer, so that a read for another tab or text is cancelled.
     private struct DevToolsCommandRead: Equatable {
@@ -225,7 +230,7 @@ struct CommandPaletteView: View {
     /// The tools' commands to list, from the tab whose tools they are while that tab is still the window's selected one.
     private var devToolsCommandRows: [PaletteItem] {
         guard commandQuery != nil, let list = devToolsCommands, list.tabID == windowModel.devToolsCommandTab?.id else { return [] }
-        return list.commands.map { PaletteItem.devToolsCommand(list.tabID, $0) }
+        return list.commands.filter { !Self.archCaptureActionIDs.contains($0.actionID) }.prefix(8).map { PaletteItem.devToolsCommand(list.tabID, $0) }
     }
 
     /// Whether the list answers the text and the tab as they are now. A row of an older answer shows while the next one is on its way, but Return waits for the answer to what it sees.
@@ -237,7 +242,7 @@ struct CommandPaletteView: View {
     /// Reads the commands for the text after `>`. Typing more or changing the tab cancels the read, and the result of a cancelled read is dropped. Tools that do not answer leave the list empty, and the text stays a command query that the next edit reads again.
     private func loadDevToolsCommands() async {
         guard let read = devToolsCommandRead else { devToolsCommands = nil; return }
-        let found = await windowModel.devToolsCommands(matching: read.query.trimmingCharacters(in: .whitespaces), limit: 8)
+        let found = await windowModel.devToolsCommands(matching: read.query.trimmingCharacters(in: .whitespaces), limit: 8 + Self.archCaptureActionIDs.count)
         guard !Task.isCancelled else { return }
         guard let found, found.tabID == read.tabID else { devToolsCommands = nil; return }
         devToolsCommands = DevToolsCommandList(tabID: found.tabID, query: read.query, commands: found.commands)
@@ -596,11 +601,21 @@ private enum ArchCommand: String, CaseIterable {
         let words: [String]
         switch self {
         case .captureViewport: words = ["Capture Viewport", "screenshot", "visible", "캡처", "스크린샷", "보이는 영역"]
-        case .captureFullPage: words = ["Capture Full Page", "screenshot", "scroll", "캡처", "스크린샷", "전체 페이지"]
+        case .captureFullPage: words = ["Capture Full Page", "screenshot", "scroll", "size", "캡처", "스크린샷", "전체 페이지"]
         case .captureRegion: words = ["Capture Region", "screenshot", "area", "crop", "캡처", "스크린샷", "영역 캡처"]
         case .toggleDeveloperTools: words = ["Show Hide Developer Tools", "devtools", "inspector", "inspect", "console", "개발자 도구 보기 가리기"]
         }
         return words + [title(isShowingDeveloperTools: isShowingDeveloperTools)]
+    }
+
+    /// The tools' action that does the same capture, which the palette lists only as this command.
+    var devToolsActionID: String? {
+        switch self {
+        case .captureViewport: return "emulation.capture-screenshot"
+        case .captureFullPage: return "emulation.capture-full-height-screenshot"
+        case .captureRegion: return "elements.capture-area-screenshot"
+        case .toggleDeveloperTools: return nil
+        }
     }
 
     /// The menu items' own conditions: a page selected that no preview covers, and an engine that offers developer tools.
