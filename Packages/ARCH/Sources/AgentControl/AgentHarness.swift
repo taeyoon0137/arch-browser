@@ -404,6 +404,19 @@ public enum AgentHarness {
         }
     }
 
+    /// The built-in skill for a session that starts from the composer's feature request. Its body joins that session's instructions only; it is not an installable session skill.
+    public static let featureRequestSkill = AgentSkill(
+        name: "arch-feature-request",
+        description: "Turn the user's idea for making Arch more convenient into a public GitHub issue they approve.",
+        body: """
+        The user came to say what would make Arch more convenient. Reply in the user's language.
+        - Welcome rough, nontechnical ideas. Find the real intent without assuming it. Ask only for missing context, such as what they want to happen compared with what happens now, one focused question at a time. Never repeat details they gave and never force a template.
+        - When an example is ambiguous, offer easy options and stay open to other answers. Check your understanding before drafting.
+        - Write a concise issue title and body that stay faithful to the user's words, for the public GitHub repository taeyoon0137/arch-browser. Redact private content such as names, addresses, accounts, pages and file paths.
+        - Show the destination (taeyoon0137/arch-browser) and the exact draft. Submit it only with the tools already allowed to you, and only after the user explicitly confirms the final text. Confirm again after every edit. Never post silently and never claim success without the issue URL.
+        - If you cannot submit, give the draft to copy and the link https://github.com/taeyoon0137/arch-browser/issues/new.
+        """)
+
     // MARK: - The guide tool
 
     /// The `guide` tool's result for the tool host: the guide or the topic named by `topic` as text, or an `error` with code `invalidArguments` listing the topics.

@@ -109,10 +109,14 @@ public struct AgentReaderExcerpt: Equatable {
     @Published public var text: String
     /// The files attached to the task, which Start adds to it as paths (`AgentAttachedFiles.message`).
     @Published var attachments: [AgentAttachment] = []
+    /// Whether files are attached, for resuming a draft that holds only files.
+    public var hasAttachments: Bool { !attachments.isEmpty }
     @Published public var mentionedTabs: [AgentTabInfo] = []
     public let mentionDraft = AgentMentionDraft()
     private var fixedGreeting: String?
     @Published public var attachesTab = true
+    /// Whether this composer asks what would make Arch easier to use, with the feature request guidance and no suggested tasks.
+    public var isFeatureRequest = false
     @Published var sharesExcerpt = false
     @Published var usesAgentsPersona = false
     @Published var mode: AgentAccessLevel?
@@ -207,6 +211,7 @@ public struct AgentReaderExcerpt: Equatable {
         start.tabRange = tabRange
         start.reviewedDocument = tab
         start.privateSessionID = privateSessionID
+        start.isFeatureRequest = isFeatureRequest
         return start
     }
 }
@@ -241,8 +246,9 @@ public struct AgentComposer: View {
         self.didStart = didStart
         let tab = context.attachesTab && !context.usesAgentsPersona ? context.attachableTab : nil
         let isNewToArch = Self.isNewToArch(context)
-        _suggestions = State(initialValue: AgentTaskSuggestions.immediate(for: tab, isNewToArch: isNewToArch))
-        _suggestionSymbols = State(initialValue: AgentTaskSuggestions.immediateSymbols(for: tab, isNewToArch: isNewToArch))
+        // A feature request asks its own question, so no suggested tasks come with it.
+        _suggestions = State(initialValue: context.isFeatureRequest ? [] : AgentTaskSuggestions.immediate(for: tab, isNewToArch: isNewToArch))
+        _suggestionSymbols = State(initialValue: context.isFeatureRequest ? [] : AgentTaskSuggestions.immediateSymbols(for: tab, isNewToArch: isNewToArch))
     }
 
     /// Whether the composer suggests setup tasks: outside private windows and the Agents Persona, while the setup suggestion window is open.
@@ -263,7 +269,7 @@ public struct AgentComposer: View {
                 if models.isEmpty {
                     modelSetupNote
                 } else {
-                    Text(context.greeting())
+                    Text(context.isFeatureRequest ? localized("What would make Arch a little easier to use?") : context.greeting())
                         .font(.title3.weight(.semibold))
                         .multilineTextAlignment(.center)
                         .opacity(isLeaving ? 0 : 1)
@@ -382,6 +388,7 @@ public struct AgentComposer: View {
 
     /// Shows the suggestions for the moment at once, then the model's for the attached page when they come, unless the user already picked one.
     private func loadSuggestions() async {
+        guard !context.isFeatureRequest else { return }
         let tab = context.attachesTab && !context.usesAgentsPersona ? attachableTab : nil
         let isNewToArch = Self.isNewToArch(context)
         suggestions = AgentTaskSuggestions.immediate(for: tab, isNewToArch: isNewToArch)
@@ -551,6 +558,7 @@ public struct AgentComposer: View {
                                               usesAgentsPersona: context.usesAgentsPersona)
         start.tabRange = chosenTabRange
         start.privateSessionID = context.privateSessionID
+        start.isFeatureRequest = context.isFeatureRequest
         start.viewedTabID = actions.currentTabID
         start.reviewedDocument = explicitTab
         start.reviewedDocuments = mentions

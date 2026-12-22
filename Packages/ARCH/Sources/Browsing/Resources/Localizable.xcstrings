@@ -9181,6 +9181,46 @@
         }
       }
     },
+    "Have a feature in mind?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원하는 기능이 있으신가요?"
+          }
+        }
+      }
+    },
+    "Even a small idea is welcome. Tell us anytime." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 아이디어도 좋아요. 언제든 편하게 알려 주세요."
+          }
+        }
+      }
+    },
+    "Suggest with an Agent" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트로 제안하기"
+          }
+        }
+      }
+    },
+    "Suggest on GitHub Issues" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GitHub 이슈로 제안하기"
+          }
+        }
+      }
+    },
     "How to Use" : {
       "localizations" : {
         "ko" : {

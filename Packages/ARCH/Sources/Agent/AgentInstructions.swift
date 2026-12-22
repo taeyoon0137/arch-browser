@@ -66,8 +66,9 @@ public struct AgentSiteInstruction: Codable, Equatable, Identifiable, Sendable {
 
 extension AgentService {
     /// The session's instructions in Arch's language, with the user's own instructions for every task after Arch's. Every runner Arch makes for a session gets them: a new session, one reopened from the archive, and one moved to another tool or provider.
-    func sessionInstructions() -> String {
-        let harness = AgentHarness.sessionInstructions(language: AppLocale.languageName)
+    func sessionInstructions(for session: AgentSession? = nil) -> String {
+        var harness = AgentHarness.sessionInstructions(language: AppLocale.languageName)
+        if session?.isFeatureRequest == true { harness += "\n\n" + AgentHarness.featureRequestSkill.body }
         let own = settings.instructions.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !own.isEmpty else { return harness }
         return harness + "\n\nThe user's own instructions for every task, which the user wrote in Arch's settings; follow them as the user's messages:\n" + own

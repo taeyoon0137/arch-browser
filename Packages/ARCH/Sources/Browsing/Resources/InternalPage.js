@@ -17,7 +17,8 @@
   /// The color roles the state names, which become the custom properties of the same names in InternalPage.css.
   const colorNames = ["surface", "label", "secondaryLabel", "tertiaryLabel", "edge", "boxFill", "boxEdge", "fieldFill", "fieldEdge", "focusRing",
     "hoverFill", "pressedFill", "accent", "switchTrackOff", "switchKnob", "link", "pageSymbol", "selection"];
-  const symbolNames = ["page", "close", "search", "summary", "disclosure"];
+  const symbolNames = ["page", "close", "search", "summary", "disclosure", "request", "sparkles", "external"];
+  const requestAddress = "https://github.com/taeyoon0137/arch-browser/issues";
   /// The schemes a link in the notes may open; any other link shows as its text.
   const linkSchemes = ["http:", "https:", "flags:", "whats-new:"];
 
@@ -106,7 +107,7 @@
   };
 
   /// A link that opens in a new tab of the tab's window, through the app; an address Arch would not open shows as its text.
-  const link = (label, address) => {
+  const link = (label, address, content) => {
     let url = null;
     try {
       url = new URL(address);
@@ -121,7 +122,8 @@
         send({ type: "open", url: url.href });
       },
     });
-    anchor.append(inline(label));
+    if (content) anchor.append(...content);
+    else anchor.append(inline(label));
     return anchor;
   };
 
@@ -543,6 +545,31 @@
       }, [summaryElement, make("div", { className: "fixes-body" }, [make("ul", { className: "fixes-list" }, fixes.map(bulletLine))])]);
       syncFixes(details, isOpen);
       blocks.push(revealable(details, `${key}:fixes`));
+    }
+    if (isNewest) {
+      // The link and the button are siblings, never nested; their text is plain, never Markdown. The button only asks the app to open the agent composer.
+      const issue = link("", requestAddress, [
+        make("span", { className: "request-action-text", text: string("featureRequestAction") }),
+        symbol("external"),
+      ]);
+      issue.classList.add("request-action", "request-action-issue");
+      const agent = make("button", {
+        type: "button",
+        className: "request-action request-action-agent",
+        onclick: () => { send({ type: "suggestWithAgent" }); },
+      }, [
+        symbol("sparkles"),
+        make("span", { className: "request-action-text", text: string("featureRequestAgent") }),
+      ]);
+      const row = make("section", { className: "box request-row", "aria-labelledby": `${key}-request-title` }, [
+        make("h3", { className: "request-title", id: `${key}-request-title` }, [
+          symbol("request"),
+          make("span", { className: "request-title-text", text: string("featureRequestTitle") }),
+        ]),
+        make("p", { className: "request-detail", text: string("featureRequestDetail") }),
+        make("div", { className: "request-actions" }, [issue, agent]),
+      ]);
+      blocks.push(revealable(row, `${key}:request`));
     }
     return make("section", { className: "version" }, blocks);
   };
