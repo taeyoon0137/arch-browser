@@ -907,13 +907,6 @@ private struct PluginSecretRow<Title: View>: View {
     }
 }
 
-extension PluginKind {
-    /// What Settings and the install sheet say about plugins of the kind, if anything, before where the plugin runs.
-    var note: String? {
-        self == .webExtension ? localized("A web extension.") : nil
-    }
-}
-
 extension InstalledPlugin {
     /// Which models a plugin with `ai` uses, for its detail screen: those Settings ▸ AI gives its feature, which it needs of its own when its events run as hooks or when its feature is automatic, as the feature shared with the same plugin in another Persona that runs hooks is.
     func aiNote(isAutomatic: Bool) -> String? {

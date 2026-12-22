@@ -17,11 +17,6 @@ final class NativeMessaging {
         self.links = links
     }
 
-    /// Native messaging through the host manifests in `directory`, with no listed folders, so that nothing there is one of Arch's links.
-    convenience init(directory: URL) {
-        self.init(links: NativeMessagingHostLinks(directory: directory, folders: []))
-    }
-
     /// Sends one message to the app that `application` names and answers with the app's first message, then ends the app.
     func send(_ message: Data, to application: String?, from caller: NativeMessagingCaller, reply: @escaping (Result<Data, any Error>) -> Void) {
         do {
@@ -90,11 +85,6 @@ final class NativeMessaging {
         name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy { part in
             !part.isEmpty && part.allSatisfy { $0.isASCII && ($0.isLowercase || $0.isNumber || $0 == "_") }
         }
-    }
-
-    /// The executable of the app that `application` names, whose host manifest lets the extension reach it (`hostManifest(of:for:)`).
-    func executable(of application: String?, for caller: NativeMessagingCaller) throws -> URL {
-        URL(fileURLWithPath: try hostManifest(of: application, for: caller).path)
     }
 
     /// The host manifest of the app that `application` names, which lets the extension reach it. Under one of Arch's links, the caller needs proof of its identifier, which the gate asks of it by the manifest read here, so that a vendor's change to that manifest during the run counts at once (`NativeMessagingHostLinks`, the gate). A held host, which has no manifest in Arch's folder, fails with why Arch does not start its app.

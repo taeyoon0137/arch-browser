@@ -350,9 +350,9 @@ struct TabNamesWarning: View {
     }
 }
 
-/// What Edit…, Review, and Duplicate make of an automation and its script file. A file changed outside Arch opens only for review, with its notice, and no copy takes it, so bytes that another program wrote run only once the user has read and saved them (hook decision 8).
+/// What Edit… and Review make of an automation and its script file. A file changed outside Arch opens only for review, with its notice, and Duplicate refuses it (`Hook.duplicate(file:)`), so bytes that another program wrote run only once the user has read and saved them (hook decision 8).
 enum HookScriptActions {
-    /// Why a hook's script cannot open for editing or copying, as a sentence for the page.
+    /// Why a hook's script cannot open for editing, as a sentence for the page.
     struct Refusal: LocalizedError {
         let sentence: String
         var errorDescription: String? { sentence }
@@ -363,15 +363,6 @@ enum HookScriptActions {
         guard let file, let script = String(data: file.contents, encoding: .utf8) else { throw Refusal(sentence: localized("Arch cannot read the script of \u{201C}\(hook.name)\u{201D}.")) }
         return ScriptHookDraft(editing: hook, script: script, places: places, reviewing: reviewing || !file.matchesDigest, contents: hook.script.isShell ? file.contents : nil,
                                matchesDigest: file.matchesDigest)
-    }
-
-    /// A copy for after the list's last hook, as `Hook.duplicate(file:)` makes it for Duplicate and the agents' `duplicate_hook`. Refused for a shell script and for a file that is missing or changed outside Arch.
-    static func copy(of hook: Hook, file: HookScriptFile?) throws -> (hook: Hook, script: Data) {
-        do {
-            return try hook.duplicate(file: file)
-        } catch {
-            throw Refusal(sentence: error.sentence)
-        }
     }
 }
 

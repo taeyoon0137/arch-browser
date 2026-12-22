@@ -117,29 +117,13 @@ struct WebExtensionManifest {
         try PluginPackage.writeManifestKey(Data(source.standardizedFileURL.path.utf8), into: root.appendingPathComponent(fileName))
     }
 
-    /// What an extension may ask for at run time with `permissions.request()`: its manifest's `optional_permissions` and `optional_host_permissions`, the sites as far as Arch's match patterns hold them.
-    struct OptionalAccess {
-        var permissions: Set<String> = []
-        var sites: [MatchPattern] = []
-
-        /// The sites as a grant, whose rule says whether the user confirms them.
-        var grant: PluginGrant { PluginGrant(permissions: [], sites: sites) }
-    }
-
-    /// Nil for a manifest that does not read, or whose optional lists do not, so that Arch refuses the requests of an extension whose optional access it cannot tell.
-    static func optionalAccess(ofPackageAt root: URL) -> OptionalAccess? {
+    /// The permissions an extension may ask for at run time with `permissions.request()`: the names in its manifest's `optional_permissions`, without the sites there. Nil for a manifest that does not read, or whose optional lists do not, so that Arch refuses the requests of an extension whose optional access it cannot tell.
+    static func optionalPermissions(ofPackageAt root: URL) -> Set<String>? {
         guard let data = try? Data(contentsOf: root.appendingPathComponent(fileName)),
               let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let names = try? permissionNames(of: "optional_permissions", in: fields),
-              let hosts = (fields["optional_host_permissions"] ?? [String]()) as? [String] else { return nil }
-        return OptionalAccess(permissions: Set(names.filter { !$0.contains(":") && $0 != "<all_urls>" }), sites: (hosts + names).compactMap { try? MatchPattern($0) })
-    }
-
-    /// What the installed extension may ask for at run time: its optional access, and the sites its manifest asks for that its grant leaves out, which Chromium withholds and lets `permissions.request()` ask for again. Nil when its package's optional access does not read.
-    static func runTimeAccess(of installed: InstalledPlugin) -> OptionalAccess? {
-        guard let packageURL = installed.packageURL, var access = optionalAccess(ofPackageAt: packageURL) else { return nil }
-        access.sites += installed.manifest.sites.filter { !installed.grant.sites.contains($0) }
-        return access
+              (fields["optional_host_permissions"] ?? [String]()) is [String] else { return nil }
+        return Set(names.filter { !$0.contains(":") && $0 != "<all_urls>" })
     }
 }
 

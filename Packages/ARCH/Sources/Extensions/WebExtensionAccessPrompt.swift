@@ -35,11 +35,6 @@ struct WebExtensionAccessPrompt {
         access.compactMap { if case let .site(pattern) = $0 { return try? MatchPattern(pattern) } else { return nil } }.sorted { $0.description < $1.description }
     }
 
-    /// The access as a plugin grant. Single pages are left out.
-    var grant: PluginGrant {
-        PluginGrant(permissions: Set(permissions.compactMap { WebExtensionManifest.mappedPermissions[$0] }), sites: sites)
-    }
-
     /// One sentence for each permission, then each site and page, in a fixed order.
     var sentences: [String] {
         let pages = Set(access.compactMap { if case let .page(url) = $0 { return url.host() } else { return nil } }).sorted()
