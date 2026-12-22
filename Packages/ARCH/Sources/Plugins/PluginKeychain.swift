@@ -10,10 +10,6 @@ protocol PluginSecretStore: AnyObject, Sendable {
     func setSecret(_ secret: String?, service: String, account: String) throws
     /// Whether the item exists. It does not read the secret, which can make macOS ask for the keychain password.
     func containsSecret(service: String, account: String) throws -> Bool
-    /// How many of the service's items have accounts that start with `accountPrefix`. It reads only the items' attributes.
-    func secretCount(service: String, accountPrefix: String) throws -> Int
-    /// The accounts of the service's items that start with `accountPrefix`. It reads only the items' attributes.
-    func secretAccounts(service: String, accountPrefix: String) throws -> [String]
     /// Deletes the items whose accounts start with `accountPrefix`: the service's, or for nil those of every plugin. It reads only the items' attributes.
     func removeSecrets(service: String?, accountPrefix: String) throws
 }
@@ -49,14 +45,6 @@ final class PluginKeychain: PluginSecretStore, @unchecked Sendable {
 
     func containsSecret(service: String, account: String) throws -> Bool {
         try backing.contains(service: service, account: account)
-    }
-
-    func secretCount(service: String, accountPrefix: String) throws -> Int {
-        try secretAccounts(service: service, accountPrefix: accountPrefix).count
-    }
-
-    func secretAccounts(service: String, accountPrefix: String) throws -> [String] {
-        try backing.list(service: service).map(\.account).filter { $0.hasPrefix(accountPrefix) }
     }
 
     /// Items under `previousServicePrefix` that the migration has not moved yet, as when the user refused the keychain prompt, count by the service they move to, so that they go with their plugin or Persona rather than come back under the new service at a later launch.

@@ -569,8 +569,6 @@ public struct PluginGrant: Hashable, Codable, Sendable {
     public init(updating installed: InstalledPlugin, to manifest: PluginManifest)
     /// Whether the review, starting from this grant, shows the switch for `whenInvoked`: for a script plugin with sites, listed sites in its manifest, and commands, or where the grant starts with it on.
     public func offersSiteAccessSwitch(for manifest: PluginManifest, kind: PluginKind) -> Bool
-    /// One plain sentence for each permission and site, as Settings and the install sheet state the grant.
-    public var summaries: [String] { get }
     /// The broad-access reason used only when the install Touch ID setting is enabled; otherwise no authentication is required. Runtime extension requests ask none.
     public func confirmationReason(for pluginName: String) -> String?
     /// "Send requests to \<hosts>", the sentence of `network`.
@@ -1177,8 +1175,8 @@ public final class PluginManager: ObservableObject {
     public func pairForCopy(of id: PluginID) -> PluginPairCopy?
     /// Stages both versions of another Persona's pair for an install, each with its origin and proof. Both are discarded, and staging throws `PluginError.invalidPackage`, if that Persona reinstalls or removes either version after the copy is made.
     public func stage(_ copy: PluginPairCopy) async throws -> [PluginStagedVersion]
-    /// Installs both staged versions as one pair under the parts of the grant that each manifest asks for, or throws with `pairInstallRefusal(for:)`'s reason, as when the Persona has either already.
-    public func installPair(_ versions: [PluginStagedVersion], grant: PluginGrant, isEnabled: Bool) throws -> PluginID
+    /// Installs both staged versions as one pair, each under the parts of its own grant that its manifest asks for, or throws with `pairInstallRefusal(for:)`'s reason, as when the Persona has either already.
+    public func installPair(_ versions: [PluginStagedVersion], grants: [PluginGrant], isEnabled: Bool) throws -> PluginID
     /// Removes one plugin, or one version of a pair, whose other version takes the pair's place and whose record goes.
     public func remove(_ id: PluginID) throws
     /// Writes `plugins.json` again after a write failed, for Settings' Try Again.

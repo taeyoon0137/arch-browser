@@ -75,14 +75,6 @@ final class MemorySecretStore: PluginSecretStore, @unchecked Sendable {
         lock.withLock { stored[service + " " + account] != nil }
     }
 
-    func secretCount(service: String, accountPrefix: String) throws -> Int {
-        lock.withLock { stored.keys.filter { $0.hasPrefix(service + " " + accountPrefix) }.count }
-    }
-
-    func secretAccounts(service: String, accountPrefix: String) throws -> [String] {
-        lock.withLock { stored.keys.filter { $0.hasPrefix(service + " " + accountPrefix) }.map { String($0.dropFirst(service.count + 1)) } }
-    }
-
     func removeSecrets(service: String?, accountPrefix: String) throws {
         lock.withLock {
             stored = stored.filter { key, _ in
