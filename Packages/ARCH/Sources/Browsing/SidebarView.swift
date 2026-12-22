@@ -501,7 +501,7 @@ struct SidebarTopRow: View {
                 if windowModel.isLoadingPage {
                     SidebarIconButton(symbol: "xmark", label: localized("Stop Loading"), shortcut: shortcut("stopLoading"), action: windowModel.stopLoading)
                 } else {
-                    // Disabled where Reload Page is, as under an internal page, which it does not reach.
+                    // Disabled where Reload Page is, without a preview or a selected tab.
                     ReloadButton(windowModel: windowModel, shortcut: shortcut("reload")).disabled(!windowModel.canReload)
                 }
             }

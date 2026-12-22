@@ -7,9 +7,9 @@ import SwiftUI
 
 /// A question that Arch asks about a whole window. Buttons go left to right, the default one last.
 public struct WindowCard {
-    /// The identifier of the cancel button that `confirm`, `notice`, and `textInput` add.
+    /// The identifier of the cancel button that `confirm` and `textInput` add.
     public static let cancelID = "cancel"
-    /// The identifier of the button that `confirm`, `notice`, and `textInput` add to act.
+    /// The identifier of the button that `confirm` and `textInput` add to act, and of a notice's OK.
     public static let actionID = "action"
     /// The identifier of the text field that `textInput` adds.
     public static let textFieldID = "text"

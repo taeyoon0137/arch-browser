@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Holds each tab's waiting prompts in order until the user answers them. The session owns one; the panes, the sidebar marks, and the tabs read it.
 @MainActor final class TabPromptQueue: ObservableObject {
-    /// The prompts of each tab, oldest first. The first is the one a card shows.
+    /// The prompts of each tab, oldest first. `current(for:)` picks the one a card shows.
     @Published private(set) var waiting: [UUID: [PromptState]] = [:]
     /// Each waiting prompt's completion, which runs once.
     private var completions: [PromptState.ID: (PromptResponse) -> Void] = [:]
