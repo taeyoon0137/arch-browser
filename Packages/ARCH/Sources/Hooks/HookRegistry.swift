@@ -182,7 +182,8 @@ public struct HookRunSummary: Identifiable, Sendable {
     }
 
     /// The failures whose message is Arch's own sentence, never a script's or a model's words.
-    static let archSentenceCodes: Set<String> = ["notConfigured", "unknownProvider", "scriptChanged", "notStarted", "loginShell"]
+    static let archSentenceCodes: Set<String> = ["notConfigured", "unknownProvider", "scriptChanged", "notStarted", "loginShell",
+                                                 "notGranted", "noModel", "stale", "noTab", "notAvailable", "dailyRuns"]
 
     /// What Keep Nothing keeps of the last run or skip: its time, outcome, code, and reason, and Arch's own sentence for a failure.
     var reduced: HookRunSummary {
@@ -353,7 +354,7 @@ public final class HookRegistry: ObservableObject {
         allowsPrivateWindows = settings.allowsPrivateWindows
         confirmsWithTouchID = settings.confirmsWithTouchID
         knownProviders = settings.knownProviders
-        hooks = settings.hooks
+        hooks = settings.hooks.map(Self.withPageAccess)
         notice = store.notice
         isReady = true
         hooks.forEach(register)
@@ -366,17 +367,26 @@ public final class HookRegistry: ObservableObject {
         applyProgramGrants()
     }
 
+    /// A hook of the user's own with an agent tool that needs page access only since a later release, as `save_page`, gets that access, as saving the hook again gives it. A shell hook keeps what Let Agent Runs Read Pages says, and an outside program's hook what the user allowed it.
+    private static func withPageAccess(_ hook: Hook) -> Hook {
+        guard !hook.script.isShell, hook.origin.programKey == nil else { return hook }
+        var hook = hook
+        if let agent = hook.agent, !AgentRunGrant.pageTools.isDisjoint(with: agent.tools) { hook.agent?.tabAccess = .page }
+        if let grant = hook.grant.agent, !AgentRunGrant.pageTools.isDisjoint(with: grant.tools) { hook.grant.agent?.tabAccess = .page }
+        return hook
+    }
+
     /// Writes `hooks.json` now when the key is in, or once the Keychain gives it.
     private func persist() {
         guard store.isReady else { return }
-        if store.hasKey { return write() }
+        if store.hasKey { try? write(); return }
         guard !isPreparingKey else { return }
         isPreparingKey = true
         Task {
             defer { isPreparingKey = false }
             do {
                 try await store.prepareKey()
-                write()
+                try? write()
             } catch {
                 store.didNotSave(error.localizedDescription)
                 notice = store.notice
@@ -385,7 +395,7 @@ public final class HookRegistry: ObservableObject {
     }
 
     /// The first write records the providers `ai.json` holds then, unless an earlier `hooks.json` was sealed (`docs/hooks.md`, Known providers).
-    private func write() {
+    private func write(_ proposed: [Hook]? = nil) throws {
         if store.trustsCurrentProviders {
             knownProviders = ai.settings.providers.map(HookKnownProvider.init)
         }
@@ -395,7 +405,7 @@ public final class HookRegistry: ObservableObject {
         settings.allowsPrivateWindows = allowsPrivateWindows
         settings.confirmsWithTouchID = confirmsWithTouchID
         settings.knownProviders = knownProviders
-        settings.hooks = hooks
+        settings.hooks = proposed ?? hooks
         do {
             let record = try store.save(settings)
             notice = store.notice
@@ -410,10 +420,22 @@ public final class HookRegistry: ObservableObject {
         } catch {
             store.didNotSave(error.localizedDescription)
             notice = store.notice
+            throw error
         }
     }
 
     // MARK: Changes
+
+    private func commit(_ proposed: [Hook]) throws {
+        if store.hasFile || store.hasKey {
+            try write(proposed)
+            hooks = proposed
+        } else {
+            // The first save still needs asynchronous key preparation.
+            hooks = proposed
+            persist()
+        }
+    }
 
     /// Adds the hook at the end of the list with its script, whose digest the registry records. Its filter's kinds become its trigger's. A shell hook needs Allow Shell Scripts and the user as its origin, and its file must pass the shell runner's check; the trust sheet asks for Touch ID first.
     public func add(_ hook: Hook, script: Data) throws {
@@ -421,10 +443,11 @@ public final class HookRegistry: ObservableObject {
         guard index(of: hook.id) == nil else { throw HookRegistryError.duplicate }
         try checkShellScript(of: hook, script: script)
         var added = try Self.checked(hook)
-        added.script = try store.writeScript(script, for: added)
-        hooks.append(added)
+        try store.replacingScript(script, for: added) { recorded in
+            added.script = recorded
+            try commit(hooks + [added])
+        }
         register(added)
-        persist()
     }
 
     /// Replaces the hook's settings, and its script when `script` is given; the hook keeps its origin, creation date, state, and, without a script, its recorded script. Only `pause(_:)`, `resume(_:)`, the registry's own pauses, and a shell script that the user trusts again, which lifts its `scriptChanged` pause, change a hook's state.
@@ -437,21 +460,42 @@ public final class HookRegistry: ObservableObject {
         updated.origin = stored.origin
         updated.created = stored.created
         updated.state = stored.state
-        updated.script = try script.map { try store.writeScript($0, for: updated) } ?? stored.script
+        if script == nil {
+            if case .javaScript(_, let generated) = updated.script, !stored.script.isShell {
+                updated.script = .javaScript(digest: stored.script.digest, generated: generated)
+            } else {
+                updated.script = stored.script
+            }
+        }
         if script != nil, updated.script.isShell, stored.state == .paused(.scriptChanged) {
             updated.state = .active
         }
-        hooks[index] = updated
+        var proposed = hooks
+        if let script {
+            try store.replacingScript(script, for: updated) { recorded in
+                updated.script = recorded
+                proposed[index] = updated
+                try commit(proposed)
+            }
+        } else {
+            proposed[index] = updated
+            try commit(proposed)
+        }
         register(updated)
         // A running script keeps the grant and tabs it started with.
         cancelRuns(of: updated)
-        persist()
     }
 
     /// Removes the hook, its folder, and its feature; usage totals stay under the feature's identifier.
     public func remove(_ id: UUID) {
-        guard let index = index(of: id) else { return }
-        let hook = hooks.remove(at: index)
+        try? removeSavedHook(id)
+    }
+
+    func removeSavedHook(_ id: UUID) throws {
+        guard let index = index(of: id) else { throw HookRegistryError.unknownHook }
+        var proposed = hooks
+        let hook = proposed.remove(at: index)
+        try commit(proposed)
         cancelRuns(of: hook)
         store.removeScripts(of: id)
         ai.unregister(.agentHook(id))
@@ -460,7 +504,6 @@ public final class HookRegistry: ObservableObject {
         dayCounts[id] = nil
         loggedSkips[id] = nil
         for tab in firstLoadCarryOvers.keys { firstLoadCarryOvers[tab]?.remove(id) }
-        persist()
     }
 
     /// Refuses a shell script while Allow Shell Scripts is off, and when the shell runner would not run its bytes.
@@ -628,7 +671,7 @@ public final class HookRegistry: ObservableObject {
         case .needsNewerArch: return false
         case .unknownProvider: return providersForReview(of: hook.id).isEmpty && !store.isUnreadable(hook.id)
         // A shell hook runs again only once the user trusts its file again, which `update(_:script:)` records.
-        case .scriptChanged: return !hook.script.isShell && store.script(for: hook) != nil
+        case .scriptChanged: return !hook.script.isShell && (try? store.script(for: hook)) != nil
         case .shellScriptsOff: return allowsShellScripts
         default: return !store.isUnreadable(hook.id)
         }
@@ -716,10 +759,11 @@ public final class HookRegistry: ObservableObject {
         return changed
     }
 
-    /// Pauses each active hook whose script no longer matches its digest, as after an edit outside Arch.
+    /// Pauses each active hook whose script no longer matches its digest, as after an edit outside Arch. One whose script Arch could not read stays active, and its next run reads it again.
     private func pauseChangedScripts() -> Bool {
         var changed = false
-        for index in hooks.indices where hooks[index].state == .active && store.script(for: hooks[index]) == nil {
+        for index in hooks.indices where hooks[index].state == .active {
+            guard case .success(nil) = Result(catching: { try store.script(for: hooks[index]) }) else { continue }
             hooks[index].state = .paused(.scriptChanged)
             changed = true
         }
@@ -869,6 +913,12 @@ public final class HookRegistry: ObservableObject {
         return false
     }
 
+    /// Why a run did not start when Arch could not read the hook's script, which pauses nothing.
+    private static func unreadScriptSentence(of hook: Hook) -> String {
+        let quoted = "\u{201C}\(hook.name)\u{201D}"
+        return localized("Arch cannot read the script of \(quoted).")
+    }
+
     /// Checks the script against its digest and runs it at once; every run starts without waiting for another.
     private func execute(_ run: HookRun, requestDidEnd: @escaping @MainActor @Sendable ((any Error)?) -> Void) async {
         guard let hook = hook(withID: run.hookID) else { return }
@@ -878,9 +928,16 @@ public final class HookRegistry: ObservableObject {
         guard mayStart(run) else { return }
         run.startedAt = .now
         countRun(of: current.id)
-        guard let script = store.script(for: current) else {
-            pauseHook(current.id, .scriptChanged)
-            run.outcome = .failed(code: "scriptChanged", message: localized("Its script changed outside Arch."))
+        let script: Data
+        do {
+            guard let stored = try store.script(for: current) else {
+                pauseHook(current.id, .scriptChanged)
+                run.outcome = .failed(code: "scriptChanged", message: localized("Its script changed outside Arch."))
+                return
+            }
+            script = stored
+        } catch {
+            run.outcome = .failed(code: "notStarted", message: Self.unreadScriptSentence(of: current))
             return
         }
         let invocation = self.invocation(for: current, run: run, script: script, deadline: deadline, applying: true, requestDidEnd: requestDidEnd)
@@ -1026,9 +1083,15 @@ public final class HookRegistry: ObservableObject {
     public func test(_ id: UUID, onTab tabID: UUID, applying: Bool) async -> HookRunResult {
         guard isReady, let hook = hook(withID: id), !store.isUnreadable(id) else { return .notRun(localized("Arch cannot run this hook.")) }
         guard !hook.script.isShell || allowsShellScripts else { return .notRun(localized("Shell scripts are off.")) }
-        guard let script = store.script(for: hook) else {
-            pauseHook(id, .scriptChanged)
-            return .notRun(localized("Its script changed outside Arch."))
+        let script: Data
+        do {
+            guard let stored = try store.script(for: hook) else {
+                pauseHook(id, .scriptChanged)
+                return .notRun(localized("Its script changed outside Arch."))
+            }
+            script = stored
+        } catch {
+            return .notRun(Self.unreadScriptSentence(of: hook))
         }
         return await test(hook, script: script, onTab: tabID, applying: applying)
     }
@@ -1065,7 +1128,10 @@ public final class HookRegistry: ObservableObject {
         guard !isPrivate || allowsPrivateWindows else { return .notRun(localized("Allow in Private Windows is off.")) }
         // As for its events, a hook reaches only the tabs its filter covers (hook decision 16).
         guard covers(hook, tab: tab) else { return .notRun(localized("This hook's filter does not cover this tab.")) }
-        guard let event = Self.testEvent(for: hook.trigger, tab: tab) else { return .notRun(localized("A test on a tab cannot stand in for a finished download.")) }
+        guard let event = Self.testEvent(for: hook.trigger, tab: tab) else {
+            if case .spaceSwitched = hook.trigger { return .notRun(localized("Choose a tab in a Space to test a Space switch.")) }
+            return .notRun(localized("A test on a tab cannot stand in for a finished download."))
+        }
         let run = HookRun(hookID: id, event: event, closedTab: hook.trigger.kind == .tabClosed ? host.closingTab(tabID) : nil, isTest: true, isPrivate: isPrivate)
         let deadline = ContinuousClock.now + hook.timing.timeout
         var invocation = self.invocation(for: hook, run: run, script: script, deadline: deadline, applying: applying, requestDidEnd: { _ in })
@@ -1084,11 +1150,12 @@ public final class HookRegistry: ObservableObject {
         run.errorOutput = runner.takeErrorOutput(of: run.id)
         watchdog.cancel()
         let outcome = run.didTimeOut ? .timedOut : ended
-        record(outcome, of: run)
+        // The log says what changed, and a test that only proposes changes nothing.
+        if !applying, case .completed(_, let agent) = outcome { record(.completed(actions: [], agent: agent), of: run) } else { record(outcome, of: run) }
         return .finished(outcome)
     }
 
-    /// The event a test stands in for; nil for a download hook, which needs a download. A selection's and a space switch's window is a new identifier.
+    /// The event a test stands in for; nil for a download hook or a space switch without a space. A selection's and a space switch's window is a new identifier.
     static func testEvent(for trigger: HookTrigger, tab: BrowserTabRef) -> BrowserEvent? {
         let payload: BrowserEventPayload
         switch trigger {
@@ -1276,15 +1343,15 @@ extension HookRegistry: AgentHookRegistrar {
             case .active: state = "active"
             case .paused(let reason): state = "paused (\(reason.rawValue))"
             }
-            let lastRun = lastRuns[hook.id]?.first.map { "\($0.date.ISO8601Format()) \($0.outcome.rawValue)" }
+            let lastRun = lastRuns[hook.id]?.last.map { "\($0.date.ISO8601Format()) \($0.outcome.rawValue)" }
             return AgentHookSummary(id: hook.id, name: hook.name, trigger: hook.trigger.situationSentence, state: state, lastRun: lastRun)
         }
     }
 
-    /// Removes a hook only when this outside program added it.
-    public func remove(_ id: UUID, addedBy client: AgentClientIdentity.Key) -> Bool {
+    /// Removes a hook only when this outside program added it. Throws when the removal could not be saved, which leaves the hook in place.
+    public func remove(_ id: UUID, addedBy client: AgentClientIdentity.Key) throws -> Bool {
         guard isReady, hooks.contains(where: { $0.id == id && $0.origin.programKey == client }) else { return false }
-        remove(id)
+        try removeSavedHook(id)
         return true
     }
 
@@ -1400,6 +1467,21 @@ extension HookRegistry: AgentHookRegistrar {
                     record: proposal.record, timing: timing, origin: .outsideClient(client.key, name: client.displayName))
     }
 
+    /// What an agent run's tools do, as the proposal sheet and the editor list it. Tools that change the same thing share a name.
+    public static func actions(of tools: [String]) -> [String] {
+        var actions: [String] = []
+        for tool in tools {
+            let action = switch tool {
+            case AgentToolCatalog.renameTab.name: localized("Rename the tab")
+            case "read_text": localized("Read the page text")
+            case "snapshot": localized("Read the page outline")
+            default: AgentStepText.action(of: tool)
+            }
+            if !actions.contains(action) { actions.append(action) }
+        }
+        return actions
+    }
+
     /// What the proposal sheet shows of the hook.
     private func review(of hook: Hook, script: Data, client: AgentClientIdentity) -> HookProposalReview {
         let places: String
@@ -1415,13 +1497,33 @@ extension HookRegistry: AgentHookRegistrar {
         } else {
             places = localized("Everywhere")
         }
-        let sites = !hook.filter.sites.isEmpty ? localized("only \(hook.filter.sites.map(\.value).joined(separator: ", "))")
-            : !hook.filter.exceptSites.isEmpty ? localized("all sites except \(hook.filter.exceptSites.map(\.value).joined(separator: ", "))") : localized("all sites")
-        var permissions: [String] = [localized("It receives each event of its situation without tab titles or addresses, and reaches the tabs its situation covers.")]
+        let only = hook.filter.sites.map(\.value).joined(separator: ", "), except = hook.filter.exceptSites.map(\.value).joined(separator: ", ")
+        let sites = switch (only.isEmpty, except.isEmpty) {
+        case (false, false): localized("only \(only) except \(except)")
+        case (false, true): localized("only \(only)")
+        case (true, false): localized("all sites except \(except)")
+        case (true, true): localized("all sites")
+        }
+        var permissions: [String] = [hook.grant.permissions.contains(.tabs)
+            ? localized("It receives each matching event with tab titles and addresses, and reaches the tabs its situation covers.")
+            : localized("It receives each event of its situation without tab titles or addresses, and reaches the tabs its situation covers.")]
         if hook.grant.permissions.contains(.tabsRename) { permissions.append(localized("It can suggest names for the tabs it reaches. Your own names always win.")) }
         var agent: [String] = []
         if let options = hook.agent {
-            permissions.append(localized("It can run an agent that sees the titles and addresses of the tabs it reaches and suggests their names. The agent's reply reaches the script, and Arch logs each run and tool call."))
+            let record: String
+            switch options.record {
+            case .none: record = localized("Keeps nothing")
+            case .activity: record = localized("Keeps activity only")
+            case .session: record = localized("Keeps the session")
+            }
+            let access = options.tabAccess == .page
+                ? localized("Runs an agent for this hook with the titles, addresses, and text of the tabs it reaches.")
+                : localized("Runs an agent for this hook with the titles and addresses of the tabs it reaches.")
+            let logging = options.record == .none
+                ? localized("The agent replies to the script. Arch does not log agent activity.")
+                : localized("The agent replies to the script. Arch logs each run and tool call.")
+            permissions.append([access, logging].joined(separator: " "))
+            let actions = Self.actions(of: options.tools)
             let model: String
             switch options.model {
             case .tier(let tier):
@@ -1432,8 +1534,8 @@ extension HookRegistry: AgentHookRegistrar {
             }
             agent = [
                 localized("Model: \(model)"),
-                localized("Record: \(options.record == .session ? localized("Keeps the session") : localized("Keeps activity only"))"),
-                localized("Actions: \(options.tools.contains(AgentToolCatalog.renameTab.name) ? localized("Rename the tab") : localized("None"))"),
+                localized("Record: \(record)"),
+                localized("Actions: \(actions.isEmpty ? localized("None") : actions.joined(separator: ", "))"),
                 localized("Limits: \(Int(options.limits.timeout.components.seconds)) seconds, \(options.limits.rounds == 1 ? localized("1 round") : localized("\(options.limits.rounds) rounds")), \(options.limits.toolCalls == 1 ? localized("1 tool call") : localized("\(options.limits.toolCalls) tool calls"))"),
             ]
         }

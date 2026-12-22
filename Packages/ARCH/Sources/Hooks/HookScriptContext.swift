@@ -94,7 +94,9 @@ final class HookScriptContext: PluginAgentContext {
         var options = try decoder.decode(AgentRunOptions.self, from: encoder.encode(fields))
         let tabs = try tabsValue.map { try decoder.decode([UUID].self, from: encoder.encode($0)) } ?? invocation.eventTab.map { [$0] } ?? []
         func refused(_ message: String) throws -> PluginValue {
-            try decoder.decode(PluginValue.self, from: encoder.encode(AgentRunResult(status: .refused, code: "notGranted", message: message)))
+            let result = AgentRunResult(status: .refused, code: "notGranted", message: message)
+            note(result)
+            return try decoder.decode(PluginValue.self, from: encoder.encode(result))
         }
         guard options.model == configured.model else { return try refused("The model route must match the one saved for this hook.") }
         if let reason = grant.refusal(for: options) { return try refused(reason) }
@@ -120,11 +122,28 @@ final class HookScriptContext: PluginAgentContext {
         actions.append(contentsOf: result.actions)
         agentUse = HookAgentUse(model: result.model ?? agentUse?.model, usage: (agentUse?.usage ?? AIUsage(inputTokens: 0, outputTokens: 0)) + result.usage)
         if invocation.isTest { agentUse?.reply = result.reply }
-        // A run that Stop All Agents or the hook's own end cancelled is no failure of the hook.
-        if result.status != .completed, result.status != .cancelled, failure == nil || result.code == "unknownProvider" {
-            failure = .failed(code: result.code ?? result.status.rawValue, message: result.message ?? localized("The agent run did not finish."))
-        }
+        note(result)
         return try decoder.decode(PluginValue.self, from: encoder.encode(result))
+    }
+
+    /// Fails the automation's run with its first agent run that did not complete, or with one whose provider needs the user's review. A run that Stop All Agents or the hook's own end cancelled is no failure of the hook.
+    private func note(_ result: AgentRunResult) {
+        guard result.status != .completed, result.status != .cancelled, failure == nil || result.code == "unknownProvider" else { return }
+        failure = .failed(code: result.code ?? result.status.rawValue, message: Self.sentence(for: result))
+    }
+
+    /// Why the agent run failed, in the app's language, for the automation's result and its recent runs. The script gets the runner's own words.
+    private static func sentence(for result: AgentRunResult) -> String {
+        switch result.code {
+        case "unknownProvider": AIError.blockedByPolicy(.unknownProvider).localizedDescription
+        case "noModel": AIError.notConfigured(.noUsableModel).localizedDescription
+        case "notGranted": localized("The agent run asked for something this automation doesn't allow. Open the automation to check what its agent may do.")
+        case "stale": localized("The tab was loading another page. Run the automation again once the page has loaded.")
+        case "noTab": localized("The tab is no longer open.")
+        case "notAvailable": localized("The command-line tool chosen for this automation can't run its agent.")
+        case "dailyRuns": localized("This automation has used up its runs for today.")
+        default: result.message ?? localized("The agent run did not finish.")
+        }
     }
 
     func setting(_ key: String) -> PluginValue? { nil }

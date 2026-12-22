@@ -65,18 +65,23 @@ extension BrowserSession {
             snapshot = try await Snapshot(versions, of: from)
         } catch {
             result.failed = targets.map { .init(persona: $0, reason: error.localizedDescription) }
-            return result
+            return withoutDeletedPersonas(result)
         }
         defer { snapshot.remove() }
         for target in targets {
             // Each install awaits, so a Persona deleted meanwhile is left out.
             guard personas.contains(where: { $0.id == target }) else { continue }
-            if manifestIDs.contains(where: { hasPlugin(withManifestID: $0, in: target) }) {
+            let manager = plugins(in: target)
+            func skipCopy() -> Bool {
+                guard !manager.isClosed, personas.contains(where: { $0.id == target }) else { return true }
+                return manager.plugins.contains { manifestIDs.contains($0.manifest.id.rawValue) || manifestIDs.contains($0.id.rawValue) }
+            }
+            if skipCopy() {
                 result.skipped.append(target)
                 continue
             }
             do {
-                if try await snapshot.install(into: plugins(in: target), unless: { manifestIDs.contains(where: { self.hasPlugin(withManifestID: $0, in: target) }) }) {
+                if try await snapshot.install(into: manager, unless: skipCopy) {
                     result.installed.append(target)
                 } else {
                     result.skipped.append(target)
@@ -85,7 +90,7 @@ extension BrowserSession {
                 result.failed.append(.init(persona: target, reason: error.localizedDescription))
             }
         }
-        return result
+        return withoutDeletedPersonas(result)
     }
 
     /// The files, grants, and on or off choice of one plugin or a pair, taken once in a temporary folder for every target of a copy.
@@ -148,7 +153,7 @@ extension BrowserSession {
             snapshot = try await from.snapshot(copy)
         } catch {
             result.failed = targets.map { .init(persona: $0, reason: error.localizedDescription) }
-            return result
+            return withoutDeletedPersonas(result)
         }
         defer { PluginManager.removeSnapshot(snapshot) }
         for target in targets where personas.contains(where: { $0.id == target }) {
@@ -162,6 +167,16 @@ extension BrowserSession {
                 result.failed.append(.init(persona: target, reason: error.localizedDescription))
             }
         }
+        return withoutDeletedPersonas(result)
+    }
+
+    /// The result without the Personas deleted while the copies ran, which it could no longer name.
+    private func withoutDeletedPersonas(_ result: PluginCopyResult) -> PluginCopyResult {
+        let ids = Set(personas.map(\.id))
+        var result = result
+        result.installed.removeAll { !ids.contains($0) }
+        result.skipped.removeAll { !ids.contains($0) }
+        result.failed.removeAll { !ids.contains($0.persona) }
         return result
     }
 

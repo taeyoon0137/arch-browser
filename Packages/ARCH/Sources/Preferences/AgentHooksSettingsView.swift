@@ -172,7 +172,7 @@ struct AgentHooksPage: View {
                     }
                     if let reason = hook.state.pauseReason {
                         pauseRow(for: hook, reason: reason)
-                    } else if registry.lastRuns[hook.id]?.last?.code == "unknownProvider" {
+                    } else if registry.lastRuns[hook.id]?.last?.code == "unknownProvider", !registry.providersForReview(of: hook.id).isEmpty {
                         // The hook stays on; its runs wait for the review of the provider they would reach.
                         HStack {
                             Text(HookSummary.sentence(for: .unknownProvider)).font(.callout).foregroundStyle(ArchColor.warning)
@@ -183,12 +183,14 @@ struct AgentHooksPage: View {
                 Spacer()
                 menu(for: hook)
             }
-            DisclosureGroup(localized("Recent Runs"), isExpanded: Binding(get: { opened.contains(hook.id) }, set: { isOpen in
+            DisclosureGroup(isExpanded: Binding(get: { opened.contains(hook.id) }, set: { isOpen in
                 if isOpen { opened.insert(hook.id) } else { opened.remove(hook.id) }
             })) {
                 lastRuns(of: hook)
+            } label: {
+                // On the title alone: a label on the whole group reaches the selectable text inside, whose label SwiftUI then resolves without end, which ends the app.
+                Text("Recent Runs", bundle: .module).accessibilityLabel(localized("Recent Runs of \(hook.name)"))
             }
-            .accessibilityLabel(localized("Recent Runs of \(hook.name)"))
         }
     }
 
@@ -437,6 +439,9 @@ enum HookSummary {
     }
 
     static func sites(of filter: BrowserEventFilter) -> String {
+        if !filter.sites.isEmpty, !filter.exceptSites.isEmpty {
+            return localized("Only \(filter.sites.map(\.value).joined(separator: ", ")) except \(filter.exceptSites.map(\.value).joined(separator: ", "))")
+        }
         if !filter.sites.isEmpty { return localized("Only \(filter.sites.map(\.value).joined(separator: ", "))") }
         if !filter.exceptSites.isEmpty { return localized("All sites except \(filter.exceptSites.map(\.value).joined(separator: ", "))") }
         return localized("All sites")

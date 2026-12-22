@@ -325,10 +325,10 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
     /// First has Arch look for native apps where the extensions need it (`lookForNativeApps()`). Then deletes in each engine the storage of the extensions removed in an earlier launch in which the engine did not run (`removeMissedData(in:)`). Then, in each engine, unloads the extensions that are no longer enabled, whose install changed, that no longer run there, whose pair gives the engine to the other version, or that the gate keeps out of Chromium. Then, for each installed extension, on or off, the engines check its package where it has no current answer and is not loaded, and every engine checks again the package of an enabled extension that no engine runs by its current answers, so that the manager, which records each answer, switches it off with why. Each enabled extension then loads in each engine that runs it where it is not loaded, a version of a pair only in the engine its record gives it, and no engine loads two extensions with one engine identifier; Chromium does not load a version that the gate refuses, which the manager keeps the gate's sentence for as a failure to start there. An extension that an engine cannot start goes out of that engine, and the manager keeps why. Once every load has ended, each engine stops what it runs from an earlier launch and the pass did not load. Switched-off extensions alone start no engine: their packages are checked once the engines run for an enabled extension, a staging, or a removal that waits for an engine the host lists.
     private func loadEnabledExtensions() async {
         await lookForNativeApps()
-        let plugins = plugins
-        guard plugins.contains(where: \.isEnabled) || attached != nil || hasMissedRemovalsForListedEngines else { return }
+        guard self.plugins.contains(where: \.isEnabled) || attached != nil || hasMissedRemovalsForListedEngines else { return }
         let engines = orderedEngines()
         await removeMissedData(in: engines)
+        let plugins = plugins
         for installed in plugins where keyedPackages[installed.id] != installed.installedAt {
             Self.writeKey(of: installed)
             keyedPackages[installed.id] = installed.installedAt
@@ -350,18 +350,20 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
                 if let refusal { onEngineFailure?(id, kind, refusal) }
             }
         }
-        for installed in plugins {
-            guard let engineExtension = extensions[installed.id]?.engineExtension else { continue }
+        packages: for installed in plugins {
+            guard isCurrent(installed), let engineExtension = extensions[installed.id]?.engineExtension else { continue }
             // An enabled extension that runs nowhere by its current answers, as one switched on again after every engine refused it, is checked again everywhere.
             let checksEveryEngine = installed.isEnabled && !engines.contains { kind, _ in installed.engineChecks[kind] == true || loaded[kind]?[installed.id] != nil }
             // Every answer reaches the manager before any failure to start, so that it knows each engine the extension runs on.
             var checks: [EngineKind: PluginEngineCheck] = [:]
             for (kind, engine) in engines where loaded[kind]?[installed.id] == nil && (checksEveryEngine || installed.engineChecks[kind] == nil) {
                 checks[kind] = await Self.check(engineExtension.packageURL, in: engine, of: kind)
+                guard isCurrent(installed) else { continue packages }
             }
             if !checks.isEmpty { onCheck?(installed.id, checks) }
             guard installed.isEnabled else { continue }
             for (kind, engine) in engines where loaded[kind]?[installed.id] == nil {
+                guard isCurrent(installed) else { continue packages }
                 guard Self.runs(installed, on: kind, checks: checks),
                       !(loaded[kind] ?? [:]).values.contains(where: { $0.engineExtension.id == engineExtension.id }) else { continue }
                 if kind == .chromium, let refusal = gateRefusal(of: installed) {
@@ -374,6 +376,7 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
                     try await load(engineExtension, of: installed, into: engine, of: kind)
                 } catch {
                     engine.unload(engineExtension.id)
+                    guard isCurrent(installed) else { continue packages }
                     onEngineFailure?(installed.id, kind, localized("Arch could not start it on \(kind.displayName) tabs: \(error.localizedDescription)"))
                 }
             }
@@ -383,10 +386,20 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         objectWillChange.send()
     }
 
+    private func isCurrent(_ installed: InstalledPlugin) -> Bool {
+        if let date = installed.installedAt { return installDates?[installed.id] == date }
+        return plugins.contains { $0.id == installed.id && $0.installedAt == nil }
+    }
+
     /// Loads the extension in the engine and records what it loaded. A load in Chromium stays in `chromiumLoad` until it ends, so that the step before a link changes can wait for it and find it recorded.
     private func load(_ engineExtension: EngineExtension, of installed: InstalledPlugin, into engine: any EngineExtensions, of kind: EngineKind) async throws {
         let load = Task {
+            guard isCurrent(installed) else { return }
             try await engine.load(engineExtension)
+            guard isCurrent(installed) else {
+                engine.unload(engineExtension.id)
+                return
+            }
             loaded[kind, default: [:]][installed.id] = LoadedExtension(installed: installed, engineExtension: engineExtension)
         }
         guard kind == .chromium else { return try await load.value }
@@ -501,9 +514,13 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
     /// The enabled version of the plugin or its pair that the tab's engine runs, with that engine, while the engine has an action of it for the tab.
     private func versionRunningAction(of id: PluginID, for tab: any EngineWebContents) -> (installed: InstalledPlugin, engine: any EngineExtensions)? {
         let counterpart = plugins.first { $0.id == id }?.counterpart
+        return runningAction(in: enabled.filter { $0.id == id || $0.id == counterpart }, for: tab).map { ($0.installed, $0.engine) }
+    }
+
+    private func runningAction(in versions: [InstalledPlugin], for tab: any EngineWebContents) -> (installed: InstalledPlugin, engine: any EngineExtensions, action: EngineExtensionAction)? {
         guard let engine = attached?[tab.engineKind], !engine.hasEnded else { return nil }
-        for installed in enabled where installed.id == id || installed.id == counterpart {
-            if loaded[tab.engineKind]?[installed.id] != nil, engine.action(of: Self.extensionID(of: installed), for: tab) != nil { return (installed, engine) }
+        for installed in versions {
+            if loaded[tab.engineKind]?[installed.id] != nil, let action = engine.action(of: Self.extensionID(of: installed), for: tab) { return (installed, engine, action) }
         }
         return nil
     }
@@ -522,10 +539,14 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
     public func actions(for tab: any EngineWebContents) -> [WebExtensionActionItem] {
         let running = Set(engines.keys)
         var items: [WebExtensionActionItem] = []
-        for installed in plugins where plugins.first(where: { $0.id == installed.id || $0.id == installed.counterpart })?.id == installed.id {
-            let versions = enabled.filter { $0.id == installed.id || $0.id == installed.counterpart }
+        let byID = Dictionary(plugins.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<PluginID>()
+        for installed in plugins where seen.insert(installed.id).inserted {
+            var versions = [installed]
+            if let id = installed.counterpart, seen.insert(id).inserted, let other = byID[id] { versions.append(other) }
+            versions.removeAll { !$0.isEnabled }
             guard !versions.isEmpty else { continue }
-            let action = versionRunningAction(of: installed.id, for: tab).flatMap { $0.engine.action(of: Self.extensionID(of: $0.installed), for: tab) }
+            let action = runningAction(in: versions, for: tab)?.action
             let hasAction = versions.contains { $0.manifest.contributions.commands.contains { $0.id == WebExtensionManifest.actionCommand } }
             guard hasAction || action?.wantsSiteAccess == true else { continue }
             items.append(WebExtensionActionItem(id: installed.id, name: installed.manifest.name, action: action, engines: versions.reduce(into: []) { $0.formUnion($1.engines) },

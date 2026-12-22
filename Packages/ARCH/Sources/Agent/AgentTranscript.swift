@@ -251,6 +251,40 @@ package enum AgentStepText {
         name(of: tool) { localized($0) }
     }
 
+    /// What a tool lets an agent do, as a list of actions says it (`HookRegistry.actions(of:)`): a page tool in words of its own, any other tool by its name.
+    package static func action(of tool: String) -> String {
+        switch tool {
+        case "screenshot": localized("Take a screenshot")
+        case "click": localized("Click")
+        case "type": localized("Type")
+        case "press": localized("Press keys")
+        case "select_option": localized("Choose an option")
+        case "scroll": localized("Scroll")
+        case "hover": localized("Hover")
+        case "drag": localized("Drag")
+        case "run_script": localized("Run a script")
+        case "read_cookies": localized("Read cookies")
+        case "set_cookie": localized("Change a cookie")
+        case "delete_cookies": localized("Delete cookies")
+        case "choose_files": localized("Choose files")
+        case "answer_sign_in": localized("Answer a sign-in")
+        case "answer_dialog": localized("Answer a dialog")
+        case "wait_for": localized("Wait")
+        case "watch_tab": localized("Watch a tab")
+        case "read_site_storage": localized("Read site storage")
+        case "set_site_storage": localized("Change site storage")
+        case "clear_site_storage": localized("Clear site storage")
+        case "read_network_log": localized("Read the network log")
+        case "save_page": localized("Save the page")
+        case "print_page": localized("Print the page")
+        case "page_command": localized("Control the page (including printing)")
+        case "go_home": localized("Open the home page")
+        case "open_link": localized("Open a link")
+        case "skip_media_track": localized("Skip a media track")
+        default: name(of: tool)
+        }
+    }
+
     /// A readable name for each tool, never its identifier.
     private static func name(of tool: String, _ text: (String.LocalizationValue) -> String) -> String {
         let name: String

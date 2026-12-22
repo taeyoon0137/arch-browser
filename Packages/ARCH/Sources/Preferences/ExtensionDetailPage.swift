@@ -20,8 +20,8 @@ struct ExtensionDetailPage: View {
     let installVersion: (InstalledPlugin, EngineKind, PackageSource) -> Void
     /// Install in Other Personas…, whose sheet the list shows.
     let installInOtherPersonas: (InstalledPlugin) -> Void
-    /// Why the last removal or separation failed.
-    @State private var failure: String?
+    /// Why the last install of an engine's package, removal, or separation failed.
+    @Binding var failure: String?
     @State private var isConfirmingRemoval = false
     @State private var isJoining = false
     @State private var settingsPage: SettingsPageSheet?
@@ -208,7 +208,7 @@ struct ExtensionDetailPage: View {
         }
     }
 
-    /// What keeps the extension from running, at the top: why it cannot run on this Mac, each package's failures, and why the last removal or separation failed.
+    /// What keeps the extension from running, at the top: why it cannot run on this Mac, each package's failures, and why the last install, removal, or separation failed.
     @ViewBuilder private func problems(versions: [InstalledPlugin]) -> some View {
         if let reason = plugin.unavailability {
             ErrorText(reason)

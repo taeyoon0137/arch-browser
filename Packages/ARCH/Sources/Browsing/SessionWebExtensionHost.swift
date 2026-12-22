@@ -44,7 +44,7 @@ final class SessionWebExtensionHost: WebExtensionHost {
         let windows = session.$windows.map { windows in
             Publishers.MergeMany(windows.map { $0.$currentSpaceID.map { _ in () }.merge(with: $0.$selectedTabID.map { _ in () }) })
         }.switchToLatest()
-        return session.$spaces.map { _ in () }.merge(with: session.$windows.map { _ in () }, tabs, windows).eraseToAnyPublisher()
+        return session.$spaces.map { _ in () }.merge(with: session.$windows.map { _ in () }, session.$favorites.map { _ in () }, tabs, windows).eraseToAnyPublisher()
     }
 
     private func scheduleReport() {

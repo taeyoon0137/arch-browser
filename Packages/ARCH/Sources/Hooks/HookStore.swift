@@ -281,8 +281,30 @@ public final class HookStore {
         scriptFolder(of: hook.id).appendingPathComponent(hook.script.isShell ? "hook.sh" : "hook.js")
     }
 
+    /// Keep a link to the previous bytes so rollback needs no space for another copy.
+    func replacingScript(_ data: Data, for hook: Hook, commit: (HookScript) throws -> Void) throws {
+        let files = FileManager.default
+        let url = scriptURL(of: hook)
+        let backup = scriptFolder(of: hook.id).appendingPathComponent(UUID().uuidString)
+        let exists = files.fileExists(atPath: url.path)
+        if exists { try files.linkItem(at: url, to: backup) }
+        do {
+            try commit(try writeBytes(data, for: hook))
+        } catch {
+            if exists {
+                if rename(backup.path, url.path) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+                try? files.removeItem(at: backup)
+            } else {
+                try? files.removeItem(at: url)
+            }
+            throw error
+        }
+        if exists { try? files.removeItem(at: backup) }
+        removeOtherScript(of: hook)
+    }
+
     /// Writes the script into the hook's folder, mode 0600 in folders of mode 0700, and returns the hook's script with the bytes' digest.
-    public func writeScript(_ data: Data, for hook: Hook) throws -> HookScript {
+    private func writeBytes(_ data: Data, for hook: Hook) throws -> HookScript {
         let fileManager = FileManager.default
         let scripts = directory.appendingPathComponent(Self.scriptsFolderName, isDirectory: true)
         for folder in [scripts, scriptFolder(of: hook.id)] {
@@ -292,16 +314,19 @@ public final class HookStore {
         let url = scriptURL(of: hook)
         try data.write(to: url, options: .atomic)
         try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
-        // A hook that changes kind keeps no script of the other kind.
-        let other = scriptFolder(of: hook.id).appendingPathComponent(hook.script.isShell ? "hook.js" : "hook.sh")
-        try? fileManager.removeItem(at: other)
         return hook.script.withDigest(Self.digest(of: data))
     }
 
-    /// The script's bytes while they match the digest the sealed file holds; nil for a script that is missing or changed outside Arch.
-    public func script(for hook: Hook) -> Data? {
-        guard let data = try? Data(contentsOf: scriptURL(of: hook)), Self.digest(of: data) == hook.script.digest else { return nil }
-        return data
+    private func removeOtherScript(of hook: Hook) {
+        let other = scriptFolder(of: hook.id).appendingPathComponent(hook.script.isShell ? "hook.js" : "hook.sh")
+        try? FileManager.default.removeItem(at: other)
+    }
+
+    /// The script's bytes while they match the digest the sealed file holds; nil for a script that is missing or changed outside Arch. Throws for a file that is there but that Arch could not read, which does not show that it changed.
+    public func script(for hook: Hook) throws -> Data? {
+        let data: Data
+        do { data = try Data(contentsOf: scriptURL(of: hook)) } catch CocoaError.fileReadNoSuchFile { return nil }
+        return Self.digest(of: data) == hook.script.digest ? data : nil
     }
 
     /// Removes the hook's folder with its script.

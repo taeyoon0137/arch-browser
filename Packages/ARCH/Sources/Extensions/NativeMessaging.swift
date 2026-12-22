@@ -253,13 +253,11 @@ final class NativeMessagingConnection {
             let messages = reader.messages(after: data)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    switch messages {
-                    case let .success(messages):
-                        messages.forEach { self.onMessage?($0) }
-                        if data.isEmpty { self.end(nil, byApp: true) }
-                    case let .failure(error):
-                        self.end(error, byApp: true)
+                    for message in messages.frames {
+                        guard !self.hasEnded else { return }
+                        self.onMessage?(message)
                     }
+                    if data.isEmpty || messages.error != nil { self.end(messages.error, byApp: true) }
                 }
             }
         }
@@ -297,17 +295,17 @@ final class NativeMessagingConnection {
 private final class NativeMessageReader: @unchecked Sendable {
     private var buffer = Data()
 
-    /// The messages that `data` completes, or `messageTooLarge` for a message past the limit.
-    func messages(after data: Data) -> Result<[Data], NativeMessagingError> {
+    /// The messages that `data` completes, and `messageTooLarge` for a message past the limit.
+    func messages(after data: Data) -> (frames: [Data], error: NativeMessagingError?) {
         buffer.append(data)
         var messages: [Data] = []
         while buffer.count >= 4 {
             let length = Int(buffer.prefix(4).withUnsafeBytes { $0.loadUnaligned(as: UInt32.self) })
-            guard length <= NativeMessagingConnection.messageLimit else { return .failure(.messageTooLarge) }
+            guard length <= NativeMessagingConnection.messageLimit else { return (messages, .messageTooLarge) }
             guard buffer.count >= 4 + length else { break }
             messages.append(Data(buffer.dropFirst(4).prefix(length)))
             buffer = Data(buffer.dropFirst(4 + length))
         }
-        return .success(messages)
+        return (messages, nil)
     }
 }

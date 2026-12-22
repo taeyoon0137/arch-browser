@@ -501,6 +501,26 @@
         }
       }
     },
+    "Answer a dialog" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화상자 응답"
+          }
+        }
+      }
+    },
+    "Answer a sign-in" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인 응답"
+          }
+        }
+      }
+    },
     "Answer requests to %@ in %@ in the site's place" : {
       "localizations" : {
         "ko" : {
@@ -601,12 +621,32 @@
         }
       }
     },
+    "Change a cookie" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키 변경"
+          }
+        }
+      }
+    },
     "Change cookies for %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@의 쿠키 변경"
+          }
+        }
+      }
+    },
+    "Change site storage" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 저장 공간 변경"
           }
         }
       }
@@ -637,6 +677,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "지금 이후의 시간을 선택하세요."
+          }
+        }
+      }
+    },
+    "Choose an option" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "옵션 선택"
           }
         }
       }
@@ -691,12 +741,32 @@
         }
       }
     },
+    "Clear site storage" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 저장 공간 지우기"
+          }
+        }
+      }
+    },
     "Cleared the name of “%@”" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”의 이름을 지움"
+          }
+        }
+      }
+    },
+    "Click" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "클릭"
           }
         }
       }
@@ -751,6 +821,16 @@
         }
       }
     },
+    "Control the page (including printing)" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 제어(프린트 포함)"
+          }
+        }
+      }
+    },
     "Copy to the clipboard" : {
       "localizations" : {
         "ko" : {
@@ -801,12 +881,32 @@
         }
       }
     },
+    "Delete cookies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키 삭제"
+          }
+        }
+      }
+    },
     "Deny %@ for %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%2$@의 %1$@ 권한 거부"
+          }
+        }
+      }
+    },
+    "Drag" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "끌기"
           }
         }
       }
@@ -1047,6 +1147,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” 강력 새로고침"
+          }
+        }
+      }
+    },
+    "Hover" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "포인터 올리기"
           }
         }
       }
@@ -1381,12 +1491,32 @@
         }
       }
     },
+    "Open a link" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "링크 열기"
+          }
+        }
+      }
+    },
     "Open Tabs" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "열린 탭"
+          }
+        }
+      }
+    },
+    "Open the home page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "홈 페이지 열기"
           }
         }
       }
@@ -1441,6 +1571,26 @@
         }
       }
     },
+    "Press keys" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키 누르기"
+          }
+        }
+      }
+    },
+    "Print the page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 프린트"
+          }
+        }
+      }
+    },
     "Print “%@”" : {
       "localizations" : {
         "ko" : {
@@ -1481,12 +1631,42 @@
         }
       }
     },
+    "Read cookies" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쿠키 읽기"
+          }
+        }
+      }
+    },
     "Read field values, including passwords and payment details, in “%@”" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”에서 비밀번호와 결제 정보를 포함한 필드 값 읽기"
+          }
+        }
+      }
+    },
+    "Read site storage" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트 저장 공간 읽기"
+          }
+        }
+      }
+    },
+    "Read the network log" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "네트워크 로그 읽기"
           }
         }
       }
@@ -1651,6 +1831,16 @@
         }
       }
     },
+    "Save the page" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 저장"
+          }
+        }
+      }
+    },
     "Schedule a ping: %@" : {
       "localizations" : {
         "ko" : {
@@ -1801,6 +1991,16 @@
         }
       }
     },
+    "Skip a media track" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미디어 트랙 건너뛰기"
+          }
+        }
+      }
+    },
     "Small Window" : {
       "localizations" : {
         "ko" : {
@@ -1877,6 +2077,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "시스템"
+          }
+        }
+      }
+    },
+    "Take a screenshot" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크린샷 찍기"
           }
         }
       }
@@ -2151,12 +2361,42 @@
         }
       }
     },
+    "Type" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력"
+          }
+        }
+      }
+    },
     "Unmute" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "음소거 해제"
+          }
+        }
+      }
+    },
+    "Wait" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기다리기"
+          }
+        }
+      }
+    },
+    "Watch a tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 감시"
           }
         }
       }

@@ -70,6 +70,7 @@ struct ScriptHookDraft: Identifiable {
     var chosenPlaces: Set<BrowserPlace> = []
     var siteChoice = SiteChoice.all
     var siteList = ""
+    var excludedSites: [AISitePattern] = []
     var engine = EngineChoice.both
     /// Empty stands for every kind but agent tabs; agent tabs join only when named, with the other kinds listed.
     var tabKinds: Set<BrowserTabKind> = []
@@ -85,7 +86,8 @@ struct ScriptHookDraft: Identifiable {
     var generated = false
     var origin: HookOrigin = .user
     var agentRecord: AgentRunRecord = .none
-    var seconds = 30
+    var seconds = 30.0 { didSet { originalTimeout = nil } }
+    var originalTimeout: Duration?
     var rounds = 2
     var toolCalls = 5
     /// The runs a day the user set; nil counts none.
@@ -131,7 +133,9 @@ struct ScriptHookDraft: Identifiable {
         if case .javaScript(_, let isGenerated) = hook.script { generated = isGenerated && !reviewing }
         agentRecord = hook.agent?.record ?? hook.record
         if let limits = hook.agent?.limits {
-            seconds = Int(limits.timeout.components.seconds)
+            let components = limits.timeout.components
+            seconds = Double(components.seconds) + Double(components.attoseconds) / 1e18
+            originalTimeout = limits.timeout
             rounds = limits.rounds
             toolCalls = limits.toolCalls
         }
@@ -160,6 +164,7 @@ struct ScriptHookDraft: Identifiable {
         }
         if !hook.filter.sites.isEmpty {
             siteChoice = .only
+            excludedSites = hook.filter.exceptSites
             siteList = hook.filter.sites.map(\.value).joined(separator: "\n")
         } else if !hook.filter.exceptSites.isEmpty {
             siteChoice = .except
@@ -195,6 +200,12 @@ struct ScriptHookDraft: Identifiable {
     }
 
     var scriptText: String { guided && generated ? AgentHookTemplate.script(for: kind) : script }
+
+    /// The granted tools that the editor has no control for, such as those a program asked for. A save keeps them, except a shell script's page tools without Let Agent Runs Read Pages.
+    var keptTools: [String] {
+        let kept = (stored?.grant.agent?.tools ?? []).subtracting(["rename_tab", "read_text", "snapshot"])
+        return (isShell && !letsAgentReadPages ? kept.subtracting(AgentRunGrant.pageTools) : kept).sorted()
+    }
 
     mutating func editGeneratedScript() {
         script = scriptText
@@ -250,11 +261,17 @@ struct ScriptHookDraft: Identifiable {
             if limited.tabAccess == .title { hook.agent?.tabAccess = .title }
         }
         // A hand-written script hook that opens guided can still turn its agent runs off.
-        if guided, enablesAgent, let model = agentModel {
-            let tools = (agentRenamesTabs ? ["rename_tab"] : []) + (readsPageText ? ["read_text"] : []) + (readsPageOutline ? ["snapshot"] : [])
-            let options = AgentRunOptions(prompt: agentPrompt, tabAccess: readsPageText || readsPageOutline ? .page : .title, model: model, record: agentRecord,
-                                          tools: tools, limits: AgentRunLimits(timeout: .seconds(seconds), rounds: rounds, toolCalls: toolCalls))
+        if guided, enablesAgent, var options = hook.agent {
+            let timeout = originalTimeout ?? (seconds.isFinite ? HookTiming.duration(seconds: seconds) : .zero)
+            options.record = agentRecord
+            options.limits = AgentRunLimits(timeout: timeout, rounds: rounds, toolCalls: toolCalls)
+            let grant = hook.grant.agent
             AgentHookTemplate.configure(&hook, options: options, dailyLimit: dailyLimit, delay: HookTiming.duration(seconds: delay), generated: generated)
+            if let grant {
+                hook.grant.agent?.tools = grant.tools
+                hook.grant.agent?.tabAccess = grant.tabAccess
+                hook.grant.agent?.returnsReply = grant.returnsReply
+            }
             if let reason = hook.grant.agent?.refusal(for: options) { throw invalid(reason) }
         }
         return (hook, bytes)
@@ -276,10 +293,10 @@ struct ScriptHookDraft: Identifiable {
         if agentRenamesTabs { grant.tools.insert("rename_tab") } else { grant.tools.remove("rename_tab") }
         if readsPageText { grant.tools.insert("read_text") } else { grant.tools.remove("read_text") }
         if readsPageOutline { grant.tools.insert("snapshot") } else { grant.tools.remove("snapshot") }
-        grant.tabAccess = grant.tools.contains("read_text") || grant.tools.contains("snapshot") ? .page : .title
+        grant.tabAccess = AgentRunGrant.pageTools.isDisjoint(with: grant.tools) ? .title : .page
         var options = hook.agent ?? AgentRunOptions(prompt: agentPrompt, model: agentModel, tools: [])
         options.tools = Set(options.tools).intersection(grant.tools).union(grant.tools.subtracting(previouslyGranted)).sorted()
-        options.tabAccess = grant.tabAccess
+        options.tabAccess = AgentRunGrant.pageTools.isDisjoint(with: options.tools) ? .title : .page
         options.model = agentModel
         options.prompt = agentPrompt
         hook.grant.permissions.insert(.agent)
@@ -302,11 +319,13 @@ struct ScriptHookDraft: Identifiable {
 
     /// The sites as patterns, one per line or separated by commas, and a sentence about the first entry that is not a site.
     func sitePatterns() -> (patterns: [AISitePattern], problem: String?) {
+        guard siteChoice != .all else { return ([], nil) }
         var patterns: [AISitePattern] = []
         for entry in siteList.split(whereSeparator: { $0.isNewline || $0 == "," }).map({ $0.trimmingCharacters(in: .whitespaces) }) where !entry.isEmpty {
             guard let pattern = AISitePattern(parsing: entry) else { return (patterns, localized("\u{201C}\(entry)\u{201D} is not a site.")) }
             patterns.append(pattern)
         }
+        if siteChoice == .only, patterns.isEmpty { return ([], localized("Enter at least one site.")) }
         return (patterns, nil)
     }
 
@@ -315,7 +334,7 @@ struct ScriptHookDraft: Identifiable {
         filter.scope = isEverywhere ? scopeShownAsEverywhere ?? .everywhere : .places(Self.ordered(chosenPlaces, in: places))
         let patterns = sitePatterns().patterns
         filter.sites = siteChoice == .only ? patterns : []
-        filter.exceptSites = siteChoice == .except ? patterns : []
+        filter.exceptSites = siteChoice == .except ? patterns : (siteChoice == .only ? excludedSites : [])
         switch engine {
         case .both: filter.engines = []
         case .webKit: filter.engines = [.webKit]
@@ -531,8 +550,9 @@ struct ScriptHookSheet: View {
                     Toggle(draft.kind == .tabClosed ? localized("Read Text of the Tabs Left") : localized("Read Page Text"), isOn: $draft.readsPageText)
                     Toggle(draft.kind == .tabClosed ? localized("Read Outlines of the Tabs Left") : localized("Read Page Outline"), isOn: $draft.readsPageOutline)
                     if draft.readsPageOutline { Text(localized("Outlines include headings, labels, and links. Form values are hidden.")).font(.callout).foregroundStyle(.secondary) }
-                    Text(draft.readsPageText || draft.readsPageOutline ? localized("The model may read the selected kinds of page information on the tabs this automation can access.")
-                                                                       : localized("The model receives titles and reduced addresses on the allowed tabs.")).font(.callout).foregroundStyle(.secondary)
+                    Text(!AgentRunGrant.pageTools.isDisjoint(with: draft.keptTools) ? localized("The model may read pages on the tabs this automation can access.")
+                         : draft.readsPageText || draft.readsPageOutline ? localized("The model may read the selected kinds of page information on the tabs this automation can access.")
+                         : localized("The model receives titles and reduced addresses on the allowed tabs.")).font(.callout).foregroundStyle(.secondary)
                 }
                 Text(localized("Sites Excluded from AI Features does not block agent runs.")).font(.callout).foregroundStyle(.secondary)
                 if draft.kind == .tabClosed { Text(localized("The closed tab provides its last title and address. Actions apply to tabs left in its Space.")).font(.callout).foregroundStyle(.secondary) }
@@ -563,6 +583,8 @@ struct ScriptHookSheet: View {
             }
             Section(localized("Allowed Actions")) {
                 Toggle(draft.kind == .tabClosed ? localized("Rename the Tabs Left") : localized("Rename the Tab"), isOn: $draft.agentRenamesTabs)
+                let kept = HookRegistry.actions(of: draft.keptTools)
+                if !kept.isEmpty { Text(localized("Also allowed: \(kept.joined(separator: ", "))")).font(.callout).foregroundStyle(.secondary) }
             }
         }
     }
@@ -575,21 +597,23 @@ struct ScriptHookSheet: View {
             Text("The Session", bundle: .module).tag(AgentRunRecord.session)
         }
         Text(recordDetail).font(.callout).foregroundStyle(.secondary)
-        numberRow(localized("Time Limit"), value: $draft.seconds, in: 1...Int.max, unit: localized("seconds"))
-        numberRow(localized("Steps"), value: $draft.rounds, in: 1...Int.max, unit: nil)
-        numberRow(localized("Actions"), value: $draft.toolCalls, in: 1...Int.max, unit: nil)
+        numberRow(localized("Time Limit"), value: $draft.seconds, format: FloatingPointFormatStyle<Double>.number, in: 1...Double.greatestFiniteMagnitude, unit: localized("seconds"))
+        numberRow(localized("Steps"), value: $draft.rounds, format: IntegerFormatStyle<Int>.number, in: 1...Int.max, unit: nil)
+        numberRow(localized("Actions"), value: $draft.toolCalls, format: IntegerFormatStyle<Int>.number, in: 1...Int.max, unit: nil)
         Toggle(localized("Limit Runs per Day"), isOn: Binding(get: { draft.dailyLimit != nil }, set: { draft.dailyLimit = $0 ? draft.dailyLimit ?? 200 : nil }))
         if draft.dailyLimit != nil {
-            numberRow(localized("Runs per Day"), value: Binding(get: { draft.dailyLimit ?? 1 }, set: { draft.dailyLimit = $0 }), in: 1...Int.max, unit: nil)
+            numberRow(localized("Runs per Day"), value: Binding(get: { draft.dailyLimit ?? 1 }, set: { draft.dailyLimit = $0 }), format: IntegerFormatStyle<Int>.number, in: 1...Int.max, unit: nil)
         }
         Stepper(localized("Wait Before Running · \(draft.delay.formatted()) seconds"), value: $draft.delay, in: 0...Double.greatestFiniteMagnitude, step: 0.5)
     }
 
-    /// A number the user can type or step, since the ranges are too wide to step through; Save refuses a typed value below the range.
-    private func numberRow(_ title: String, value: Binding<Int>, in range: ClosedRange<Int>, unit: String?) -> some View {
+    /// A number the user can type or step, since the ranges are too wide to step through. The range bounds the arrows alone: a time limit under a second can be typed, and Save refuses a value that no run can take.
+    private func numberRow<Value: Strideable, Format: ParseableFormatStyle>(_ title: String, value: Binding<Value>, format: Format,
+                                                                           in range: ClosedRange<Value>, unit: String?) -> some View
+        where Format.FormatInput == Value, Format.FormatOutput == String {
         LabeledContent(title) {
             HStack(spacing: 6) {
-                TextField(title, value: value, format: .number)
+                TextField(title, value: value, format: format)
                     .labelsHidden()
                     .accessibilityLabel(title)
                     .multilineTextAlignment(.trailing)
@@ -843,7 +867,7 @@ struct ScriptHookSheet: View {
                 whereRows
             } label: {
                 LabeledContent(localized("Where It Runs")) {
-                    Text(verbatim: "\(HookSummary.scope(of: draft.filter.scope, places: draft.places)) \u{00B7} \(HookSummary.sites(of: draft.filter))")
+                    Text(verbatim: "\(HookSummary.scope(of: draft.filter.scope, places: draft.places)) \u{00B7} \(draft.sitePatterns().problem ?? HookSummary.sites(of: draft.filter))")
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -873,7 +897,9 @@ struct ScriptHookSheet: View {
                 Text("All Sites Except These", bundle: .module).tag(ScriptHookDraft.SiteChoice.except)
             }
             if draft.siteChoice != .all {
-                TextField(localized("Sites"), text: $draft.siteList, prompt: Text(verbatim: "example.com, news.example.org"), axis: .vertical)
+                let label = draft.siteChoice == .only && !draft.excludedSites.isEmpty
+                    ? localized("Sites except \(draft.excludedSites.map(\.value).joined(separator: ", "))") : localized("Sites")
+                TextField(label, text: $draft.siteList, prompt: Text(verbatim: "example.com, news.example.org"), axis: .vertical)
             }
             Picker(localized("Engines"), selection: $draft.engine) {
                 Text("Both", bundle: .module).tag(ScriptHookDraft.EngineChoice.both)

@@ -55,19 +55,20 @@ public final class HookProposalSheetPresenter: HookProposalPrompting {
 
     public func ask(_ review: HookProposalReview) async -> Bool {
         guard let parent = window(), !Task.isCancelled else { return false }
-        if !NSApp.isActive { Self.postNotification() }
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 var sheet: NSWindow?
                 let finish: (Bool) -> Void = { [weak self] allowed in
                     guard let self, self.openSheets.removeValue(forKey: id) != nil else { return }
+                    Self.withdrawNotification(id)
                     if let sheet { parent.endSheet(sheet) }
                     continuation.resume(returning: allowed)
                 }
                 let window = NSWindow(contentViewController: NSHostingController(rootView: HookProposalSheetView(review: review, finish: finish)))
                 sheet = window
                 openSheets[id] = finish
+                if !NSApp.isActive { postNotification(id) }
                 parent.beginSheet(window)
                 DispatchQueue.main.asyncAfter(deadline: .now() + (approvalWindow() ?? TimeInterval(AgentLimits.outsideApprovalDefaultMinutes * 60))) {
                     MainActor.assumeIsolated { finish(false) }
@@ -84,15 +85,24 @@ public final class HookProposalSheetPresenter: HookProposalPrompting {
     }
 
     /// Says only that a program asks, since notifications show on the lock screen. A bare build has no notification center.
-    private static func postNotification() {
+    private func postNotification(_ id: UUID) {
         guard Bundle.main.bundleURL.pathExtension == "app" else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { granted, _ in
-            guard granted else { return }
+        Task { @MainActor [weak self] in
+            let center = UNUserNotificationCenter.current()
+            guard (try? await center.requestAuthorization(options: [.alert])) == true, self?.openSheets[id] != nil else { return }
             let content = UNMutableNotificationContent()
             content.title = localized("A program is asking to add a hook in Arch")
             content.body = localized("Open Arch to allow or deny it.")
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+            try? await center.add(UNNotificationRequest(identifier: id.uuidString, content: content, trigger: nil))
+            if self?.openSheets[id] == nil { Self.withdrawNotification(id) }
         }
+    }
+
+    private static func withdrawNotification(_ id: UUID) {
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [id.uuidString])
+        center.removeDeliveredNotifications(withIdentifiers: [id.uuidString])
     }
 }
 

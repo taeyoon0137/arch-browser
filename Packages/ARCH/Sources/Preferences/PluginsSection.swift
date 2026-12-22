@@ -231,6 +231,8 @@ private struct PluginList: View {
     @State private var isChoosing = false
     /// Why the last chosen folder or archive could not be staged.
     @State private var failure: String?
+    /// Why the last install, removal, or separation on the detail screen failed. The list keeps it, since a request from a tab opens the screen and starts its install.
+    @State private var detailFailure: String?
 
     /// Whether a sheet of the list shows, or an open panel or its staging is under way, which a request waits for.
     /// A store sheet that a request started counts until its close is reported, so that the next request's sheet does not take the identifier that the close reports.
@@ -255,7 +257,8 @@ private struct PluginList: View {
             if case let .extensionDetail(id)? = route {
                 if let plugin = PluginID(rawValue: id).flatMap(plugins.leadVersion(of:)) {
                     ExtensionDetailPage(session: session, plugins: plugins, personaID: personaID, plugin: plugin, reviewUpdate: reviewUpdate(of:),
-                                        installVersion: { installVersion(of: $0, for: $1, from: $2, space: nil) }, installInOtherPersonas: { installingElsewhere = $0 })
+                                        installVersion: { installVersion(of: $0, for: $1, from: $2, space: nil) }, installInOtherPersonas: { installingElsewhere = $0 },
+                                        failure: $detailFailure)
                         .id(plugin.id)
                 } else {
                     // The extension went, as when it was removed: back to the page.
@@ -284,6 +287,7 @@ private struct PluginList: View {
         // A request waits while the list is busy. The publisher sends a request before `pending` holds it.
         .onReceive(PluginsRequests.shared.$pending) { answer($0) }
         .onChange(of: isBusy, initial: true) { listIsBusy = $1 }
+        .onChange(of: route) { detailFailure = nil }
         .onChange(of: isBusy) {
             if !isBusy, PluginsRequests.shared.answering?.persona == personaID { PluginsRequests.shared.endAnswering() }
             answer(PluginsRequests.shared.pending)
@@ -394,14 +398,17 @@ private struct PluginList: View {
 
     /// Install Package for <Engine>…: asks for the package with an open panel on the Settings window, or in the store sheet, then reviews it as the plugin's version for the engine.
     private func installVersion(of plugin: InstalledPlugin, for engine: EngineKind, from source: PackageSource, space: Space.ID?) {
+        detailFailure = nil
         guard source == .file else { return showSheet(.webStore(WebStoreStart(versionOf: plugin.id, engine: engine)), space: space) }
+        let screen = model.path
         isChoosing = true
         chooseVersionPackage(of: plugin, for: engine, in: plugins, over: PreferencesWindowController.shared.window) { result in
             switch result {
             case let .success(package)?:
                 showSheet(.review(PluginReview(package: package, versionOf: plugin.id, engine: engine)), space: space)
             case let .failure(error)?:
-                failure = error.localizedDescription
+                // The user may have left the extension's screen while its package was checked. The list then says why.
+                if model.path == screen { detailFailure = error.localizedDescription } else { failure = error.localizedDescription }
             case nil:
                 break
             }
@@ -494,7 +501,7 @@ private struct InstalledExtensionRow: View {
         HStack(spacing: 10) {
             Button { model.push(.extensionDetail(plugin.id.rawValue)) } label: {
                 HStack(spacing: 10) {
-                    PackageIcon(root: plugin.packageURL, size: 32)
+                    PackageIcon(root: plugin.packageURL, installedAt: plugin.installedAt, size: 32)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(plugin.manifest.name).foregroundStyle(.primary)
                         if !plugin.manifest.summary.isEmpty {
@@ -813,7 +820,9 @@ struct PluginSettingRow: View {
                 title
             }
         case .secret:
-            PluginSecretRow(plugins: plugins, plugin: plugin, setting: setting, onFailure: onFailure, onSuccess: { failure = nil }) { title }
+            let lookup = Result { try plugins.hasSecret(setting, for: plugin) }
+            PluginSecretRow(plugins: plugins, plugin: plugin, setting: setting, isSaved: try? lookup.get(), onFailure: onFailure, onSuccess: { failure = nil }) { title }
+            if case .failure(let error) = lookup, failure == nil { ErrorText(error.localizedDescription) }
         }
     }
 
@@ -849,6 +858,7 @@ private struct PluginSecretRow<Title: View>: View {
     @ObservedObject var plugins: PluginManager
     let plugin: PluginID
     let setting: PluginSetting
+    let isSaved: Bool?
     let onFailure: (Error) -> Void
     /// Clears the row's last failure once a secret saves, as the other kinds of setting do.
     var onSuccess: () -> Void = {}
@@ -856,17 +866,17 @@ private struct PluginSecretRow<Title: View>: View {
     @State private var draft = ""
 
     var body: some View {
-        let isSaved = (try? plugins.hasSecret(setting, for: plugin)) == true
+        let prompt = isSaved.map { $0 ? localized("Saved") : localized("Not Set") } ?? localized("Unknown")
         LabeledContent {
             HStack(spacing: 6) {
-                SecureField(localized("Secret"), text: $draft, prompt: Text(isSaved ? localized("Saved") : localized("Not Set")))
+                SecureField(localized("Secret"), text: $draft, prompt: Text(prompt))
                     .labelsHidden()
                     .accessibilityLabel(localized("Secret"))
                     .frame(width: 160)
                     .onSubmit(save)
                 Button(localized("Save"), action: save)
                     .disabled(draft.isEmpty)
-                if isSaved {
+                if isSaved == true {
                     Button(localized("Remove")) { write(nil) }
                 }
             }
