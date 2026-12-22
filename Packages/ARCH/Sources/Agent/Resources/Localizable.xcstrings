@@ -5641,6 +5641,16 @@
         }
       }
     },
+    "What would make Arch a little easier to use?" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch에서 무엇이 조금 더 편해지면 좋을까요?"
+          }
+        }
+      }
+    },
     "Why Arch asks" : {
       "localizations" : {
         "ko" : {

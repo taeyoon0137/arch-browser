@@ -88,6 +88,8 @@ extension AgentAPISession: AgentSessionRunning {
     public let privateSessionID: UUID?
     public var isPrivate: Bool { privateSessionID != nil }
     public let origin: Origin
+    /// Set when the composer's feature request started this session, so every runner made for it gets the `arch-feature-request` skill.
+    var isFeatureRequest = false
     /// The model the user chose, at the start or later in the panel; nil uses the `agent` route.
     @Published public private(set) var requestedModel: AIModelRef?
     @Published public private(set) var effort: String?
@@ -514,13 +516,14 @@ extension AgentAPISession: AgentSessionRunning {
         createdAt = saved.createdAt
         earlierConversation = saved.earlierConversation
         if let range = saved.tabRange { tabRange = range }
+        isFeatureRequest = saved.isFeatureRequest == true
     }
 
     /// The conversation as Arch keeps it.
     func saved(at date: Date) -> AgentSavedSession {
         // The model the user chose, or nil for the route's default; the model that answered may not be one the route offers.
         AgentSavedSession(id: id, title: title, personaID: personaID, spaceID: spaceID, mode: mode, tabRange: tabRange, model: requestedModel,
-                          effort: effort, createdAt: createdAt, updatedAt: date, archivedAt: nil, items: items.map(AgentSavedSession.Item.init))
+                          effort: effort, isFeatureRequest: isFeatureRequest ? true : nil, createdAt: createdAt, updatedAt: date, archivedAt: nil, items: items.map(AgentSavedSession.Item.init))
     }
 
     /// Whether the message field holds text or an attached file to send.

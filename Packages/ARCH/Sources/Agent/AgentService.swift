@@ -1103,6 +1103,8 @@ import Foundation
         /// The private window's session a task started there runs in, whose ID `personaID` and `spaceID` then hold; nil for a Persona's space.
         public var privateSessionID: UUID?
         var origin = AgentSession.Origin.app
+        /// The composer's feature request: the session's instructions carry the `arch-feature-request` skill.
+        public var isFeatureRequest = false
 
         public init(task: String, personaID: UUID, spaceID: UUID, attachedTabIDs: [UUID], mode: AgentAccessLevel, model: AIModelRef?, effort: String?, usesAgentsPersona: Bool = false) {
             self.task = task
@@ -1313,6 +1315,7 @@ import Foundation
         let session = AgentSession(title: AgentSession.title(forTask: start.task), personaID: personaID, spaceID: spaceID, privateSessionID: start.privateSessionID, origin: start.origin, mode: mode,
                                    model: start.model, effort: start.effort, scope: scope, attachedTabIDs: tabs.map(\.id), tools: [])
         session.readerExcerpt = start.readerExcerpt
+        session.isFeatureRequest = start.isFeatureRequest
         session.viewedTabID = start.viewedTabID
         session.tabRange = tabRange
         session.reportedTools = listedTools(for: session)
@@ -1357,7 +1360,7 @@ import Foundation
         if case .http(let model) = try dependencies.sessionRoute(session.requestedModel) {
             session.ticket = nil
             return AgentAPISession(client: dependencies.apiClient, tools: SessionTools(service: self, session: session), model: model,
-                                   instructions: sessionInstructions(), id: session.id, isPrivate: session.isPrivate)
+                                   instructions: sessionInstructions(for: session), id: session.id, isPrivate: session.isPrivate)
         }
         guard let ticket = AgentSessionTicket.make() else { throw SessionError(message: localized("The session ticket could not be created.")) }
         session.ticket = ticket
@@ -1365,7 +1368,7 @@ import Foundation
         let skills = AgentSessionSkills.skills(inSessionFolder: folder)
         let server = AIAgentToolServer(executable: dependencies.mcpExecutable, arguments: ["--session"], environment: [AgentMCPServer.ticketVariable: ticket.text], tools: session.reportedTools,
                                        startupTimeoutSeconds: settings.toolServerStartSeconds)
-        var request = AIAgentSessionRequest(model: session.requestedModel, instructions: sessionInstructions(), toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
+        var request = AIAgentSessionRequest(model: session.requestedModel, instructions: sessionInstructions(for: session), toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
         request.usesToolServers = settings.inAppAgentsUseToolServers
         var runner = try dependencies.startRunner(request)
         if var commandLine = runner as? any AgentCommandLineRunning {

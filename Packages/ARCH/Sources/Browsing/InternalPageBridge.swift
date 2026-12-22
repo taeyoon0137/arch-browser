@@ -1,5 +1,5 @@
 // The app's half of the internal pages (`InternalPage`): the page script that draws them, which every tab runs and which acts only on an internal page's own file, and the session's answers to it.
-// The script asks for the page's state, `{type: "load"}`, and sends the user's actions: `setFlag`, `open`, and `close`. The app answers only the main frame of a tab whose page and sending document are this copy's file of the same internal page, and sends a fresh state to every tab that shows a page when the flags, the availability checks, or the appearance change.
+// The script asks for the page's state, `{type: "load"}`, and sends the user's actions: `setFlag`, `open`, `suggestWithAgent`, and `close`. The app answers only the main frame of a tab whose page and sending document are this copy's file of the same internal page, and sends a fresh state to every tab that shows a page when the flags, the availability checks, or the appearance change.
 // The state carries everything the page shows, in Arch's language and colors: the strings, both appearances' colors from the roles the native controls draw with, the symbols as template images, the flags' groups, and the release notes with their screenshots' file addresses. The page itself holds no text or color of its own.
 import AI
 import AppKit
@@ -68,6 +68,11 @@ import SwiftUI
             case "api": if let id = object["id"] as? String, flags.apis.contains(where: { $0.id == id }) { flags.setOn(on, api: id) }
             default: break
             }
+        case "suggestWithAgent":
+            // Only the Arch Changes page, in its window's selected, uncovered tab, opens the composer, which sends nothing; the message carries no text. The window dismisses any panel history or surface itself.
+            guard page == .whatsNew, let model = session?.window(showing: tab), model.selectedTab === tab,
+                  !model.isSelectedPageCovered else { return }
+            model.suggestFeatureWithAgent()
         case "open":
             guard let session, let text = object["url"] as? String, let url = Self.openableURL(text), let window = session.window(showing: tab) else { return }
             // A small window shows only its own tab, so its link opens in the main window, as Move to Main Window would take it.
@@ -173,6 +178,10 @@ import SwiftUI
             "summary": localized("Summary"),
             "howToUse": localized("How to Use"),
             "fixes": localized("Fixes"),
+            "featureRequestTitle": localized("Have a feature in mind?"),
+            "featureRequestDetail": localized("Even a small idea is welcome. Tell us anytime."),
+            "featureRequestAction": localized("Suggest on GitHub Issues"),
+            "featureRequestAgent": localized("Suggest with an Agent"),
             "showFixes": localized("Show Fixes"),
             "hideFixes": localized("Hide Fixes"),
         ]
@@ -226,6 +235,9 @@ import SwiftUI
             ("search", "magnifyingglass", 13, .regular),
             ("summary", WhatsNewText.summarySymbol, 11, .semibold),
             ("disclosure", "chevron.right", 11, .semibold),
+            ("request", "bubble.left", 15, .medium),
+            ("sparkles", "sparkles", 11, .semibold),
+            ("external", "arrow.up.right", 10, .semibold),
         ]
         var symbols: [String: String] = [:]
         for shape in shapes {

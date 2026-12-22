@@ -175,6 +175,8 @@ public enum BrowserWindowKind {
     @Published public internal(set) var showsAgentConversations = false
     /// Unsubmitted tasks belong to this window and their original spaces.
     private var agentDrafts: [Space.ID: AgentComposerContext] = [:]
+    /// The Arch Changes proposal drafts, one per space, kept apart from `agentDrafts` so a proposal never replaces or resumes as the space's own task.
+    private var featureDrafts: [Space.ID: AgentComposerContext] = [:]
     private var draftSpaceObserver: AnyCancellable?
     /// The question popover over the selected tab's page while it is open. It closes when another tab is selected or the tab loads another page.
     @Published private(set) var pageQuestion: PageQuestion?
@@ -274,12 +276,15 @@ public enum BrowserWindowKind {
             if !isDown { self?.resetNumberShortcutScope() }
         }
         draftSpaceObserver = session.$spaces.dropFirst().sink { [weak self] spaces in
-            guard let self, !agentDrafts.isEmpty else { return }
-            agentDrafts = agentDrafts.filter { spaceID, draft in
-                // A private window's draft belongs to its private session, which no space change touches.
+            guard let self, !agentDrafts.isEmpty || !featureDrafts.isEmpty else { return }
+            // A private window's draft belongs to its private session, which no space change touches.
+            let isKept: (Space.ID, AgentComposerContext) -> Bool = { spaceID, draft in
                 draft.privateSessionID != nil || spaces.contains { $0.id == spaceID && $0.resolvedPersonaID == draft.personaID }
             }
-            if case .composer(let draft) = agentPanel, agentDrafts[draft.spaceID] == nil { hideAgentPanel() }
+            agentDrafts = agentDrafts.filter { isKept($0.key, $0.value) }
+            featureDrafts = featureDrafts.filter { isKept($0.key, $0.value) }
+            if case .composer(let draft) = agentPanel,
+               (draft.isFeatureRequest ? featureDrafts : agentDrafts)[draft.spaceID] == nil { hideAgentPanel() }
         }
         followDeveloperToolsColors()
     }
@@ -1687,14 +1692,35 @@ public enum BrowserWindowKind {
 
     /// File ▸ New Agent Task: the composer for this Persona and space, with an empty task and the selected tab available to attach.
     public func showAgentComposer() {
-        // Explicit new tasks dismiss the surfaces that would intercept the draft's clicks and keys.
+        dismissSurfacesOverAgentComposer()
+        let context = agentComposerContext()
+        context.attachesTab = false
+        showAgentPanel(.composer(context))
+    }
+
+    /// Explicit new tasks dismiss the surfaces that would intercept the draft's clicks and keys.
+    private func dismissSurfacesOverAgentComposer() {
         isLibraryVisible = false
         showsAgentConversations = false
         if commandPaletteMode != nil { dismissCommandPalette() }
         cancelTabSwitcher()
-        let context = agentComposerContext()
-        context.attachesTab = false
-        showAgentPanel(.composer(context))
+    }
+
+    /// The Arch Changes feedback button: a dedicated composer that asks what would make Arch easier to use. It attaches no tab and sends nothing. An open proposal stays as it is, and the space's own draft is never stored over or replaced.
+    func suggestFeatureWithAgent() {
+        // Without a model the panel still shows its setup note, so only the window and the agent service are required.
+        guard privateOwnerID == nil, session.agents != nil else { return }
+        dismissSurfacesOverAgentComposer()
+        let fresh = agentComposerContext()
+        // A kept proposal returns on the next click, unless its Persona or place changed since.
+        if let kept = featureDrafts[fresh.spaceID], kept.personaID == fresh.personaID, kept.privateSessionID == fresh.privateSessionID {
+            showAgentPanel(.composer(kept))
+            return
+        }
+        fresh.tab = nil
+        fresh.attachesTab = false
+        fresh.isFeatureRequest = true
+        showAgentPanel(.composer(fresh))
     }
 
     func askAgentOffer(for text: String) -> AskAgentOffer? {
@@ -1848,7 +1874,7 @@ public enum BrowserWindowKind {
 
     var resumableAgentDraft: AgentComposerContext? {
         guard let draft = agentDrafts[currentSpaceID], draft.personaID == personaID,
-              !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+              !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || draft.hasAttachments else { return nil }
         return draft
     }
 
@@ -1941,13 +1967,18 @@ public enum BrowserWindowKind {
     /// Clears the submitted draft and shows its new agent session.
     func agentTaskDidStart(_ sessionID: UUID, from draft: AgentComposerContext) {
         if agentDrafts[draft.spaceID] === draft { agentDrafts[draft.spaceID] = nil }
+        if featureDrafts[draft.spaceID] === draft { featureDrafts[draft.spaceID] = nil }
         showAgentSession(sessionID)
     }
 
     /// Shows agent content in the trailing column and preserves a composer's draft.
     private func showAgentPanel(_ content: AgentPanelContent) {
         if case .composer(let context) = content {
-            agentDrafts[context.spaceID] = context
+            if context.isFeatureRequest {
+                featureDrafts[context.spaceID] = context
+            } else {
+                agentDrafts[context.spaceID] = context
+            }
             // Release the engine's keyboard focus before the new draft field attaches, as Find does.
             nsWindow?.makeFirstResponder(nil)
         }

@@ -16,6 +16,8 @@ public struct AgentSavedSession: Codable, Identifiable, Equatable, Sendable {
     public var model: AIModelRef?
     /// Nil in older conversations and when the model's default effort was selected.
     public var effort: String? = nil
+    /// True only for a conversation the composer's feature request started; nil otherwise, so ordinary conversations record nothing extra.
+    public var isFeatureRequest: Bool? = nil
     public var createdAt: Date
     public var updatedAt: Date
     /// When the user archived the conversation; nil while it is in the list of conversations.

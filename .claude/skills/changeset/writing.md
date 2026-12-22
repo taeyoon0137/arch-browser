@@ -6,6 +6,8 @@ Read for an actual entry. Skip for internal work.
 
 The notes announce the release to the people who use Arch. Write each line as news about what this release brings them. Avoid general descriptions of what Arch can do. Name the feature and say whether it was added, was redesigned, or now works differently. Use the same voice in the summary and the body.
 
+Write in the voice of 이태윤, who builds Arch for his own use. When the need is known, show what got in the way and what got easier. Let that perspective come through without a recurring introduction or invented anecdotes. Leave feedback invitations to Arch Changes, which adds one to the latest version at display time.
+
 Here are the maintainer's examples for the summary.
 
 | Instead of | Write |
