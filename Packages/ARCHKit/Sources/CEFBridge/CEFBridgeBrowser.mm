@@ -1719,23 +1719,6 @@ private:
 @synthesize title = _title;
 @synthesize usesSystemFormControls = _usesSystemFormControls;
 
-- (instancetype)initWithParentView:(NSView *)parentView
-                               url:(NSString *)url
-                    requestContext:(ARCHCEFRequestContext *)requestContext
-                       pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
-                          delegate:(id<ARCHCEFBrowserDelegate>)delegate {
-    return [self initWithParentView:parentView url:url referrer:nil requestContext:requestContext pageScripts:pageScripts delegate:delegate];
-}
-
-- (instancetype)initWithParentView:(NSView *)parentView
-                               url:(NSString *)url
-                          referrer:(ARCHCEFReferrer *)referrer
-                    requestContext:(ARCHCEFRequestContext *)requestContext
-                       pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
-                          delegate:(id<ARCHCEFBrowserDelegate>)delegate {
-    return [self initWithParentView:parentView url:url referrer:referrer requestContext:requestContext pageScripts:pageScripts userStyleSheets:@[] delegate:delegate];
-}
-
 + (BOOL)supportsUserStyleSheets {
 #if defined(ARCH_CEF_USER_STYLE_SHEET_API)
     return YES;
@@ -2843,16 +2826,6 @@ static CefMouseEvent InputMouseEvent(NSPoint point, uint32_t flags) {
     return YES;
 }
 
-/// A press carries the pressed button among its flags, as AppKit's presses do, so the page reads it from the event's `buttons`.
-- (BOOL)sendMouseClickAt:(NSPoint)point mouseUp:(BOOL)mouseUp clickCount:(NSInteger)clickCount modifiers:(ARCHCEFInputModifiers)modifiers {
-    if (!_browser) {
-        return NO;
-    }
-    uint32_t flags = InputEventFlags(modifiers) | (mouseUp ? 0 : EVENTFLAG_LEFT_MOUSE_BUTTON);
-    _browser->GetHost()->SendMouseClickEvent(InputMouseEvent(point, flags), MBT_LEFT, mouseUp, (int)clickCount);
-    return YES;
-}
-
 static CefBrowserHost::MouseButtonType InputMouseButton(ARCHCEFMouseButton button) {
     switch (button) {
     case ARCHCEFMouseButtonMiddle: return MBT_MIDDLE;
@@ -2869,6 +2842,7 @@ static uint32_t InputButtonFlag(ARCHCEFMouseButton button) {
     }
 }
 
+/// A press carries the pressed button among its flags, as AppKit's presses do, so the page reads it from the event's `buttons`.
 - (BOOL)sendMouseButton:(ARCHCEFMouseButton)button at:(NSPoint)point mouseUp:(BOOL)mouseUp clickCount:(NSInteger)clickCount modifiers:(ARCHCEFInputModifiers)modifiers {
     if (!_browser) {
         return NO;

@@ -26,7 +26,6 @@ using namespace cef_bridge;
         _version = ToNSString(dictionary->GetString("version"));
         _path = ToNSString(dictionary->GetString("path"));
         _isEnabled = dictionary->GetBool("enabled");
-        _isIncognitoEnabled = dictionary->GetBool("incognitoEnabled");
     }
     return self;
 }
