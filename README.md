@@ -219,6 +219,7 @@ No workflow runs for a pull request or for a push to a work branch. GitHub runs 
 ```plaintext
 arch-browser
 ├── .changeset/                     # Pending changesets, one plain note per user-facing change, used to create the text and screenshots for Arch Changes before a release
+├── .claude/hooks/                  # Claude Code hook that refuses to open a pull request here without scripts/open_prs.py
 ├── .claude/skills/                 # The arch-pr skill for reviewing pull requests, the changeset skill for writing release notes, and the release skill
 ├── .github/                        # Pull request template and the release workflows: ranking the changesets, the release pipeline on each push to main, and the release notice after each release
 ├── .githooks/                      # Push hook that runs scripts/git_guard.py to protect branch history
