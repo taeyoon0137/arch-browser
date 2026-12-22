@@ -1886,7 +1886,7 @@ public final class PluginManager: ObservableObject {
             let grant = installed.grant
             // Only a plugin that reaches its sites `whenInvoked` needs the tab, whose access its addresses need.
             let tab = grant.siteAccess == .whenInvoked ? eventTab(event) : nil
-            var view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) }))
+            var view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) }))
             if excludesAI(view.previousURL, for: grant) { view.previousURL = nil }
             if installed.runsHooks, ai != nil {
                 steps.append(hookStep(for: installed.id, view: view, tab: event.tab?.id, document: Self.document(of: event)))

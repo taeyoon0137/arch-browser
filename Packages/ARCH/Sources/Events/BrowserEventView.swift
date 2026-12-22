@@ -27,9 +27,9 @@ public struct BrowserEventScriptAccess {
         Self(showsAddress: { _ in tabs }, showsDownloadDetails: tabs)
     }
 
-    /// A script plugin: addresses with `tabs` or on the pages its granted sites cover, as with plugin tabs, and download details with `downloads`.
-    public static func plugin(tabs: Bool, downloads: Bool, covers: @escaping (URL) -> Bool) -> Self {
-        Self(showsAddress: { tabs || covers($0) }, showsDownloadDetails: downloads)
+    /// A script plugin: addresses with `tabs` or on the pages its granted sites cover, as with plugin tabs, and a download's identifiers only.
+    public static func plugin(tabs: Bool, covers: @escaping (URL) -> Bool) -> Self {
+        Self(showsAddress: { tabs || covers($0) }, showsDownloadDetails: false)
     }
 }
 
