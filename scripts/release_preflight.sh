@@ -85,11 +85,11 @@ else
     [ "$out" = false ] && ok "main's protection lets the workflow fast-forward it" \
       || bad "main's protection requires a pull request, a status check or a restriction, or locks it, so the workflow's push would be refused; remove those rules from main"
   else bad "cannot read main's protection: $err; check that gh is signed in with admin access to $REPO, then rerun"; fi
-  if ask api "repos/$REPO/commits/$develop/check-runs" --jq '[.check_runs[] | select(.name == "Pull Request Verify") | .conclusion] | join(",")'; then
+  if ask api "repos/$REPO/commits/$develop/check-runs" --jq '[.check_runs[] | select(.name == "Pull Request Verify") | .conclusion // "unfinished"] | unique | join(",")'; then
     case "$out" in
-      *failure*) bad "the Check run of develop ${develop:0:8} failed; open it in the Actions tab, fix the cause in a pull request and rerun" ;;
-      "" | *null*) bad "the Check run of develop ${develop:0:8} has not finished; wait for it and rerun" ;;
-      *) ok "the Check run of develop ${develop:0:8} passed" ;;
+      success) ok "the Check run of develop ${develop:0:8} passed" ;;
+      "" | *unfinished*) bad "the Check run of develop ${develop:0:8} has not finished; wait for it and rerun" ;;
+      *) bad "the Check run of develop ${develop:0:8} did not pass ($out); open it in the Actions tab, fix the cause in a pull request and rerun" ;;
     esac
   else bad "cannot read the checks of develop ${develop:0:8}: $err; check gh auth status, then rerun"; fi
   if ask run list -R "$REPO" --workflow release.yml --status in_progress --json databaseId --jq '.[].databaseId'; then
