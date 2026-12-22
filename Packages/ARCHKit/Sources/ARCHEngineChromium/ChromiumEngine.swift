@@ -941,6 +941,11 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
         guard let browser else { return completion(false) }
         browser.evaluateInDevToolsFrontend(script, completion: completion)
     }
+    /// Runs `script` in the tools' front-end, waits for a promise it returns, and passes the string it makes; nil when the tools are closed, their front-end is not found, or the script throws or makes no string.
+    func evaluateInDevToolsFrontend(_ script: String, returningString completion: @escaping (String?) -> Void) {
+        guard let browser else { return completion(nil) }
+        browser.evaluateInDevToolsFrontend(script, returningString: completion)
+    }
     /// The tools' front-end through the DevTools protocol, sized in points as a page capture is.
     fileprivate func captureDevTools(completion: @escaping (NSImage?) -> Void) {
         guard let browser else { return completion(nil) }
@@ -1757,7 +1762,17 @@ final class ChromiumDevTools: EngineDevTools {
     fileprivate func setView(_ view: NSView?) {
         guard view !== self.view else { return }
         self.view = view
+        // Only the front-end's modules let it hold a menu back for the app, so tools without them keep their own menus and nothing watches their clicks.
+        MainActor.assumeIsolated { contextMenu.setView(frontendParts?.usesModules == true ? view : nil) }
         didChangeView?()
+    }
+
+    /// Shows the front-end's context menus as native menus while the tools are in a view.
+    private lazy var contextMenu = MainActor.assumeIsolated {
+        ChromiumDevToolsContextMenu { [weak self] script, completion in
+            guard let self, self.isOpen else { return completion(nil) }
+            self.webContents.evaluateInDevToolsFrontend(script, returningString: completion)
+        }
     }
 
     private(set) var showsViewBehind = false
