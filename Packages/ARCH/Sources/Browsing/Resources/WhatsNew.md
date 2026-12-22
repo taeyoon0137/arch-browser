@@ -4,6 +4,50 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 23.
+
+### 1.2.0
+
+* Arch Changes now lets you open a GitHub Issue or chat with an agent to shape feature ideas.
+* Developer Tools now adds device previews for iPhone and iPad layouts, including iPhone Duo.
+* The address bar now searches Arch, plugin, and developer tools commands, and some devtools menus now use macOS native menus.
+
+#### Feature Requests
+
+You can now open a GitHub Issue from Arch Changes, or talk with an agent to shape your idea into a suggestion.
+
+> Choose Help ▸ Arch Changes and scroll to the end of the latest version.
+
+#### Device Preview in Developer Tools
+
+![Device Preview in Developer Tools](device-preview)
+
+^ The Swift.org screen and the Swift logo belong to the Swift project and Apple Inc. Other logos belong to their respective owners. The iPhone frame is from Apple’s Simulator.
+
+Booting Simulator for a line break was a bit much. Now you can preview iPhone and iPad layouts in each tab, including iPhone Duo folded, unfolded or on either half.
+
+The built-in browser uses WebKit. To work around limitations in macOS WebKit, Arch uses Chromium for the full preview and closely matches the device UI. Check layouts in Arch and WebKit behavior on a device or in Simulator.
+
+> Press ⌥⌘I to open Developer Tools, then choose View ▸ Developer ▸ Device Preview.
+> To add your own frame in Chromium, choose Device Frame ▸ Show Frames Folder. Use the filename shown in the menu.
+
+#### Arch Commands in the Address Bar
+
+![Arch Commands in the Address Bar](arch-commands)
+
+^ The Swift.org page in the picture belongs to the Swift.org contributors. The Apple and Apple Developer favorites visible in the picture belong to Apple Inc., and the Wikipedia favorite belongs to the Wikimedia Foundation.
+
+Type > in the address bar and it turns into a chevron, so what follows searches commands. The list shows Arch's commands, plugin commands and, on Chromium pages, developer tools commands, even while the tools are closed. A badge on each row shows where the command comes from. A command that needs a panel opens the developer tools. Capture Viewport does not.
+
+> Press ⌘L and type >screenshot.
+> Choose a command from the list.
+
+#### Native Menus in Developer Tools
+
+Chromium developer tools now open macOS menus in some places, such as the right-click menu of a panel tab, so they look like the other menus in Arch.
+
+> Open Chromium developer tools and right-click a panel tab.
+
 ## 2026. 12. 21.
 
 

@@ -4,6 +4,50 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 23.
+
+### 1.2.0
+
+* 이제 Arch Changes에서 GitHub 이슈를 바로 열거나 에이전트와 대화해 기능 제안을 다듬을 수 있습니다.
+* 개발자 도구에 iPhone과 iPad 레이아웃 미리보기가 추가되고 iPhone Duo도 지원합니다.
+* 주소창에서 Arch, 플러그인, 개발자 도구 명령을 검색할 수 있고 일부 개발자 도구 메뉴는 macOS 기본 메뉴로 바뀝니다.
+
+#### 기능 제안
+
+이제 Arch Changes에서 GitHub 이슈를 바로 열거나, 에이전트와 대화하며 아이디어를 제안문으로 다듬을 수 있습니다.
+
+> 도움말 ▸ Arch Changes를 열고 최신 버전 끝으로 스크롤하세요.
+
+#### 개발자 도구의 기기 미리보기
+
+![개발자 도구의 기기 미리보기](device-preview)
+
+^ 그림 속 Swift.org 화면과 Swift 로고는 Swift 프로젝트와 Apple Inc.의 자산입니다. 그 밖의 로고는 각 소유자의 자산입니다. iPhone 프레임은 Apple의 시뮬레이터에서 가져왔습니다.
+
+줄바꿈 한 번에 시뮬레이터 부팅 한 번은 좀 과했죠. 이제 탭마다 iPhone과 iPad 화면을 미리 볼 수 있습니다. iPhone Duo는 접거나 펼치고 한쪽만 볼 수도 있습니다.
+
+실제 기기의 내장 브라우저는 WebKit을 쓰지만, macOS용 WebKit의 제약으로 전체 미리보기는 Chromium으로 구현했습니다. UI는 실제와 거의 같게 맞췄습니다. 화면 배치는 Arch에서, WebKit 동작은 실기기나 시뮬레이터에서 확인하세요.
+
+> ⌥⌘I로 개발자 도구를 열고 보기 ▸ 개발자 ▸ 기기 미리보기를 선택하세요.
+> Chromium에서 프레임을 직접 추가하려면 기기 프레임 ▸ 프레임 폴더 보기를 열고 메뉴에 표시된 이름으로 이미지를 저장하세요.
+
+#### 주소창의 Arch 명령
+
+![주소창의 Arch 명령](arch-commands)
+
+^ 그림 속 Swift.org 화면은 Swift.org 기여자들의 자산입니다. 그림 속 Apple 및 Apple Developer 즐겨찾기는 Apple Inc.의 자산이며, Wikipedia 즐겨찾기는 Wikimedia Foundation의 자산입니다.
+
+주소창에 >를 입력하면 꺾쇠로 바뀌고, 뒤에 입력하는 글자로 명령을 검색합니다. 목록에는 Arch 명령과 플러그인 명령이 나타나고, Chromium 페이지에서는 개발자 도구가 닫혀 있어도 개발자 도구 명령이 나타납니다. 각 항목의 배지로 명령의 출처를 알 수 있습니다. 패널이 필요한 명령은 개발자 도구를 열고, 보이는 영역 캡처는 열지 않습니다.
+
+> ⌘L을 누르고 >screenshot을 입력하세요.
+> 목록에서 명령을 선택하세요.
+
+#### 개발자 도구의 기본 메뉴
+
+이제 Chromium 개발자 도구의 일부 위치, 예를 들어 패널 탭을 오른쪽 클릭했을 때 macOS 기본 메뉴가 열려 Arch의 다른 메뉴와 같은 모습으로 보입니다.
+
+> Chromium 개발자 도구를 연 뒤 패널 탭을 오른쪽 클릭하세요.
+
 ## 2026. 12. 21.
 
 
