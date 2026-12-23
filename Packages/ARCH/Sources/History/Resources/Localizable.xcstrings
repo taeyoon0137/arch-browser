@@ -71,16 +71,6 @@
         }
       }
     },
-    "Copy Links" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "링크 복사"
-          }
-        }
-      }
-    },
     "Delete" : {
       "localizations" : {
         "ko" : {

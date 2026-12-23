@@ -51,16 +51,6 @@
         }
       }
     },
-    "%@ runs scripts, and this access covers every script it runs." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 앱은 스크립트를 실행하며, 이 접근 권한은 이 앱이 실행하는 모든 스크립트에 적용됩니다."
-          }
-        }
-      }
-    },
     "%@ — %@" : {
       "localizations" : {
         "ko" : {
@@ -3151,16 +3141,6 @@
         }
       }
     },
-    "Arch has no file types from the page, so the panel offers every file." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "페이지가 파일 형식을 지정하지 않아 패널에 모든 파일이 표시됩니다."
-          }
-        }
-      }
-    },
     "Arch has no key from the Keychain to protect these settings." : {
       "localizations" : {
         "ko" : {
@@ -3227,16 +3207,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "파일 또는 폴더 첨부"
-          }
-        }
-      }
-    },
-    "Attach Tab" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "탭 첨부"
           }
         }
       }
@@ -3357,16 +3327,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@에 보낼 폴더 선택"
-          }
-        }
-      }
-    },
-    "Choose a model…" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모델 선택…"
           }
         }
       }
@@ -3821,16 +3781,6 @@
         }
       }
     },
-    "Didn’t work" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "실패함"
-          }
-        }
-      }
-    },
     "Disconnect this client and deny its waiting requests. Its access stays." : {
       "localizations" : {
         "ko" : {
@@ -4231,26 +4181,6 @@
         }
       }
     },
-    "It can follow which sites your tabs in the %@ Persona visit, as they visit them." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Persona의 탭이 방문하는 사이트를 방문할 때마다 확인할 수 있습니다."
-          }
-        }
-      }
-    },
-    "It can search your browsing history in the %@ Persona." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ Persona의 방문 기록을 검색할 수 있습니다."
-          }
-        }
-      }
-    },
     "Keep Tabs" : {
       "localizations" : {
         "ko" : {
@@ -4441,16 +4371,6 @@
         }
       }
     },
-    "Model: %@. Another model takes over from the next message." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모델: %@. 다른 모델을 고르면 다음 메시지부터 그 모델이 이어받습니다."
-          }
-        }
-      }
-    },
     "Move a tab in your sidebar" : {
       "localizations" : {
         "ko" : {
@@ -4601,26 +4521,6 @@
         }
       }
     },
-    "Open Features" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "기능 열기"
-          }
-        }
-      }
-    },
-    "Open Providers" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "제공자 열기"
-          }
-        }
-      }
-    },
     "Open a link in %@ from %@" : {
       "localizations" : {
         "ko" : {
@@ -4761,16 +4661,6 @@
         }
       }
     },
-    "Pages it reads may contain text aimed at it. If it can run commands on your Mac, a page could try to make it do so, and Arch cannot prevent that." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "읽는 페이지에 클라이언트를 겨냥한 텍스트가 있을 수 있습니다. 클라이언트가 Mac에서 명령을 실행할 수 있다면 페이지가 명령 실행을 유도할 수 있으며, Arch는 이를 막을 수 없습니다."
-          }
-        }
-      }
-    },
     "Persona" : {
       "localizations" : {
         "ko" : {
@@ -4811,16 +4701,6 @@
         }
       }
     },
-    "Preview excerpt" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "발췌 미리 보기"
-          }
-        }
-      }
-    },
     "Pull the key facts on this page into a table" : {
       "localizations" : {
         "ko" : {
@@ -4847,26 +4727,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "대기 중"
-          }
-        }
-      }
-    },
-    "Raise this session to %@?" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 세션을 %@ 수준으로 올리겠습니까?"
-          }
-        }
-      }
-    },
-    "Raise to %@" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 수준으로 올리기"
           }
         }
       }
@@ -4977,16 +4837,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "세션 세부 정보를 읽음"
-          }
-        }
-      }
-    },
-    "Reader answer" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "읽기 도우미 답변"
           }
         }
       }
@@ -5711,16 +5561,6 @@
         }
       }
     },
-    "Start agent tasks on your AI subscription" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "AI 구독으로 에이전트 작업 시작"
-          }
-        }
-      }
-    },
     "Starting" : {
       "localizations" : {
         "ko" : {
@@ -5737,16 +5577,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 작업을 시작합니다"
-          }
-        }
-      }
-    },
-    "Steps that need you still ask in Arch." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "사용자가 필요한 단계는 여전히 Arch에서 묻습니다."
           }
         }
       }
@@ -6041,36 +5871,6 @@
         }
       }
     },
-    "The agent then acts in its agent tabs on sites in scope without asking. Sensitive steps still ask." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "그러면 에이전트가 범위 내 사이트의 에이전트 탭에서 묻지 않고 작업합니다. 민감한 단계는 여전히 묻습니다."
-          }
-        }
-      }
-    },
-    "The agent then asks before each action instead of being refused." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "그러면 에이전트가 거부되는 대신 각 동작 전에 묻습니다."
-          }
-        }
-      }
-    },
-    "The agent then goes ahead without asking, including sensitive steps such as purchases and submissions. Questions and handoffs still wait for you." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "그러면 에이전트가 구매나 제출 같은 민감한 단계도 묻지 않고 진행합니다. 질문과 사용자에게 넘기는 단계는 계속 기다립니다."
-          }
-        }
-      }
-    },
     "The agent wants to open %@ — %@." : {
       "localizations" : {
         "ko" : {
@@ -6087,26 +5887,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "첨부한 페이지가 변경되었거나 더 이상 사용할 수 없습니다. 첨부를 제거하거나 현재 페이지에서 작성기를 다시 여세요."
-          }
-        }
-      }
-    },
-    "The client can read pages with your sign-ins in the %@ Persona." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "클라이언트가 %@ Persona에서 로그인된 상태로 페이지를 읽을 수 있습니다."
-          }
-        }
-      }
-    },
-    "The client reads pages in the Agents Persona, which has no sign-ins until you sign in there." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "클라이언트는 에이전트 Persona에서 페이지를 읽으며, 이 Persona에서 직접 로그인하기 전까지는 로그인 정보가 없습니다."
           }
         }
       }
@@ -6221,16 +6001,6 @@
         }
       }
     },
-    "The page names file types that macOS does not know, so the panel offers every file." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "페이지가 macOS가 모르는 파일 형식을 지정해 패널에 모든 파일이 표시됩니다."
-          }
-        }
-      }
-    },
     "The page receives every file in the folder." : {
       "localizations" : {
         "ko" : {
@@ -6277,16 +6047,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "검토한 페이지가 변경되었거나 더 이상 사용할 수 없습니다."
-          }
-        }
-      }
-    },
-    "The selected model is no longer available. Choose another model in Options to continue." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "선택한 모델을 더 이상 사용할 수 없습니다. 계속하려면 옵션에서 다른 모델을 선택하세요."
           }
         }
       }
@@ -6377,16 +6137,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "생각"
-          }
-        }
-      }
-    },
-    "This access ends when this %@ process ends." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 %@ 프로세스가 끝나면 이 접근 권한도 끝납니다."
           }
         }
       }
@@ -6571,32 +6321,12 @@
         }
       }
     },
-    "Tool’s default" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "도구 기본값"
-          }
-        }
-      }
-    },
     "Turn failed" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "턴 실패"
-          }
-        }
-      }
-    },
-    "Turn on Agent Tasks in Settings ▸ AI ▸ Features to continue." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "계속하려면 설정 ▸ AI ▸ 기능에서 에이전트 작업을 켜세요."
           }
         }
       }
@@ -6717,16 +6447,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” 문구가 사라질 때까지"
-          }
-        }
-      }
-    },
-    "Up to %lld agent runs a day, which Settings ▸ AI ▸ Agents can change." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "하루 최대 %lld회 에이전트 실행. 설정 ▸ AI ▸ 에이전트에서 변경할 수 있습니다."
           }
         }
       }
@@ -6857,16 +6577,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "감시 (%lld)"
-          }
-        }
-      }
-    },
-    "What should the agent do?" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트가 무엇을 할까요?"
           }
         }
       }
@@ -7577,16 +7287,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "없음"
-          }
-        }
-      }
-    },
-    "Press Tab to Attach Current Tab" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tab을 눌러 현재 탭 추가"
           }
         }
       }
