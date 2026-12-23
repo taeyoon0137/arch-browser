@@ -77,7 +77,10 @@ def check_ci(event):
     require("after" in event, "The Check workflow ran for an event other than a push or a pull request. "
             "Run it only on push and pull_request (.github/workflows/check.yml).")
     before, head = event.get("before", ""), event["after"]
-    check_commits(head, "--not", before if before.strip("0") else "refs/remotes/origin/develop")
+    # A new branch has no earlier tip, and a rebase leaves one that the job's clone lacks: check all since develop.
+    known = before.strip("0") and subprocess.run(["git", "cat-file", "-e", before + "^{commit}"],
+                                                 stderr=subprocess.DEVNULL).returncode == 0
+    check_commits(head, "--not", before if known else "refs/remotes/origin/develop")
 
 
 def review_prefix(repo, number):
