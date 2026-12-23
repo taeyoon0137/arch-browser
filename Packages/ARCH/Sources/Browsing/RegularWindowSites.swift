@@ -47,12 +47,11 @@ public struct RegularWindowSites {
     func contains(_ url: URL) -> Bool {
         guard let host = Self.host(from: url) else { return false }
         return hosts.contains { entry in
-            if entry.hasPrefix("*.") {
-                let site = String(entry.dropFirst(2))
-                return host == site || host.hasSuffix("." + site)
-            }
-            if host == entry { return true }
-            return !Self.isExactHost(entry) && !Self.isExactHost(host) && SiteEquivalents.areSameSite(host, entry)
+            let wildcard = entry.hasPrefix("*.")
+            let site = wildcard ? String(entry.dropFirst(2)) : entry
+            if host == site { return true }
+            guard !Self.isExactHost(site), !Self.isExactHost(host) else { return false }
+            return (wildcard && host.hasSuffix("." + site)) || SiteEquivalents.areSameSite(host, site)
         }
     }
 

@@ -13,7 +13,7 @@ struct ShortcutCommand: Identifiable {
     /// For a command of a changing menu, the command that has the shortcut this one would have, the user's choice or the default, so that this one goes without it.
     fileprivate(set) var shortcutOwner: String?
     fileprivate let item: NSMenuItem?
-    /// Hidden items that give the action a second key, such as ⌘= for Zoom In. They keep that key only while the command keeps its default.
+    /// Hidden items that give the action a second key, such as ⌘= for Zoom In. They keep that key only while the command keeps its default and no other command outside the changing menus has the key.
     fileprivate var aliases: [(item: NSMenuItem, shortcut: KeyShortcut)] = []
 
     var isGlobal: Bool { item == nil }
@@ -123,9 +123,14 @@ public final class ShortcutSettings: ObservableObject {
         ([Self.globalCommand] + commands).first { $0.id != command.id && uses($0, shortcut) }
     }
 
-    /// A hidden twin's key belongs to its command while the command keeps its default.
+    /// A hidden twin's key counts while the command keeps its default and the key is free.
     private func uses(_ command: ShortcutCommand, _ shortcut: KeyShortcut) -> Bool {
-        self.shortcut(for: command) == shortcut || (!isChanged(command) && command.aliases.contains { $0.shortcut == shortcut })
+        self.shortcut(for: command) == shortcut || (!isChanged(command) && command.aliases.contains { $0.shortcut == shortcut && aliasIsFree(shortcut, for: command) })
+    }
+
+    /// Whether the command's hidden twin can have `key`. Only the global shortcut and the commands outside the changing menus take it; a changing menu's command, such as a plugin's, gives way to the twin.
+    private func aliasIsFree(_ key: KeyShortcut, for command: ShortcutCommand) -> Bool {
+        !([Self.globalCommand] + commands).contains { $0.id != command.id && !changingMenus.contains($0.menu) && shortcut(for: $0) == key }
     }
 
     /// Gives each command of a changing menu its preferred shortcut unless another command has it, then applies them. The global shortcut and the commands outside the changing menus come first, then the commands the user changed, then the others, each kind in menu bar order, so that the earlier of two commands of a kind keeps a shortcut they share.
@@ -137,6 +142,9 @@ public final class ShortcutSettings: ObservableObject {
             resolved.append(commands[index])
         }
         changing.forEach { apply(commands[$0]) }
+        for command in commands where !command.aliases.isEmpty && !changingMenus.contains(command.menu) {
+            apply(command)
+        }
     }
 
     // MARK: Menu bar
@@ -181,7 +189,7 @@ public final class ShortcutSettings: ObservableObject {
         item.keyEquivalentModifierMask = shortcut?.modifiers ?? []
         let keepsAliases = !isChanged(command)
         for alias in command.aliases {
-            alias.item.keyEquivalent = keepsAliases ? alias.shortcut.menuKeyEquivalent : ""
+            alias.item.keyEquivalent = keepsAliases && aliasIsFree(alias.shortcut, for: command) ? alias.shortcut.menuKeyEquivalent : ""
         }
     }
 

@@ -32,6 +32,14 @@ public final class DownloadEntry: ObservableObject, Identifiable {
     /// Where a rename moved the finished file; nil while the file keeps the name the engine gave it.
     @Published public private(set) var renamedPath: URL?
 
+    private var completedFile: (volume: NSNumber, file: NSNumber)?
+
+    private static func identity(of url: URL?) -> (volume: NSNumber, file: NSNumber)? {
+        guard let url, url.isFileURL, let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let volume = attributes[.systemNumber] as? NSNumber, let file = attributes[.systemFileNumber] as? NSNumber else { return nil }
+        return (volume, file)
+    }
+
     init(item: any EngineDownloadItem, personaID: Persona.ID, session: BrowserSession? = nil, sourceTabID: UUID? = nil) {
         self.session = session
         self.sourceTabID = sourceTabID
@@ -41,9 +49,11 @@ public final class DownloadEntry: ObservableObject, Identifiable {
         completedBytes = item.completedBytes
         totalBytes = item.totalBytes
         targetPath = item.targetPath
+        if state == .completed { completedFile = Self.identity(of: targetPath) }
     }
 
     func refresh() {
+        if state != .completed, item.state == .completed { completedFile = Self.identity(of: item.targetPath) }
         state = item.state
         completedBytes = item.completedBytes
         totalBytes = item.totalBytes
@@ -119,10 +129,15 @@ public final class DownloadEntry: ObservableObject, Identifiable {
         canCancel ? chosenDestination ?? item.targetPath : nil
     }
 
-    /// Two spellings in the same folder can name the same future file on a case-insensitive volume.
     @MainActor
     private func isReserved(_ url: URL) -> Bool {
-        let others = session?.downloads.compactMap { $0 === self ? nil : $0.reservedDestination } ?? []
+        guard let session else { return false }
+        return Self.isReserved(url, by: (session.downloads + session.privateDownloads).filter { $0 !== self })
+    }
+
+    /// Whether one of the downloads holds the path for its file. Two spellings in the same folder can name the same future file on a case-insensitive volume.
+    static func isReserved(_ url: URL, by entries: [DownloadEntry]) -> Bool {
+        let others = entries.compactMap(\.reservedDestination)
         guard !others.isEmpty else { return false }
         let directory = url.deletingLastPathComponent().resolvingSymlinksInPath()
         let caseSensitive = (try? directory.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?.volumeSupportsCaseSensitiveNames ?? true
@@ -143,13 +158,13 @@ public final class DownloadEntry: ObservableObject, Identifiable {
 
     @MainActor
     func unusedDestination(for filename: String, in directory: URL, keeping current: URL? = nil) -> URL {
-        let base = (filename as NSString).deletingPathExtension
-        let ext = (filename as NSString).pathExtension
+        let suffix = Self.filenameSuffix(filename)
+        let base = filename.dropLast(suffix.count)
         var candidate = directory.appendingPathComponent(filename)
         var counter = 1
         while isReserved(candidate) || (candidate != current && FileManager.default.fileExists(atPath: candidate.path)) {
             counter += 1
-            candidate = directory.appendingPathComponent(ext.isEmpty ? "\(base) \(counter)" : "\(base) \(counter).\(ext)")
+            candidate = directory.appendingPathComponent("\(base) \(counter)\(suffix)")
         }
         return candidate
     }
@@ -159,16 +174,17 @@ public final class DownloadEntry: ObservableObject, Identifiable {
     /// The longest file name a rename gives, extension included.
     static let maximumFilenameLength = 80
 
-    /// Renames the finished file in its folder to `name` with the file's own extension, made safe by `safeFilename(_:keepingExtensionOf:)` and unused in the folder. Fails when the file is no longer where the entry put it, the name leaves nothing, or the file has that name already.
+    /// Renames the finished file in its folder to `name` with the file's own extension, made safe by `safeFilename(_:keepingExtensionOf:)` and unused in the folder. Fails when the file is no longer where the entry put it, the name leaves nothing, or the file has that name already. The name can arrive long after the download, so it also fails once another file is at that path, as after an app replaced the file.
     @MainActor
     @discardableResult
     func rename(to name: String) -> Bool {
         guard state == .completed, let current = fileURL, let filename = Self.safeFilename(name, keepingExtensionOf: current.lastPathComponent),
-              filename != current.lastPathComponent else { return false }
+              filename != current.lastPathComponent,
+              let completedFile, let identity = Self.identity(of: current), identity == completedFile else { return false }
         return move(current, to: unusedDestination(for: filename, in: current.deletingLastPathComponent()))
     }
 
-    /// Gives the renamed file back the name the engine saved it under, or the nearest unused one.
+    /// Gives the file at the row's path back the name the engine saved it under, or the nearest unused one. An app that saves a document replaces its file, so the user's choice moves whichever file has the name now.
     @MainActor
     @discardableResult
     func restoreOriginalName() -> Bool {
@@ -179,7 +195,7 @@ public final class DownloadEntry: ObservableObject, Identifiable {
 
     @discardableResult
     private func move(_ current: URL, to destination: URL) -> Bool {
-        guard FileManager.default.fileExists(atPath: current.path), (try? FileManager.default.moveItem(at: current, to: destination)) != nil else { return false }
+        guard (try? FileManager.default.moveItem(at: current, to: destination)) != nil else { return false }
         renamedPath = destination == targetPath ? nil : destination
         return true
     }
@@ -187,13 +203,17 @@ public final class DownloadEntry: ObservableObject, Identifiable {
     /// The extensions of compressed archives, which name two layers that a rename keeps together.
     private static let archiveExtensions: Set<String> = ["tar.gz", "tar.bz2", "tar.xz", "tar.zst"]
 
-    /// A file name from a suggested name: without `/` and `:`, with spaces for control characters such as line breaks, without dots or spaces at either end, with the original file's extension, which the suggestion may repeat, and at most `maximumFilenameLength` characters. A compressed archive's extension, such as `.tar.gz`, counts as one. Nil when nothing is left.
-    static func safeFilename(_ suggestion: String, keepingExtensionOf original: String) -> String? {
+    private static func filenameSuffix(_ original: String) -> String {
         let name = original as NSString
         let lastExtension = name.pathExtension
         let archiveExtension = "\((name.deletingPathExtension as NSString).pathExtension).\(lastExtension)"
         let pathExtension = archiveExtensions.contains(archiveExtension.lowercased()) ? archiveExtension : lastExtension
-        let suffix = pathExtension.isEmpty ? "" : ".\(pathExtension)"
+        return pathExtension.isEmpty ? "" : ".\(pathExtension)"
+    }
+
+    /// A file name from a suggested name: without `/` and `:`, with spaces for control characters such as line breaks, without dots or spaces at either end, with the original file's extension, which the suggestion may repeat, and at most `maximumFilenameLength` characters. A compressed archive's extension, such as `.tar.gz`, counts as one. Nil when nothing is left.
+    static func safeFilename(_ suggestion: String, keepingExtensionOf original: String) -> String? {
+        let suffix = filenameSuffix(original)
         var base = String(String.UnicodeScalarView(suggestion.unicodeScalars.filter { $0 != "/" && $0 != ":" }.map { CharacterSet.controlCharacters.contains($0) ? " " : $0 }))
         if !suffix.isEmpty, base.lowercased().hasSuffix(suffix.lowercased()) { base.removeLast(suffix.count) }
         let edges = CharacterSet.whitespaces.union(CharacterSet(charactersIn: "."))
@@ -221,9 +241,9 @@ final class DownloadSummary: ObservableObject {
     func refresh(from entries: [DownloadEntry]) {
         let active = entries.filter { $0.state == .inProgress }
         let sized = active.filter { $0.totalBytes > 0 }
-        let total = sized.reduce(Int64(0)) { $0 + $1.totalBytes }
-        let received = sized.reduce(Int64(0)) { $0 + $1.completedBytes }
-        let progress = sized.isEmpty ? nil : min(1, Double(received) / Double(total))
+        let total = sized.reduce(0.0) { $0 + Double($1.totalBytes) }
+        let received = sized.reduce(0.0) { $0 + Double($1.completedBytes) }
+        let progress = sized.isEmpty ? nil : min(1, received / total)
         let hasFinished = entries.contains(where: \.isFinished)
         if isDownloading == active.isEmpty { isDownloading = !active.isEmpty }
         if self.progress != progress { self.progress = progress }

@@ -214,6 +214,7 @@ public struct WindowCardAnswer: Equatable {
         } else if let window = queue.window, let host = queue.host {
             // A layer in a cover window over a SwiftUI window or sheet takes the keys in that window, which comes in front of the one it covers.
             let keys = host.window ?? window
+            (keys as? WindowCardCoverWindow)?.ignoresMouseEvents = false
             if keys !== window, window.isKeyWindow || NSApp.keyWindow == nil { keys.makeKey() }
             // The keys go to the card's layer at once, before the card takes them, so Return never reaches the view under it, as a terminal's program.
             if !queue.holdsFocus(keys.firstResponder) { keys.makeFirstResponder(host) }

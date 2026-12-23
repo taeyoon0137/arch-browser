@@ -211,7 +211,7 @@ private struct AgentPanelFrame: View {
                     .frame(width: sidebarWidth)
                     .opacity(reveal / travel)
                     .allowsHitTesting(reveal > 0)
-                    .accessibilityHidden(reveal == 0)
+                    .accessibilityHidden(while: reveal == 0)
                 Divider().opacity(reveal / travel)
                 VStack(spacing: 0) {
                     // A session's and a client's panel draw the one title bar themselves.

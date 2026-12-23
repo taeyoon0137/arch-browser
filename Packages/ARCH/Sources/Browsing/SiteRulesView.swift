@@ -117,7 +117,13 @@ private struct SiteRuleEditor: View {
                     .font(.callout).foregroundStyle(.secondary)
                 if let duplicate {
                     Text("A rule already uses this site and path.", bundle: .module).font(.callout).foregroundStyle(.secondary)
-                    Button(localized("Edit Existing Rule…")) { id = duplicate.id }
+                    Button(localized("Edit Existing Rule…")) {
+                        id = duplicate.id
+                        site = duplicate.displayedSite
+                        destinationID = duplicate.spaceID
+                        window = duplicate.window
+                        error = nil
+                    }
                 }
                 Picker(localized("Opens In"), selection: $destinationID) {
                     if destination == nil { Text("Choose Space…", bundle: .module).tag(destinationID) }
@@ -179,7 +185,7 @@ extension BrowserSession {
             return localized("\(noneTitle) removes \(site); \(remainingSite) still applies.")
         }
         guard let host = url.host, let current = try? SiteRuleSite(host: host, pathPrefix: ""),
-              matching.host == current.host, !matching.pathPrefix.isEmpty else { return nil }
+              current.sharesHost(with: matching.host), !matching.pathPrefix.isEmpty else { return nil }
         return localized("This page follows \(site).")
     }
 

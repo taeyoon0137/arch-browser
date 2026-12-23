@@ -37,7 +37,7 @@ extension BrowserSession {
         guard let host = url.host, ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         let site = try SiteRuleSite(host: host, pathPrefix: "")
         // The rule for the host itself, or else one for its `www.` form or another host of its `SiteEquivalents` group, which the menu edits rather than adding a second rule beside it.
-        let hostRules = siteRules.rules.filter { $0.pathPrefix.isEmpty && SiteEquivalents.areSameSite($0.host, site.host) }
+        let hostRules = siteRules.rules.filter { $0.pathPrefix.isEmpty && site.sharesHost(with: $0.host) }
         let existing = hostRules.first { $0.host == site.host } ?? hostRules.first
         guard let destination else {
             if let matching = siteRule(for: url), !siteRules.remove(id: matching.id) { throw CocoaError(.fileWriteUnknown) }

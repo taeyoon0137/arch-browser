@@ -126,23 +126,31 @@ final class BrowserEventSource {
         isUserPrivateSession = { [weak session] id in session?.hasPrivateSession(id) ?? false }
         follow(tabs: session.allTabs, postingNewTabs: false)
         session.$tabs.combineLatest(session.$favoriteTabs).dropFirst()
-            .sink { [weak self] tabs, favoriteTabs in MainActor.assumeIsolated { self?.follow(tabs: tabs + favoriteTabs.values, postingNewTabs: true) } }
+            .sink { [weak self, weak session] tabs, favoriteTabs in
+                MainActor.assumeIsolated {
+                    self?.follow(tabs: tabs + favoriteTabs.values, postingNewTabs: true, transferring: session?.transferringFavoriteTab)
+                }
+            }
             .store(in: &cancellables)
         session.$windows
             .sink { [weak self] windows in MainActor.assumeIsolated { self?.follow(windows: windows) } }
             .store(in: &cancellables)
         (followsPrivateWindows ? session.$privateDownloads : session.$downloads)
-            .sink { [weak self] downloads in MainActor.assumeIsolated { self?.follow(downloads: downloads) } }
+            .sink { [weak self, weak session] downloads in MainActor.assumeIsolated { self?.follow(downloads: downloads, session: session) } }
             .store(in: &cancellables)
     }
 
     // MARK: Tabs
 
+    func contains(_ tab: Tab) -> Bool {
+        tabs[tab.id]?.tab === tab
+    }
+
     /// Follows each tab's loads, address, and shown name, and posts `tabOpened` for a tab that joins, other than one restored from the saved session or a pinned tab that browser import or sidebar sync adds. A tab opened inside `withCause` keeps the cause for its first load. A tab that leaves is no longer followed.
-    func follow(tabs current: [Tab], postingNewTabs: Bool) {
+    func follow(tabs current: [Tab], postingNewTabs: Bool, transferring: Tab? = nil) {
         let current = current.filter(follows)
         let ids = Set(current.map(\.id))
-        for id in tabs.keys where !ids.contains(id) {
+        for id in tabs.keys where !ids.contains(id) && id != transferring?.id {
             tabs[id] = nil
         }
         for tab in current where tabs[tab.id] == nil {
@@ -265,6 +273,7 @@ final class BrowserEventSource {
     /// A tab that an agent folder holds (`Tab.agentOwnerID`) is an agent's, whatever else it is, and becomes the user's kind again once it leaves the folder.
     static func kind(of tab: Tab) -> BrowserTabKind {
         if tab.agentOwnerID != nil { return .agent }
+        if tab.isPrivate { return .open }
         if tab.spaceID == nil { return .favorite }
         if tab.isInSmallWindow { return .smallWindow }
         return tab.isPinned ? .pinned : .open
@@ -319,7 +328,7 @@ final class BrowserEventSource {
     // MARK: Downloads
 
     /// Posts each download that finishes from now on.
-    func follow(downloads current: [DownloadEntry]) {
+    func follow(downloads current: [DownloadEntry], session: BrowserSession?) {
         let ids = Set(current.map(\.id))
         for id in downloads.keys where !ids.contains(id) {
             downloads[id] = nil
@@ -334,9 +343,9 @@ final class BrowserEventSource {
             // An entry publishes its state before its file's path, so the event waits for the rest of the update.
             downloads[entry.id] = entry.$state.removeDuplicates().dropFirst().filter { $0 == .completed }
                 .receive(on: DispatchQueue.main)
-                .sink { [weak self, weak entry] _ in
+                .sink { [weak self, weak entry, weak session] _ in
                     MainActor.assumeIsolated {
-                        if let self, let entry { self.downloadDidFinish(entry, isNamedByUser: isNamedByUser, tabID: tabID, tabKind: tabKind) }
+                        if let self, let entry { self.downloadDidFinish(entry, isNamedByUser: isNamedByUser || session?.explicitlyNamedDownloads.contains(entry) == true, tabID: tabID, tabKind: tabKind) }
                     }
                 }
         }

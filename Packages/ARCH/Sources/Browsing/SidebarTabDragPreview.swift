@@ -18,7 +18,7 @@ struct SidebarTabDragPreview: View, Animatable {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.archControlColors) private var controlColors
     @State private var favoriteIcon: NSImage?
-    @State private var iconURL: URL?
+    @State private var iconRequest: UUID?
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
         get { AnimatablePair(AnimatablePair(size.width, size.height), tileFraction) }
@@ -88,7 +88,7 @@ struct SidebarTabDragPreview: View, Animatable {
             // Resizing around the grab point leaves pointer motion independent of the spring.
             .offset(x: -size.width * anchor.x, y: -size.height * anchor.y)
             .onAppear(perform: loadFavoriteIcon)
-            .onChange(of: favorite?.url) {
+            .onChange(of: favorite) {
                 favoriteIcon = nil
                 loadFavoriteIcon()
             }
@@ -128,11 +128,16 @@ struct SidebarTabDragPreview: View, Animatable {
     }
 
     private func loadFavoriteIcon() {
-        let url = favorite?.url
-        iconURL = url
-        guard let url else { return }
-        FaviconLoader.loadPageIcon(for: url) { image in
-            if iconURL == url { favoriteIcon = image }
+        iconRequest = nil
+        guard let favorite else { return }
+        if let shown = session.siteIcons.icon(for: favorite) {
+            favoriteIcon = shown
+            return
+        }
+        let request = UUID()
+        iconRequest = request
+        FaviconLoader.loadPageIcon(for: favorite.url) { image in
+            if iconRequest == request { favoriteIcon = image }
         }
     }
 }

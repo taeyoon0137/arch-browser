@@ -111,6 +111,7 @@ private struct SmallWindowButtonsPlacement: NSViewRepresentable {
 
 /// The small window's controls on the line of the traffic light buttons: Persona / Space / page icon, security indicator and page title, then the page actions. The title opens the palette to edit the address. A tab that shows an internal page is named by the page's title, address, and symbol. In full screen, where the traffic lights hide, the row starts at the page's margin.
 private struct SmallWindowTopRow: View {
+    @EnvironmentObject private var selectedTabChanges: SelectedTabRelay
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
     /// Observed so that the controls follow navigation within the page.
@@ -173,13 +174,16 @@ private struct SmallWindowTopRow: View {
             }
             Spacer(minLength: 8)
             if !compact {
-                SidebarIconButton(symbol: "chevron.left", label: localized("Back"), shortcut: session.menuShortcut("goBack"), action: windowModel.goBack).disabled(!tab.canGoBack)
-                SidebarIconButton(symbol: "chevron.right", label: localized("Forward"), shortcut: session.menuShortcut("goForward"), action: windowModel.goForward).disabled(!tab.canGoForward)
-                if tab.isLoading {
-                    SidebarIconButton(symbol: "xmark", label: localized("Stop Loading"), shortcut: session.menuShortcut("stopLoading"), action: windowModel.stopLoading)
-                } else {
-                    ReloadButton(windowModel: windowModel, shortcut: session.menuShortcut("reload")).disabled(!windowModel.canReload)
+                HStack(spacing: 4) {
+                    SidebarIconButton(symbol: "chevron.left", label: localized("Back"), shortcut: session.menuShortcut("goBack"), action: windowModel.goBack).disabled(!windowModel.canGoBack)
+                    SidebarIconButton(symbol: "chevron.right", label: localized("Forward"), shortcut: session.menuShortcut("goForward"), action: windowModel.goForward).disabled(!windowModel.canGoForward)
+                    if windowModel.isLoadingPage {
+                        SidebarIconButton(symbol: "xmark", label: localized("Stop Loading"), shortcut: session.menuShortcut("stopLoading"), action: windowModel.stopLoading)
+                    } else {
+                        ReloadButton(windowModel: windowModel, shortcut: session.menuShortcut("reload")).disabled(!windowModel.canReload)
+                    }
                 }
+                .background(SiteControlAnchor(windowModel: windowModel, button: \.navigationButtonsView))
             }
             LibraryButton(session: session, activityOnly: true, isFlightTarget: true)
             LowPowerModeIndicator()
@@ -204,9 +208,9 @@ private struct SmallWindowTopRow: View {
         Button {
             let menu = NSMenu()
             menu.autoenablesItems = false
-            menu.addItem(EngineActionMenuItem(localized("Back"), isEnabled: tab.canGoBack, handler: windowModel.goBack))
-            menu.addItem(EngineActionMenuItem(localized("Forward"), isEnabled: tab.canGoForward, handler: windowModel.goForward))
-            if tab.isLoading {
+            menu.addItem(EngineActionMenuItem(localized("Back"), isEnabled: windowModel.canGoBack, handler: windowModel.goBack))
+            menu.addItem(EngineActionMenuItem(localized("Forward"), isEnabled: windowModel.canGoForward, handler: windowModel.goForward))
+            if windowModel.isLoadingPage {
                 menu.addItem(EngineActionMenuItem(localized("Stop Loading"), handler: windowModel.stopLoading))
             } else {
                 menu.addItem(EngineActionMenuItem(localized("Reload"), isEnabled: windowModel.canReload, handler: windowModel.reload))
@@ -227,6 +231,7 @@ private struct SmallWindowTopRow: View {
         .help(localized("Page Actions"))
         .accessibilityLabel(localized("Page Actions"))
         .background(SiteControlAnchor(windowModel: windowModel, button: \.shareButtonView))
+        .background(SiteControlAnchor(windowModel: windowModel, button: \.navigationButtonsView))
     }
 
 }

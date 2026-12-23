@@ -194,23 +194,28 @@ final class MemoryPressureMonitor {
 extension Tab {
     /// Closing a pinned tab (bookmark rule 4): the tab takes a stand-in at its saved page, or at its address without one, in its engine and without page state, and returns its page for the session to close. Opening it again is the user's choice: its first load counts as a visit, and an address that turns out to be a file downloads it. The session has the stand-in load the site's icon.
     func unloadToSavedPage() -> any EngineWebContents {
+        keepRequestedEngine()
         let standIn = UnloadedWebContents(url: savedPage?.url ?? url, title: savedPage?.title ?? title, engine: preferredEngine, state: nil)
         isRestored = false
         recordedURL = nil
         return takeStandIn(standIn)
     }
 
-    /// An automatic unload (bookmark rule 5): the tab takes a stand-in that keeps its address, title, icon, and its engine's page state, which a Chromium page lacks, and returns its page for the session to close. Loading it again resumes it, as after a relaunch, and the page takes its host's remembered zoom once it loads.
+    /// An automatic unload (bookmark rule 5): the tab takes a stand-in that keeps its address, title, icon, mute, and its engine's page state, which a Chromium page lacks, and returns its page for the session to close. Loading it again resumes it, as after a relaunch, and the page takes its host's remembered zoom once it loads.
     func unloadKeepingPage() -> any EngineWebContents {
-        takeStandIn(UnloadedWebContents(url: url, title: title, engine: preferredEngine, state: restorableStateForPreferredEngine, icon: favicon))
+        keepRequestedEngine()
+        return takeStandIn(UnloadedWebContents(url: url, title: title, engine: preferredEngine, state: restorableStateForPreferredEngine, icon: favicon, isAudioMuted: isAudioMuted))
+    }
+
+    /// An engine the user chose while the cookies were still being copied is the one the next page opens in. A passkey borrows its engine only for the page that asked.
+    private func keepRequestedEngine() {
+        if let requestedEngineSwitch, passkeyReturnEngine == nil { preferredEngine = requestedEngineSwitch }
     }
 
     /// Puts `standIn` in place of the tab's web contents, takes its title and icon, and returns the web contents it replaced.
     private func takeStandIn(_ standIn: UnloadedWebContents) -> any EngineWebContents {
         let page = webContents
         replaceWebContents(with: standIn)
-        webContentsDidChangeTitle(standIn)
-        webContentsDidChangeFavicon(standIn)
         return page
     }
 }

@@ -125,7 +125,7 @@ struct AgentActivityIndicator: View {
                         // Never faded in place, as the rows: the card's growth uncovers it, and its shrinking covers it.
                         .modifier(AgentCardRowsVisibility())
                         .accessibilityAddTraits(.isHeader)
-                        .accessibilityHidden(!isOpen)
+                        .accessibilityHidden(while: !isOpen)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 // Only the burst shows a mark: Open Agent carries its own at its leading edge, and the card has its title alone, also on its way to and from the dot.
@@ -151,7 +151,7 @@ struct AgentActivityIndicator: View {
                 // Never faded in place: the card grows down over the rows and shrinks up over them.
                 .modifier(AgentCardRowsVisibility())
                 .allowsHitTesting(isOpen)
-                .accessibilityHidden(!isOpen)
+                .accessibilityHidden(while: !isOpen)
         }
         .frame(width: contentWidth)
         .fixedSize(horizontal: false, vertical: true)

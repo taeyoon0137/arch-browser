@@ -57,7 +57,7 @@ struct HeldPopupsLayer: View {
             .scaleEffect(isGrown ? 1 : handleScale, anchor: .top)
             .opacity(isGrown ? 1 : 0)
             .allowsHitTesting(isGrown)
-            .accessibilityHidden(!isGrown)
+            .accessibilityHidden(while: !isGrown)
             .pageBarSurface(width: width, height: height, cornerRadius: isGrown ? PageBar.cornerRadius : height / 2, alignment: .top, isDash: !isGrown)
             .padding(.top, PageHangingLayer<EmptyView>.edgeOverlap + PageBar.topInset)
             // The dash grows the bar on a click too, so it is reachable without hovering.

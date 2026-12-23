@@ -104,8 +104,8 @@ import Foundation
     let googleAccountTab = GoogleAccountTabModel()
     /// The page a navigation of the tab starts from, for Google accounts: the document the engine last committed in the tab, or before its first commit the page that opened it. The engine's address, and the tab's first `committedURL`, which takes it, are no guide, since Chromium reports a new page's address before it loads.
     var googleAccountSourcePage: URL? { engineCommittedURL ?? opener?.url }
-    /// The account Arch's account rule last moved the tab's navigation to, until that navigation commits.
-    var googleAccountRequest: Int?
+    /// The address Arch's account rule last moved the tab's navigation to, until that navigation commits.
+    var googleAccountRequest: URL?
     /// Rules decide explicit new-tab links before the source engine creates their pages.
     var routeNewTabLink: ((EngineNavigationAction) -> EngineNavigationPolicy)?
     var pendingSiteRuleOpenings: [(url: URL, disposition: EngineNavigationDisposition, destination: SiteRuleDestination, sourceWindowID: UUID?)] = []
@@ -241,6 +241,9 @@ import Foundation
     var dismissPromptKinds: ((@escaping (PromptKind) -> Bool) -> Void)?
     /// Called after the page reports a new icon, which the session stores for its site (`SiteIconStore`).
     var didChangeFavicon: (() -> Void)?
+    var storedSiteIcon: ((URL) -> NSImage?)? {
+        didSet { (webContents as? UnloadedWebContents)?.storedSiteIcon = storedSiteIcon }
+    }
 
     /// Wraps engine contents and observes its UI, navigation, and page script events.
     init(id: UUID, webContents: any EngineWebContents, spaceID: UUID?, isPinned: Bool, personaID: UUID) {
@@ -462,7 +465,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         if Self.declineSite(of: url) != ownRequests.declinedExternalAppSite { ownRequests.declinedExternalAppSite = nil }
         if !webContents.isLoading { commit(url) }
         // An address that changes without a load, as a Google service's own account switch can, names the account the page now shows.
-        if !webContents.isLoading, let url, let googleAccounts, googleAccounts.adoptAccount(named: url, in: personaID) {
+        if isLoaded, !webContents.isLoading, googleAccountRequest == nil, let url, let googleAccounts, googleAccounts.adoptAccount(named: url, in: personaID) {
             googleAccountTab.pageDidCommit(isServicePage: true, account: googleAccounts.currentIndex(in: personaID))
         }
         if isPinned, savedPage == nil, let url { savedPage = SavedPage(url: url, title: "") }
@@ -515,12 +518,13 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         documentID = UUID()
         hasTypedInput = false
         engineCommittedURL = url
+        let requestedIndex = googleAccountRequest.flatMap { GoogleAccountAddress.explicitIndex(in: $0) }
+        googleAccountRequest = nil
         // The commit can come long before the load ends, and before the engine reports the address as `url`.
         if let url = url?.withoutCredentials {
             commit(url)
             if let googleAccounts {
-                googleAccounts.didCommit(url, in: personaID, engine: webContents.engineKind, requested: googleAccountRequest)
-                googleAccountRequest = nil
+                googleAccounts.didCommit(url, in: personaID, engine: webContents.engineKind, requested: requestedIndex)
                 googleAccountTab.pageDidCommit(isServicePage: GoogleAccountAddress.isServicePage(url), account: googleAccounts.currentIndex(in: personaID))
             }
         }
@@ -639,6 +643,8 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
 
     /// Swaps in another web contents: one from another engine, one that the engine made to load a page the old one cannot, or the page of a tab that had none. The old one stops reporting to the tab before the session closes it, and the tab keeps its title and icon until the new page reports its own, and its address unless the new web contents already has one, which it may have set before it reported to the tab.
     func replaceWebContents(with replacement: any EngineWebContents) {
+        requestedEngineSwitch = nil
+        awaitsPasskeyReturn = false
         pendingSiteRuleOpenings.removeAll()
         webContents.uiDelegate = nil
         webContents.navigationDelegate = nil
@@ -651,11 +657,19 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         isSignInRequestShown = false
         documentID = UUID()
         if isAudioMuted, replacement.canSetAudioMuted { replacement.setAudioMuted(true) }
+        googleAccountRequest = googleAccounts?.takeRequest(for: replacement)
         webContents = replacement
         replacement.uiDelegate = self
         replacement.navigationDelegate = self
         replacement.pageScriptDelegate = self
-        if replacement.url != nil { webContentsDidChangeURL(replacement) }
+        if let standIn = replacement as? UnloadedWebContents {
+            standIn.storedSiteIcon = storedSiteIcon
+            webContentsDidChangeURL(standIn)
+            webContentsDidChangeTitle(standIn)
+            webContentsDidChangeFavicon(standIn)
+        } else if replacement.url != nil {
+            webContentsDidChangeURL(replacement)
+        }
         isLoading = replacement.isLoading
         canGoBack = replacement.canGoBack
         canGoForward = replacement.canGoForward
@@ -965,10 +979,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         webContents.download(url)
     }
 
-    /// Takes the user's request that the download answers, matched by the address the download was requested at, and returns whether it saves the page and the file it names; nil when the user asked for no such download.
+    /// Takes the user's request that the download answers, matched by the address the download was requested at, and returns whether it saves the page and the file it names; nil when the user asked for no such download. The latest request goes first: one whose server never answered stays until the tab commits another document, and must not take the next one's download.
     func takeUserDownloadRequest(for item: any EngineDownloadItem) -> (savesPage: Bool, destination: URL?)? {
         guard item.webContents === webContents,
-              let index = userDownloadRequests.firstIndex(where: { $0.url == item.requestURL || $0.url == item.sourceURL }) else { return nil }
+              let index = userDownloadRequests.lastIndex(where: { $0.url == item.requestURL || $0.url == item.sourceURL }) else { return nil }
         let request = userDownloadRequests.remove(at: index)
         return (request.savesPage, request.destination)
     }
@@ -1095,7 +1109,10 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         endPasskeyPrompts(of: webContents)
         let owner = dialogOwnerID
         let isOwnPage = webContents === self.webContents
-        if isOwnPage, !requests.isPasskeyRequestShown { passkeyRequestCancelled = false }
+        if isOwnPage, !requests.isPasskeyRequestShown {
+            awaitsPasskeyReturn = false
+            passkeyRequestCancelled = false
+        }
         if Self.refuses(dialogDecision(of: owner)) {
             if isOwnPage { passkeyRequestCancelled = true }
             requests.isPasskeyRequestShown = false
@@ -1180,12 +1197,17 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         // A request that the tab moved to Chromium for and that nobody cancelled finished: the tab goes back once the page that it leads to loads, or after two seconds for a page that loads nothing after it.
         guard webContents === self.webContents, webContents.engineKind == .chromium, passkeyReturnEngine != nil, !passkeyRequestCancelled else { return }
         awaitsPasskeyReturn = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.returnFromPasskeyWhenIdle() }
+        let count = requests.passkeyStepCount
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak webContents] in
+            guard let self, self.webContents === webContents, self.ownRequests.passkeyStepCount == count else { return }
+            self.returnFromPasskeyWhenIdle()
+        }
     }
 
     /// Moves the tab back to the engine it left for a passkey, once nothing loads, with the cookies the sign-in set.
     private func returnFromPasskeyWhenIdle() {
-        guard awaitsPasskeyReturn, !webContents.isLoading, webContents.engineKind == .chromium, let engine = passkeyReturnEngine else { return }
+        guard awaitsPasskeyReturn, !passkeyRequestCancelled, !ownRequests.isPasskeyRequestShown,
+              !webContents.isLoading, webContents.engineKind == .chromium, let engine = passkeyReturnEngine else { return }
         awaitsPasskeyReturn = false
         passkeyReturnEngine = nil
         returnFromPasskey?(engine)
@@ -1481,16 +1503,17 @@ extension Tab: @preconcurrency EngineWebContentsNavigationDelegate {
         if let destination = googleAccounts?.destination(for: action, from: googleAccountSourcePage, in: personaID) {
             // The pane's account tab shows which account the page went to once it commits.
             googleAccountTab.navigationMovedToAccount()
-            googleAccountRequest = GoogleAccountAddress.explicitIndex(in: destination)
+            googleAccountRequest = destination
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.webContents === webContents else { return }
+                guard let self, self.webContents === webContents, self.googleAccountRequest == destination,
+                      webContents.navigationDelegate === self else { return }
                 webContents.navigationController.load(URLRequest(url: destination))
             }
             return .cancel
         }
         // Another navigation of the tab's page than the load of the moved address ends the request; its redirects keep it.
-        if action.disposition == .currentTab, !action.isRedirect, googleAccountRequest != nil,
-           !(action.isAppLoad && GoogleAccountAddress.explicitIndex(in: action.url) == googleAccountRequest) {
+        if action.disposition == .currentTab, !action.isRedirect, let request = googleAccountRequest,
+           !action.isPlainGET || action.isHistoryNavigation || action.url.appLoadAddress != request.appLoadAddress {
             googleAccountRequest = nil
         }
         if action.opensLinkInNewTab, action.isUserInitiated, let scheme = action.url.scheme?.lowercased(),

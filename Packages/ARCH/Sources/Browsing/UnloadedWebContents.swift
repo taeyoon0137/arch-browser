@@ -5,7 +5,7 @@ import AppKit
 import ARCHEngine
 import Foundation
 
-/// A tab's web contents while the tab has no page. Every reader of `Tab.webContents` gets an answer without a page: the saved address, title, engine, and state; no loading, history, sound, media, developer tools, or downloads; a close that needs no agreement; a find with no matches; and failures for reading, scripts, captures, and PDF. Navigation waits for the page: reload, stop, Back, and Forward do nothing, and a load replaces the saved page with its address, which the tab loads from the start once a window shows it. Engines pass it by: neither owns it, so closing it closes nothing, and neither lists it to web extensions.
+/// A tab's web contents while the tab has no page. Every reader of `Tab.webContents` gets an answer without a page: the saved address, title, engine, and state; the mute of a tab that was muted, which the user can lift; no loading, history, sound, media, developer tools, or downloads; a close that needs no agreement; a find with no matches; and failures for reading, scripts, captures, and PDF. Navigation waits for the page: reload, stop, Back, and Forward do nothing, and a load replaces the saved page with its address, which the tab loads from the start once a window shows it. Engines pass it by: neither owns it, so closing it closes nothing, and neither lists it to web extensions.
 final class UnloadedWebContents: EngineWebContents {
     /// The engine whose page the tab gets.
     let engineKind: EngineKind
@@ -13,6 +13,7 @@ final class UnloadedWebContents: EngineWebContents {
     private(set) var title: String
     /// The icon of the page that unloaded, or the site's usual icon once `loadSiteIcon()` finds one.
     private(set) var favicon: NSImage?
+    var storedSiteIcon: ((URL) -> NSImage?)?
     /// The engine's saved state, which the page restores when it loads, or nil after a load replaced the saved page.
     private(set) var restorableState: Data?
     /// Kept for the page, which takes its host's remembered zoom once it loads.
@@ -29,6 +30,10 @@ final class UnloadedWebContents: EngineWebContents {
     var canGoBack: Bool { false }
     var canGoForward: Bool { false }
     var isAudible: Bool { false }
+    /// Whether the tab is muted, which its page takes once it loads.
+    private(set) var isAudioMuted: Bool
+    /// Only a tab that was muted when it lost its page shows a speaker to change it with.
+    let canSetAudioMuted: Bool
     var isCapturingMedia: Bool { false }
     var isInPictureInPicture: Bool { false }
     var closingStopsDownloads: Bool { false }
@@ -36,7 +41,9 @@ final class UnloadedWebContents: EngineWebContents {
     var devTools: (any EngineDevTools)? { nil }
 
     /// `icon` is the icon of the page that unloaded, which the tab's row keeps showing.
-    init(url: URL?, title: String, engine: EngineKind, state: Data?, icon: NSImage? = nil) {
+    init(url: URL?, title: String, engine: EngineKind, state: Data?, icon: NSImage? = nil, isAudioMuted: Bool = false) {
+        self.isAudioMuted = isAudioMuted
+        canSetAudioMuted = isAudioMuted
         self.url = url
         self.title = title
         engineKind = engine
@@ -52,26 +59,31 @@ final class UnloadedWebContents: EngineWebContents {
     /// Shows `stored`, the icon a page of the site showed before (`SiteIconStore`), or else finds the saved page's declared site icon without creating an engine page or sending cookies (`FaviconLoader`).
     func loadSiteIcon(stored: NSImage? = nil) {
         guard let pageURL = url else { return }
-        if let stored {
+        if let stored = stored ?? storedSiteIcon?(pageURL) {
             favicon = stored
             uiDelegate?.webContentsDidChangeFavicon(self)
             return
         }
         FaviconLoader.loadPageIcon(for: pageURL) { [weak self] image in
-            guard let self, let image, self.url == pageURL else { return }
+            guard let self, let image, self.url == pageURL, self.favicon == nil else { return }
             self.favicon = image
             self.uiDelegate?.webContentsDidChangeFavicon(self)
         }
     }
 
+    func updateTitle(_ title: String) {
+        self.title = title
+        uiDelegate?.webContentsDidChangeTitle(self)
+    }
+
     /// Replaces the saved page with `url`, which the tab then loads from the start, without the saved state, title, or icon.
     fileprivate func replacePage(with url: URL?) {
+        guard url != self.url else { return }
         self.url = url
-        title = ""
         favicon = nil
         restorableState = nil
         uiDelegate?.webContentsDidChangeURL(self)
-        uiDelegate?.webContentsDidChangeTitle(self)
+        updateTitle("")
         uiDelegate?.webContentsDidChangeFavicon(self)
         loadSiteIcon()
     }
@@ -81,6 +93,13 @@ final class UnloadedWebContents: EngineWebContents {
     }
 
     func stopFind() {}
+
+    func setAudioMuted(_ muted: Bool) -> Bool {
+        guard canSetAudioMuted else { return false }
+        isAudioMuted = muted
+        uiDelegate?.webContentsDidChangeAudibleState(self)
+        return true
+    }
 
     /// The page starts with the scripts of the moment it is created.
     func setPageScripts(_ scripts: [EnginePageScript]) {}

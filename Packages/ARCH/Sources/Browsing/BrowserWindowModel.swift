@@ -62,6 +62,7 @@ public enum BrowserWindowKind {
     private var spaceSelections: [Persona.ID: [Space.ID: SpaceSelection]] = [:]
     /// Republishes the selected tab's changes, so that views that read the tab through the window refresh.
     private var selectedTabObserver: AnyCancellable?
+    private var findDocumentObserver: AnyCancellable?
     /// Command-number stays inside a folder until Command is released.
     @Published private(set) var numberShortcutFolderID: UUID?
     private var commandKeyObserver: AnyCancellable?
@@ -224,8 +225,10 @@ public enum BrowserWindowKind {
     @Published public var findText = "" {
         didSet { if findText != oldValue { runFind(forward: true) } }
     }
-    /// The last result for `findText`. `nil` while no search has finished.
+    /// The last search's result, which stays while the search for a changed `findText` is on its way, so that the bar does not blink as the user types. `nil` while no search has finished.
     @Published public private(set) var findResult: EngineFindResult?
+    /// The text that `findResult` answers.
+    private var findResultText = ""
     /// Advances with each search, so that only the latest search's result shows: an earlier one, as from the tab selected before, can arrive after it.
     private var findGeneration = 0
     /// The space whose name is being edited in the sidebar.
@@ -256,6 +259,8 @@ public enum BrowserWindowKind {
     weak var shareButtonView: NSView?
     /// The site settings button in the address pill, which web extensions' popups point at, set when it joins the window.
     weak var siteSettingsButtonView: NSView?
+    /// The sidebar's or the small window's Back, Forward, and Reload, which act on the preview while one shows, so a click on them leaves it open. Set when they join the window.
+    weak var navigationButtonsView: NSView?
     /// The picker holds its delegate weakly, so the last one stays here until the next share.
     private var sharePicker: PageSharePicker?
 
@@ -450,6 +455,10 @@ public enum BrowserWindowKind {
 
     /// Republishes changes from the selected tab through `selectedTabChanges`, not through the window model, so that a page's title or progress does not update every view of the window.
     private func followSelectedTab() {
+        findDocumentObserver = selectedTab?.$documentID.dropFirst().sink { [weak self, weak tab = selectedTab] _ in
+            guard let self, let tab, self.selectedTab === tab, self.isFindBarVisible, tab.engineKind == .webKit else { return }
+            self.findResult = nil
+        }
         selectedTabObserver = selectedTab?.objectWillChange.sink { [weak self] _ in self?.selectedTabChanges.objectWillChange.send() }
     }
 
@@ -542,7 +551,7 @@ public enum BrowserWindowKind {
 
     func firstFreeTab(inSpace id: UUID) -> Tab? {
         let tree = session.folderTree
-        let spaceTabs = (tree.tabs(in: id, pinned: false) + tree.tabs(in: id, pinned: true)).filter { !isShownInAnotherWindow($0) }
+        let spaceTabs = (tree.tabs(in: id, pinned: false) + tree.tabs(in: id, pinned: true)).filter { $0.isListedInSidebar && !isShownInAnotherWindow($0) }
         return spaceTabs.first { !tree.isInCollapsedFolder($0) } ?? spaceTabs.first
     }
 
@@ -912,8 +921,6 @@ public enum BrowserWindowKind {
         preview.opener = opener
         preview.hostTab = host.tab
         preview.hostTabID = host.id
-        // Every preview keeps the Persona's Google account. A script's popup loads the new address in its own page, so its opener stays.
-        if personaID != session.agentOnlyPersonaID { preview.googleAccounts = session.googleAccounts }
         configure(preview, personaID: personaID, runtime: runtime)
         preview.presentationDidBecomeReady = { [weak self, weak preview] in
             guard let self, let preview, self.preview === preview else { return }
@@ -935,6 +942,7 @@ public enum BrowserWindowKind {
     /// Sets how the preview's page asks and closes. A link's preview asks the user nothing, so its page's permission requests are denied without changing the profile's kept answers. A popup of a tab's page asks as its tab would, on its own card over the panel (`PagePreview.hostTab`). A page that closes itself takes only its own panel away: the preview it covered shows again.
     /// A tab's popup answers through the session and opens and closes pages in the window that holds it when it acts (`BrowserSession.window(holding:)`), since it follows its tab to other windows and outlives the window that opened it.
     private func configure(_ preview: PagePreview, personaID: Persona.ID, runtime: EngineRuntime) {
+        if personaID != session.agentOnlyPersonaID { preview.googleAccounts = session.googleAccounts }
         // A page opened by the preview keeps the preview as its native opener.
         // A window that the session does not list, as one being made, answers for its own previews.
         preview.openNewTab = { [weak self, weak session, weak preview] page, disposition, targetURL in
@@ -1303,11 +1311,11 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// The current space's tab rows in sidebar order: pinned first, then open. A collapsed folder, at any level, shows only the selected tab.
+    /// The current space's tab rows in sidebar order: pinned first, then open. A collapsed folder, at any level, shows only the selected tab. The selected tab keeps its place among them when the sidebar does not list it, as an agent's tab that `hand_to_user` moved to a small window, so that its neighbors can still be selected.
     private var orderedTabs: [Tab] {
         if isPrivate { return privateTabs }
         let tree = session.folderTree
-        return (tree.tabs(in: currentSpaceID, pinned: true) + tree.tabs(in: currentSpaceID, pinned: false)).filter { $0.id == selectedTabID || !tree.isInCollapsedFolder($0) }
+        return (tree.tabs(in: currentSpaceID, pinned: true) + tree.tabs(in: currentSpaceID, pinned: false)).filter { $0.id == selectedTabID || ($0.isListedInSidebar && !tree.isInCollapsedFolder($0)) }
     }
 
     /// Numbered rows follow the visible outline. Expanded folder headers take no number.
@@ -1458,6 +1466,7 @@ public enum BrowserWindowKind {
         }
         guard let mode = commandPaletteMode, let url = BrowserSession.destination(forInput: input, siteSearch: session.siteSearch) else { return }
         if !isPrivate, !bypassSiteRules, let destination = session.destination(forOpening: currentSpace, url: url) {
+            session.googleAccounts.adoptAccount(named: url, in: destination.space.resolvedPersonaID)
             session.openRoutedTab(url: url, destination: destination, source: self, background: false)
             return followPopupHost()
         }
@@ -1595,16 +1604,26 @@ public enum BrowserWindowKind {
     }
 
     /// Runs a plugin command from a tab row's context menu on that tab, with the plugins of the tab's Persona.
-    func runPluginCommand(_ command: PluginCommandRef, onTab tab: Tab) {
-        let invocation = PluginInvocation(tab: session.pluginTab(tab), source: .contextMenu)
-        Task { await session.plugins(in: tab.personaID).run(command, invocation) }
+    func runPluginCommand(_ command: PluginCommandRef, onTab tab: Tab, argument: String? = nil) {
+        let invocation = PluginInvocation(tab: session.pluginTab(tab), source: .contextMenu, argument: argument)
+        let document = tab.documentID
+        Task { [weak tab] in
+            guard let tab, tab.documentID == document, session.allTabs.contains(where: { $0 === tab }) else { return }
+            await session.plugins(in: tab.personaID).run(command, invocation)
+        }
     }
 
     /// Runs a plugin command from a space's menu on the selected tab, with the space and the plugins of its Persona.
-    func runPluginCommand(_ command: PluginCommandRef, inSpace space: Space) {
+    func runPluginCommand(_ command: PluginCommandRef, inSpace space: Space, argument: String? = nil) {
         guard !isPrivate else { return }
-        let invocation = PluginInvocation(tab: selectedPluginTab(of: space.resolvedPersonaID), spaceID: space.id)
-        Task { await session.plugins(in: space.resolvedPersonaID).run(command, invocation) }
+        let invocation = PluginInvocation(tab: selectedPluginTab(of: space.resolvedPersonaID), spaceID: space.id, argument: argument)
+        Task {
+            guard session.spaces.contains(where: { $0.id == space.id && $0.resolvedPersonaID == space.resolvedPersonaID }) else { return }
+            if let target = invocation.tab {
+                guard let tab = selectedTab, tab.id == target.id, tab.documentID == target.documentID else { return }
+            }
+            await session.plugins(in: space.resolvedPersonaID).run(command, invocation)
+        }
     }
 
     /// The selected tab, for the plugins of `personaID`, before the manager applies a plugin's grant: for their commands, and for their `selectedTab()` from the window that last became main. A plugin sees only its Persona's tabs, so it gets no tab of another Persona, such as a favorite's, and none while the preview panel covers the tab's page.
@@ -1794,8 +1813,9 @@ public enum BrowserWindowKind {
         return localized("Find content related to \u{201C}\(search)\u{201D} on this page.")
     }
 
-    /// Starts the find bar's Ask Agent at once, as the palette's does, and closes the bar, whose search the agent now carries.
+    /// Starts the find bar's Ask Agent at once, as the palette's does, and closes the bar, whose search the agent now carries. A click between a change of the text and its answer does nothing, since the bar still shows what the text before it found.
     func askAgentFromFindBar(_ offer: AskAgentOffer) {
+        guard findResultText == findText else { return }
         hideFindBar()
         askAgent(offer)
     }
@@ -2114,7 +2134,9 @@ public enum BrowserWindowKind {
     }
 
     /// Opens the bar and searches the current text. While the bar is open, this only returns focus to its field without moving the match. The bar does not open under the preview panel, whose page it would not search, while the page waits for the answer to its tab's prompt, or while another window shows the page.
-    public func showFindBar() {
+    public func showFindBar() { showFindBar(forward: true) }
+
+    private func showFindBar(forward: Bool) {
         // Find again, with the bar open, takes the keyboard back to its field with its text selected, as Find does in Mac apps; Escape and the close button close it.
         if isFindBarVisible {
             nsWindow?.makeFirstResponder(nil)
@@ -2129,7 +2151,7 @@ public enum BrowserWindowKind {
         // A bar that is still leaving comes back from where it is.
         stopClosingFindBar()
         isFindBarVisible = true
-        runFind(forward: true)
+        runFind(forward: forward)
     }
 
     /// Stops the current search and returns keyboard focus to the selected page. The bar's close button, Escape, and every other way to close it go through here, so the bar always leaves the same way: whole, moving back out past the page's trailing edge as it fades, as long as a prompt card's departure. With Reduce Motion it leaves at once.
@@ -2162,7 +2184,7 @@ public enum BrowserWindowKind {
 
     /// Moves to the previous match, opening the find bar first if needed.
     public func findPrevious() {
-        if !isFindBarVisible { showFindBar() } else { runFind(forward: false) }
+        if !isFindBarVisible { showFindBar(forward: false) } else { runFind(forward: false) }
     }
 
     /// Searches the selected page and accepts only the latest search result.
@@ -2176,8 +2198,11 @@ public enum BrowserWindowKind {
             findResult = nil
             return
         }
-        tab.webContents.find(text, forward: forward, matchCase: false) { [weak self] result in
-            guard let self, self.isFindBarVisible, self.findGeneration == generation else { return }
+        let page = tab.webContents
+        page.find(text, forward: forward, matchCase: false) { [weak self, weak tab, weak page] result in
+            guard let self, let tab, self.selectedTab === tab, tab.webContents === page,
+                  self.isFindBarVisible, self.findGeneration == generation else { return }
+            self.findResultText = text
             self.findResult = result
         }
     }
@@ -2558,10 +2583,22 @@ public enum BrowserWindowKind {
 
     /// Selects the tab first, so that only a page the user sees gets the user activation the request needs, then asks its video to enter picture in picture, or to leave it when one already shows. A beep reports a page without a video or one that refused.
     public func togglePictureInPicture(_ tab: Tab) {
-        guard canTogglePictureInPicture(tab) else { return NSSound.beep() }
-        if tab !== selectedTab || !shows(tab) { selectTab(tab.id) }
-        guard selectedTab === tab, shows(tab), !isSelectedPageCovered else { return NSSound.beep() }
-        tab.webContents.togglePictureInPicture { done in if !done { NSSound.beep() } }
+        let document = tab.documentID
+        Task { if await !togglePictureInPicture(tab, showing: document) { NSSound.beep() } }
+    }
+
+    /// Toggles as `togglePictureInPicture(_:)` does while the tab shows `document`, and returns whether the page's video followed, for an agent's call, which reports a refusal itself.
+    func togglePictureInPicture(_ tab: Tab, showing document: UUID) async -> Bool {
+        guard canTogglePictureInPicture(tab) else { return false }
+        if tab !== selectedTab || !shows(tab) {
+            selectTab(tab.id)
+            // Another window may keep the page until its last look is taken, for a second at most (`BrowserSession.release(_:except:then:)`). A later selection or a close ends the wait without the page, which the check below finds.
+            for await arrival in $arrival.timeout(.seconds(2), scheduler: DispatchQueue.main).values where arrival?.tabID != tab.id { break }
+        }
+        guard selectedTab === tab, shows(tab), tab.documentID == document, canTogglePictureInPicture(tab) else { return false }
+        return await withCheckedContinuation { continuation in
+            tab.webContents.togglePictureInPicture { continuation.resume(returning: $0) }
+        }
     }
 
     /// Starts saving the selected web page through the session when available.
@@ -2798,8 +2835,8 @@ public enum BrowserWindowKind {
         let persona = Self.sheetName(ofPersona: tab.personaID, space: space, among: session.personas)
         let content = TabPromptContent.clearSiteData(persona: persona, identity: PromptSiteIdentity.make(for: tab.url, in: tab))
         let personaID = tab.personaID
-        session.enqueuePrompt(content, for: tab) { [weak self] response in
-            if response.buttonID == "clear" { self?.session.clearSiteData(of: site, in: personaID) }
+        session.enqueuePrompt(content, for: tab) { [weak session] response in
+            if response.buttonID == "clear" { session?.clearSiteData(of: site, in: personaID) }
         }
     }
 
@@ -3290,9 +3327,10 @@ public enum BrowserWindowKind {
 
     /// The tabs whose pages the window shows now, the selected tab first: the panes of its split view that it shows, or the selected tab alone while its page fills the window. Their prompts show as cards over their panes. None once the window has let go of its tabs as it closes.
     var tabsOnScreen: [Tab] {
-        guard let selected = selectedTab, shows(selected) else { return [] }
-        if fullscreenTabID == selected.id { return [selected] }
-        return [selected] + paneTabs.filter { $0.id != selected.id && shows($0) }
+        guard let selected = selectedTab else { return [] }
+        let first = shows(selected) ? [selected] : []
+        if fullscreenTabID == selected.id { return first }
+        return first + paneTabs.filter { $0.id != selected.id && shows($0) }
     }
 
     /// The tab of `tabsOnScreen` whose page the click at the event's place in the window reaches, as one in a pane of the split view that the click is about to select. A click on a prompt card, its dimming, or another view over the page reaches none (`NSView.takesClick(at:)`).
