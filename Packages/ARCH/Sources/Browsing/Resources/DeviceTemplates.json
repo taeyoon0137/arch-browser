@@ -6,6 +6,7 @@
       "cornerRadius": 59,
       "leftCornerRadius": 8,
       "innerCornerRadius": 55,
+      "camera": { "x": 399.67, "y": 29.33, "width": 37, "height": 37 },
       "name": "iPhone Duo",
       "kind": "phone",
       "pixelRatio": 3,
@@ -106,6 +107,13 @@
     {
       "id": "iphone-18-pro",
       "cornerRadius": 62,
+      "camera": { "x": 153.67, "y": 14.0, "width": 94.67, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 81.85, "y": 32.35, "size": 16.96 },
+        "signal": { "x": 287.15, "y": 38.0, "size": 3.58 },
+        "wifi": { "x": 315.35, "y": 32.5, "size": 17.17 },
+        "battery": { "x": 347.5, "y": 32.15, "size": 29.0 }
+      },
       "name": "iPhone 18 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -149,6 +157,13 @@
     {
       "id": "iphone-18-pro-max",
       "cornerRadius": 62,
+      "camera": { "x": 172.67, "y": 14.0, "width": 94.67, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 91.5, "y": 32.3, "size": 17.85 },
+        "signal": { "x": 313.15, "y": 38.5, "size": 3.94 },
+        "wifi": { "x": 342.65, "y": 32.65, "size": 18.42 },
+        "battery": { "x": 377.85, "y": 32.2, "size": 32.3 }
+      },
       "name": "iPhone 18 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -192,6 +207,13 @@
     {
       "id": "iphone-17-pro",
       "cornerRadius": 62,
+      "camera": { "x": 138.33, "y": 14.0, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 74.15, "y": 32.35, "size": 16.96 },
+        "signal": { "x": 294.85, "y": 38.0, "size": 3.58 },
+        "wifi": { "x": 322.65, "y": 32.5, "size": 17.17 },
+        "battery": { "x": 355.2, "y": 32.15, "size": 29.0 }
+      },
       "name": "iPhone 17 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -235,6 +257,13 @@
     {
       "id": "iphone-17-pro-max",
       "cornerRadius": 62,
+      "camera": { "x": 157.33, "y": 14.0, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 83.85, "y": 32.3, "size": 17.85 },
+        "signal": { "x": 320.85, "y": 38.5, "size": 3.94 },
+        "wifi": { "x": 350.35, "y": 32.65, "size": 18.42 },
+        "battery": { "x": 385.5, "y": 32.2, "size": 32.4 }
+      },
       "name": "iPhone 17 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -278,6 +307,13 @@
     {
       "id": "iphone-17e",
       "cornerRadius": 47.3333,
+      "camera": { "x": 109.25, "y": 0, "width": 171.5, "height": 33.75 },
+      "statusMarks": {
+        "time": { "x": 63.65, "y": 26.0, "size": 16.07 },
+        "signal": { "x": 295.0, "y": 30.35, "size": 3.42 },
+        "wifi": { "x": 319.85, "y": 25.85, "size": 16.28 },
+        "battery": { "x": 349.7, "y": 26.2, "size": 28.0 }
+      },
       "name": "iPhone 17e",
       "kind": "phone",
       "pixelRatio": 3,
@@ -321,6 +357,13 @@
     {
       "id": "iphone-air",
       "cornerRadius": 62,
+      "camera": { "x": 147.33, "y": 20.0, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 77.85, "y": 38.3, "size": 17.85 },
+        "signal": { "x": 306.83, "y": 44.33, "size": 3.94 },
+        "wifi": { "x": 336.5, "y": 38.5, "size": 18.42 },
+        "battery": { "x": 371.5, "y": 38.2, "size": 32.4 }
+      },
       "name": "iPhone Air",
       "kind": "phone",
       "pixelRatio": 3,
@@ -364,6 +407,13 @@
     {
       "id": "iphone-17",
       "cornerRadius": 62,
+      "camera": { "x": 138.33, "y": 14, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 74.15, "y": 32.35, "size": 16.96 },
+        "signal": { "x": 294.85, "y": 38.0, "size": 3.58 },
+        "wifi": { "x": 322.65, "y": 32.5, "size": 17.17 },
+        "battery": { "x": 355.2, "y": 32.15, "size": 29.0 }
+      },
       "name": "iPhone 17",
       "kind": "phone",
       "pixelRatio": 3,
@@ -407,6 +457,13 @@
     {
       "id": "iphone-16-pro",
       "cornerRadius": 62,
+      "camera": { "x": 138.33, "y": 14.0, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 74.15, "y": 32.35, "size": 16.96 },
+        "signal": { "x": 294.85, "y": 38.0, "size": 3.58 },
+        "wifi": { "x": 322.65, "y": 32.5, "size": 17.17 },
+        "battery": { "x": 355.2, "y": 32.15, "size": 29.0 }
+      },
       "name": "iPhone 16 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -450,6 +507,13 @@
     {
       "id": "iphone-16-pro-max",
       "cornerRadius": 62,
+      "camera": { "x": 157.33, "y": 14.0, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 83.85, "y": 32.3, "size": 17.85 },
+        "signal": { "x": 320.85, "y": 38.5, "size": 3.94 },
+        "wifi": { "x": 350.35, "y": 32.65, "size": 18.42 },
+        "battery": { "x": 385.5, "y": 32.2, "size": 32.4 }
+      },
       "name": "iPhone 16 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -493,6 +557,13 @@
     {
       "id": "iphone-16e",
       "cornerRadius": 47.3333,
+      "camera": { "x": 109.25, "y": 0, "width": 171.5, "height": 33.75 },
+      "statusMarks": {
+        "time": { "x": 63.65, "y": 26.0, "size": 16.07 },
+        "signal": { "x": 295.0, "y": 30.35, "size": 3.42 },
+        "wifi": { "x": 319.85, "y": 25.85, "size": 16.28 },
+        "battery": { "x": 349.7, "y": 26.2, "size": 28.0 }
+      },
       "name": "iPhone 16e",
       "kind": "phone",
       "pixelRatio": 3,
@@ -536,6 +607,13 @@
     {
       "id": "iphone-16",
       "cornerRadius": 55,
+      "camera": { "x": 134.0, "y": 11.33, "width": 125.0, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 71.65, "y": 29.0, "size": 17.09 },
+        "signal": { "x": 288.5, "y": 34.65, "size": 3.6 },
+        "wifi": { "x": 316.35, "y": 29.15, "size": 17.17 },
+        "battery": { "x": 348.8, "y": 28.85, "size": 29.0 }
+      },
       "name": "iPhone 16",
       "kind": "phone",
       "pixelRatio": 3,
@@ -579,6 +657,13 @@
     {
       "id": "iphone-16-plus",
       "cornerRadius": 55,
+      "camera": { "x": 152.33, "y": 11.33, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 80.85, "y": 29.0, "size": 17.85 },
+        "signal": { "x": 313.85, "y": 35.15, "size": 3.94 },
+        "wifi": { "x": 343.35, "y": 29.35, "size": 18.42 },
+        "battery": { "x": 378.15, "y": 28.8, "size": 32.3 }
+      },
       "name": "iPhone 16 Plus",
       "kind": "phone",
       "pixelRatio": 3,
@@ -622,6 +707,13 @@
     {
       "id": "iphone-15-pro",
       "cornerRadius": 55,
+      "camera": { "x": 134.0, "y": 11.33, "width": 125.0, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 71.65, "y": 29.0, "size": 17.09 },
+        "signal": { "x": 288.5, "y": 34.65, "size": 3.6 },
+        "wifi": { "x": 316.35, "y": 29.15, "size": 17.17 },
+        "battery": { "x": 348.8, "y": 28.85, "size": 29.0 }
+      },
       "name": "iPhone 15 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -665,6 +757,13 @@
     {
       "id": "iphone-15-pro-max",
       "cornerRadius": 55,
+      "camera": { "x": 152.33, "y": 11.33, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 80.85, "y": 29.0, "size": 17.85 },
+        "signal": { "x": 313.85, "y": 35.15, "size": 3.94 },
+        "wifi": { "x": 343.35, "y": 29.35, "size": 18.42 },
+        "battery": { "x": 378.15, "y": 28.8, "size": 32.3 }
+      },
       "name": "iPhone 15 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -708,6 +807,13 @@
     {
       "id": "iphone-15",
       "cornerRadius": 55,
+      "camera": { "x": 134.0, "y": 11.33, "width": 125.0, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 71.65, "y": 29.0, "size": 17.09 },
+        "signal": { "x": 288.5, "y": 34.65, "size": 3.6 },
+        "wifi": { "x": 316.35, "y": 29.15, "size": 17.17 },
+        "battery": { "x": 348.8, "y": 28.85, "size": 29.0 }
+      },
       "name": "iPhone 15",
       "kind": "phone",
       "pixelRatio": 3,
@@ -751,6 +857,13 @@
     {
       "id": "iphone-15-plus",
       "cornerRadius": 55,
+      "camera": { "x": 152.33, "y": 11.33, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 80.85, "y": 29.0, "size": 17.85 },
+        "signal": { "x": 313.85, "y": 35.15, "size": 3.94 },
+        "wifi": { "x": 343.35, "y": 29.35, "size": 18.42 },
+        "battery": { "x": 378.15, "y": 28.8, "size": 32.3 }
+      },
       "name": "iPhone 15 Plus",
       "kind": "phone",
       "pixelRatio": 3,
@@ -794,6 +907,13 @@
     {
       "id": "iphone-14-pro",
       "cornerRadius": 55,
+      "camera": { "x": 134.0, "y": 11.33, "width": 125.0, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 71.65, "y": 29.0, "size": 17.09 },
+        "signal": { "x": 288.5, "y": 34.65, "size": 3.6 },
+        "wifi": { "x": 316.35, "y": 29.15, "size": 17.17 },
+        "battery": { "x": 348.8, "y": 28.85, "size": 29.0 }
+      },
       "name": "iPhone 14 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -837,6 +957,13 @@
     {
       "id": "iphone-14-pro-max",
       "cornerRadius": 55,
+      "camera": { "x": 152.33, "y": 11.33, "width": 125.33, "height": 36.67 },
+      "statusMarks": {
+        "time": { "x": 80.85, "y": 29.0, "size": 17.85 },
+        "signal": { "x": 313.85, "y": 35.15, "size": 3.94 },
+        "wifi": { "x": 343.35, "y": 29.35, "size": 18.42 },
+        "battery": { "x": 378.15, "y": 28.8, "size": 32.3 }
+      },
       "name": "iPhone 14 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -880,6 +1007,13 @@
     {
       "id": "iphone-14",
       "cornerRadius": 47.3333,
+      "camera": { "x": 109.25, "y": 0, "width": 171.5, "height": 33.75 },
+      "statusMarks": {
+        "time": { "x": 63.65, "y": 26.0, "size": 16.07 },
+        "signal": { "x": 295.0, "y": 30.35, "size": 3.42 },
+        "wifi": { "x": 319.85, "y": 25.85, "size": 16.28 },
+        "battery": { "x": 349.7, "y": 26.2, "size": 28.0 }
+      },
       "name": "iPhone 14",
       "kind": "phone",
       "pixelRatio": 3,
@@ -923,6 +1057,13 @@
     {
       "id": "iphone-14-plus",
       "cornerRadius": 53.3333,
+      "camera": { "x": 128.25, "y": 0, "width": 171.5, "height": 33.75 },
+      "statusMarks": {
+        "time": { "x": 74.35, "y": 25.65, "size": 16.96 },
+        "signal": { "x": 319.15, "y": 30.15, "size": 3.83 },
+        "wifi": { "x": 347.0, "y": 25.0, "size": 17.8 },
+        "battery": { "x": 379.85, "y": 25.5, "size": 31.7 }
+      },
       "name": "iPhone 14 Plus",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1009,6 +1150,13 @@
     {
       "id": "iphone-13-pro",
       "cornerRadius": 47.3333,
+      "camera": { "x": 109.25, "y": 0, "width": 171.5, "height": 33.75 },
+      "statusMarks": {
+        "time": { "x": 63.65, "y": 26.0, "size": 16.07 },
+        "signal": { "x": 295.0, "y": 30.35, "size": 3.42 },
+        "wifi": { "x": 319.85, "y": 25.85, "size": 16.28 },
+        "battery": { "x": 349.7, "y": 26.2, "size": 28.0 }
+      },
       "name": "iPhone 13 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1052,6 +1200,13 @@
     {
       "id": "iphone-13-pro-max",
       "cornerRadius": 53.3333,
+      "camera": { "x": 128.25, "y": 0, "width": 171.5, "height": 33.75 },
+      "statusMarks": {
+        "time": { "x": 74.35, "y": 25.65, "size": 16.96 },
+        "signal": { "x": 319.15, "y": 30.15, "size": 3.83 },
+        "wifi": { "x": 347.0, "y": 25.0, "size": 17.8 },
+        "battery": { "x": 379.85, "y": 25.5, "size": 31.7 }
+      },
       "name": "iPhone 13 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1095,6 +1250,13 @@
     {
       "id": "iphone-13",
       "cornerRadius": 47.3333,
+      "camera": { "x": 109.25, "y": 0, "width": 171.5, "height": 33.75 },
+      "statusMarks": {
+        "time": { "x": 63.65, "y": 26.0, "size": 16.07 },
+        "signal": { "x": 295.0, "y": 30.35, "size": 3.42 },
+        "wifi": { "x": 319.85, "y": 25.85, "size": 16.28 },
+        "battery": { "x": 349.7, "y": 26.2, "size": 28.0 }
+      },
       "name": "iPhone 13",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1138,6 +1300,13 @@
     {
       "id": "iphone-13-mini",
       "cornerRadius": 44,
+      "camera": { "x": 95.0, "y": 0, "width": 185, "height": 37.5 },
+      "statusMarks": {
+        "time": { "x": 56.1, "y": 29.7, "size": 16.32 },
+        "signal": { "x": 289.6, "y": 34.05, "size": 3.42 },
+        "wifi": { "x": 313.55, "y": 29.55, "size": 16.64 },
+        "battery": { "x": 342.15, "y": 29.9, "size": 28.1 }
+      },
       "name": "iPhone 13 mini",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1181,6 +1350,13 @@
     {
       "id": "iphone-12-pro",
       "cornerRadius": 47,
+      "camera": { "x": 86.0, "y": 0, "width": 218, "height": 31.75 },
+      "statusMarks": {
+        "time": { "x": 64.0, "y": 26.0, "size": 16.07 },
+        "signal": { "x": 295.0, "y": 30.35, "size": 3.42 },
+        "wifi": { "x": 319.85, "y": 25.85, "size": 16.28 },
+        "battery": { "x": 349.7, "y": 26.2, "size": 28.0 }
+      },
       "name": "iPhone 12 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1224,6 +1400,13 @@
     {
       "id": "iphone-12-pro-max",
       "cornerRadius": 53,
+      "camera": { "x": 105.0, "y": 0, "width": 218, "height": 31.75 },
+      "statusMarks": {
+        "time": { "x": 74.2, "y": 25.8, "size": 16.58 },
+        "signal": { "x": 319.15, "y": 30.15, "size": 3.83 },
+        "wifi": { "x": 347.0, "y": 25.0, "size": 17.8 },
+        "battery": { "x": 379.85, "y": 25.5, "size": 31.7 }
+      },
       "name": "iPhone 12 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1267,6 +1450,13 @@
     {
       "id": "iphone-12",
       "cornerRadius": 47,
+      "camera": { "x": 86.0, "y": 0, "width": 218, "height": 31.75 },
+      "statusMarks": {
+        "time": { "x": 64.0, "y": 26.0, "size": 16.07 },
+        "signal": { "x": 295.0, "y": 30.35, "size": 3.42 },
+        "wifi": { "x": 319.85, "y": 25.85, "size": 16.28 },
+        "battery": { "x": 349.7, "y": 26.2, "size": 28.0 }
+      },
       "name": "iPhone 12",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1310,6 +1500,13 @@
     {
       "id": "iphone-12-mini",
       "cornerRadius": 44,
+      "camera": { "x": 68.75, "y": 0, "width": 237.5, "height": 34 },
+      "statusMarks": {
+        "time": { "x": 56.1, "y": 29.7, "size": 16.32 },
+        "signal": { "x": 289.6, "y": 34.05, "size": 3.42 },
+        "wifi": { "x": 313.55, "y": 29.55, "size": 16.64 },
+        "battery": { "x": 342.15, "y": 29.9, "size": 28.1 }
+      },
       "name": "iPhone 12 mini",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1396,6 +1593,13 @@
     {
       "id": "iphone-11-pro",
       "cornerRadius": 39,
+      "camera": { "x": 77.75, "y": 0, "width": 219.5, "height": 30 },
+      "statusMarks": {
+        "time": { "x": 46.35, "y": 23.0, "size": 13.52 },
+        "signal": { "x": 302.5, "y": 26.8, "size": 3.0 },
+        "wifi": { "x": 323.35, "y": 23.0, "size": 13.61 },
+        "battery": { "x": 348.2, "y": 23.35, "size": 25.0 }
+      },
       "name": "iPhone 11 Pro",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1439,6 +1643,13 @@
     {
       "id": "iphone-11-pro-max",
       "cornerRadius": 39,
+      "camera": { "x": 97.25, "y": 0, "width": 219.5, "height": 30 },
+      "statusMarks": {
+        "time": { "x": 57.0, "y": 22.7, "size": 15.3 },
+        "signal": { "x": 328.15, "y": 26.65, "size": 3.23 },
+        "wifi": { "x": 351.2, "y": 22.65, "size": 15.13 },
+        "battery": { "x": 379.2, "y": 22.85, "size": 27.0 }
+      },
       "name": "iPhone 11 Pro Max",
       "kind": "phone",
       "pixelRatio": 3,
@@ -1482,6 +1693,13 @@
     {
       "id": "iphone-11",
       "cornerRadius": 41.5,
+      "camera": { "x": 86.62, "y": 0, "width": 240.75, "height": 33 },
+      "statusMarks": {
+        "time": { "x": 51.5, "y": 25.0, "size": 15.3 },
+        "signal": { "x": 335.75, "y": 28.75, "size": 3.26 },
+        "wifi": { "x": 357.0, "y": 24.75, "size": 15.13 },
+        "battery": { "x": 383.5, "y": 25.25, "size": 27.0 }
+      },
       "name": "iPhone 11",
       "kind": "phone",
       "pixelRatio": 2,
@@ -2513,6 +2731,13 @@
     },
     {
       "id": "iphone-xr",
+      "camera": { "x": 86.62, "y": 0, "width": 240.75, "height": 33 },
+      "statusMarks": {
+        "time": { "x": 51.5, "y": 25.0, "size": 15.3 },
+        "signal": { "x": 335.75, "y": 28.75, "size": 3.26 },
+        "wifi": { "x": 357.0, "y": 24.75, "size": 15.13 },
+        "battery": { "x": 383.5, "y": 25.25, "size": 27.0 }
+      },
       "name": "iPhone Xʀ",
       "kind": "phone",
       "pixelRatio": 2,
@@ -2555,6 +2780,13 @@
     },
     {
       "id": "iphone-xs",
+      "camera": { "x": 77.75, "y": 0, "width": 219.5, "height": 30 },
+      "statusMarks": {
+        "time": { "x": 46.35, "y": 23.0, "size": 13.52 },
+        "signal": { "x": 302.5, "y": 26.8, "size": 3.0 },
+        "wifi": { "x": 323.35, "y": 23.0, "size": 13.61 },
+        "battery": { "x": 348.2, "y": 23.35, "size": 25.0 }
+      },
       "name": "iPhone Xs",
       "kind": "phone",
       "pixelRatio": 3,
@@ -2597,6 +2829,13 @@
     },
     {
       "id": "iphone-xs-max",
+      "camera": { "x": 97.25, "y": 0, "width": 219.5, "height": 30 },
+      "statusMarks": {
+        "time": { "x": 57.0, "y": 22.7, "size": 15.3 },
+        "signal": { "x": 328.15, "y": 26.65, "size": 3.23 },
+        "wifi": { "x": 351.2, "y": 22.65, "size": 15.13 },
+        "battery": { "x": 379.2, "y": 22.85, "size": 27.0 }
+      },
       "name": "iPhone Xs Max",
       "kind": "phone",
       "pixelRatio": 3,

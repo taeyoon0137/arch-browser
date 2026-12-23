@@ -28,7 +28,7 @@ public struct DeviceBrowserStyle: Codable, Equatable, Identifiable {
 
     /// One part of the browser's bars.
     public struct Item: Codable, Equatable {
-        /// `status` (the clock and the status icons in a column, for a device whose status bar is not a row), `clock` (the time alone, centered in its frame), `wifi` (the Wi-Fi mark alone, centered in its frame), `button` (a round glass button with `symbol`), `stack` (a glass capsule of `symbols` stacked), `address` (the address capsule: the page menu, the page's host, and reload), `host` (the host alone, small, as when the bars have shrunk), `panel` (a glass card behind other items, with `cornerRadius`), `field` (the address field inside a panel), `toolbar` (`symbols` spread across a glass capsule, or across nothing when `glass` is false, from `symbolInsets`), or `bar` (a band in the page's own color).
+        /// `status` (the clock and the status icons in a column, for a device whose status bar is not a row), `clock` (the time alone, centered in its frame), `wifi` (the Wi-Fi mark in the ring of the battery and the signal, centered in its frame), `button` (a round glass button with `symbol`), `stack` (a glass capsule of `symbols` stacked), `address` (the address capsule: the page menu, the page's host, and reload), `host` (the host alone, small, as when the bars have shrunk), `panel` (a glass card behind other items, with `cornerRadius`), `field` (the address field inside a panel), `toolbar` (`symbols` spread across a glass capsule, or across nothing when `glass` is false, from `symbolInsets`), or `bar` (a band in the page's own color).
         public var kind: String
         public var symbol: String?
         public var symbols: [String]?
@@ -65,6 +65,8 @@ public struct DeviceBrowserStyle: Codable, Equatable, Identifiable {
         public var coverViewport: Edges
         public var safeArea: Edges?
         public var coverSafeArea: Edges?
+        /// The system's status beside or above the page, where it isn't the `statusBar` row; without them, the `status` of the family's `fixedItemsByKey`.
+        public var items: [Item]?
     }
 
     /// The devices one arrangement of bars serves: templates by `id`, or else by `kind`.
@@ -76,7 +78,7 @@ public struct DeviceBrowserStyle: Codable, Equatable, Identifiable {
         public var keys: [String]?
         /// `row` across the top of the screen, `tablet` a tablet's row, or `column`, where the device's status shows in an item of its own.
         public var statusBar: String
-        /// Whether the browser draws no status row of its own, its items showing the status instead (`clock`, `wifi`); a web view keeps the `statusBar` row.
+        /// Whether the browser draws no status row of its own, its items showing the status instead (`clock`, `wifi`); a web view without `items` keeps the `statusBar` row.
         public var hidesBrowserStatusBar: Bool?
         /// Whether the bars sit on a band in the page's own color rather than over it.
         public var tintsBar: Bool?
@@ -169,7 +171,11 @@ struct DeviceScreen: Equatable {
     var items: [Item]
     /// The status bar's row, or nil when an item shows the status (`status`) or the screen has none.
     var statusBar: CGRect?
+    /// Whether an app's web view fills the screen, whose page scrolls on under the status bar.
+    var isWebView = false
     var tintsBar = false
+    /// Whether the status bar is an iPad's row.
+    var isPad = false
     /// The rectangle of the app's half in a split view, around which the other half shows another app.
     var appRect: CGRect?
     /// Whether the state has bars that shrink as the user scrolls down.
@@ -228,8 +234,10 @@ struct DeviceScreen: Equatable {
         }
         if mode == .webView {
             let webView = key.flatMap { family.webViewOverrides?[$0] } ?? family.webView
+            // The system's own status, which a folded Duo shows beside a web view as beside a browser.
+            let status = (webView.items ?? (key.flatMap { family.fixedItemsByKey?[$0] } ?? []).filter { $0.kind == "status" }).map { Item(item: $0, rect: Self.rect(of: $0.frame, in: size, statusHeight: statusHeight)) }
             var screen = DeviceScreen(viewport: rect(covers ? webView.coverViewport : webView.viewport), safeArea: insets(webView.safeArea), coverSafeArea: insets(webView.coverSafeArea),
-                                      items: [], statusBar: statusBar, tintsBar: false)
+                                      items: status, statusBar: webView.items == nil ? statusBar : nil, isWebView: true, tintsBar: false, isPad: template.kind == "tablet")
             // A web view has no browser bars to measure: `svh` and `lvh` both read the full screen height, apart from the viewport (`dvh`).
             if family.viewportUnits == true {
                 screen.smallHeight = size.height
@@ -241,7 +249,7 @@ struct DeviceScreen: Equatable {
         let state = collapsed ? states["collapsed"] ?? expanded : expanded
         let items = (state.items + (key.flatMap { family.fixedItemsByKey?[$0] } ?? [])).map { Item(item: $0, rect: Self.rect(of: $0.frame, in: size, statusHeight: statusHeight)) }
         var screen = DeviceScreen(viewport: rect(state.viewport), safeArea: insets(state.safeArea), coverSafeArea: insets(state.coverSafeArea ?? state.safeArea), items: items,
-                                  statusBar: family.hidesBrowserStatusBar == true ? nil : statusBar, tintsBar: family.tintsBar == true, canCollapse: states["collapsed"] != nil)
+                                  statusBar: family.hidesBrowserStatusBar == true ? nil : statusBar, tintsBar: family.tintsBar == true, isPad: template.kind == "tablet", canCollapse: states["collapsed"] != nil)
         // `svh` is the expanded state's viewport and `lvh` the collapsed one's, whichever state shows; with the bars at the top `lvh` is the screen below the status bar, or all of it with `viewport-fit=cover`.
         if family.viewportUnits == true, let collapsedState = states["collapsed"] {
             let layoutRule = family.layout(of: layout).flatMap { $0.sameAs.flatMap { other in family.layouts.first { $0.id == other } } ?? $0 }

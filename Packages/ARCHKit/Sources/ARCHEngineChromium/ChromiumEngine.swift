@@ -586,7 +586,7 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
             documentCoversViewport = report.cover
             applyDeviceSafeArea()
         }
-        reportDevicePage(EngineDevicePage(topColor: report.top, bottomColor: report.bottom, scrollY: report.y, scrolledByUser: report.user,
+        reportDevicePage(EngineDevicePage(topColor: report.top, bottomColor: report.bottom, topBarColor: report.topBar, bottomBarColor: report.bottomBar, leftBarColor: report.leftBar, rightBarColor: report.rightBar, backgroundColor: report.background, scrollY: report.y, scrolledByUser: report.user,
                                           coversViewport: documentCoversViewport, document: deviceDocument))
     }
 
@@ -1194,7 +1194,11 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
             applyDeviceSafeArea()
         }
         deviceDocument += 1
-        if deviceEmulation != nil { reportDevicePage(EngineDevicePage(topColor: devicePage.topColor, bottomColor: devicePage.bottomColor, document: deviceDocument)) }
+        if deviceEmulation != nil {
+            // The new document keeps the last one's colors until it reports its own, which it does once it is read, before its images load. The last one's bars are gone with it.
+            reportDevicePage(EngineDevicePage(topColor: devicePage.topColor, bottomColor: devicePage.bottomColor, backgroundColor: devicePage.backgroundColor, document: deviceDocument))
+            watchDevicePage()
+        }
         uiDelegate?.webContents(self, didCommitDocumentAt: URL(engineString: url))
     }
     public func cefBrowserDidFinishLoadingDocument() {

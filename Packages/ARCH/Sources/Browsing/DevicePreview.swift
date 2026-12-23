@@ -96,10 +96,21 @@ final class DevicePreviewModel: ObservableObject {
         }
     }
 
-    /// The page's report as the preview draws it: the colors, whether it has scrolled at all (`scrollY` is 1 then, else 0) and the viewport meta tag. Scrolling further changes nothing here, so a scroll redraws only what moves.
+    /// The page's report as the preview draws it: the colors, how far it has scrolled in three steps (`show()`) and the viewport meta tag.
     @Published private(set) var page = EngineDevicePage()
     /// How far the bars have shrunk, 0 expanded to 1 shrunk: follows the user's scroll (`curve`) and settles to one end. The page's viewport and the emulation follow it too.
-    @Published private(set) var progress = 0.0
+    @Published private(set) var progress = 0.0 {
+        didSet { show() }
+    }
+    /// The scroll, in CSS pixels, that brings the page's content behind the middle of the status row, with the bars expanded and shrunk; nil without a row.
+    var statusReach: StatusReach? {
+        didSet { if statusReach != oldValue { show() } }
+    }
+
+    struct StatusReach: Equatable {
+        var expanded: Double
+        var collapsed: Double
+    }
     @Published private(set) var motion = Motion.settle
     @Published private(set) var inspectorIsOpen = false
     /// Whether the system asks for less motion: the bars then change state without animating.
@@ -108,6 +119,9 @@ final class DevicePreviewModel: ObservableObject {
     private var poll: AnyCancellable?
     /// The last report as received, for the scroll that each report adds.
     private var report = EngineDevicePage()
+    /// The colors the page had at its viewport's top at the scrolls it passed, by `topStep` CSS pixels: what now lies further up, behind the status row, where the page's script cannot look.
+    private var tops: [Int: String] = [:]
+    private static let topStep = 4.0
     private var lastWasDown = false
     /// The user's scroll since the bars last changed, for reduced motion.
     private var pending = 0.0
@@ -148,6 +162,7 @@ final class DevicePreviewModel: ObservableObject {
 
     private func restart() {
         report = EngineDevicePage()
+        tops = [:]
         if page != EngineDevicePage() { page = EngineDevicePage() }
         reset()
     }
@@ -156,6 +171,7 @@ final class DevicePreviewModel: ObservableObject {
     func reset() {
         settleItem?.cancel()
         pending = 0
+        tops = [:]
         if motion != .jump { motion = .jump }
         distance = 0
         if progress != 0 { progress = 0 }
@@ -164,11 +180,12 @@ final class DevicePreviewModel: ObservableObject {
     func receive(_ next: EngineDevicePage) {
         let previous = report
         report = next
-        var shown = next
-        shown.scrollY = next.scrollY > 0 ? 1 : 0
-        shown.scrolledByUser = false
-        shown.document = 0
-        if shown != page { page = shown }
+        if next.document != previous.document || next.backgroundColor != previous.backgroundColor { tops = [:] }
+        // What the scroll passed over since the last report may have changed: only the newest colors count.
+        let from = Int(previous.scrollY / Self.topStep), to = Int(next.scrollY / Self.topStep)
+        if abs(to - from) > 1 { tops = tops.filter { $0.key <= min(from, to) || $0.key >= max(from, to) } }
+        tops[to] = next.topColor
+        show()
         // A new document starts over at the top, with the bars expanded.
         if next.document != previous.document {
             reset()
@@ -182,6 +199,23 @@ final class DevicePreviewModel: ObservableObject {
         guard next.scrolledByUser else { return }
         let delta = next.scrollY - previous.scrollY
         if delta != 0 { follow(delta) }
+    }
+
+    /// Publishes the report as the preview draws it. The scroll is 0 at the top, 1 a little below it and 2 once the page's content lies behind the middle of the status row, so that a scroll does not redraw the bars at each step.
+    private func show() {
+        let reach = statusReach.map { $0.expanded + ($0.collapsed - $0.expanded) * min(1, max(0, progress)) } ?? 30
+        var shown = report
+        shown.scrollY = report.scrollY <= 0 ? 0 : report.scrollY < reach ? 1 : 2
+        if shown.scrollY == 2, reach > 0 { shown.topColor = topColor(at: report.scrollY - reach) ?? report.topColor }
+        shown.scrolledByUser = false
+        shown.document = 0
+        if shown != page { page = shown }
+    }
+
+    /// The page's color at `offset` CSS pixels from its top, from the nearest scroll passed within 60 before it; nil where the scroll jumped over it.
+    private func topColor(at offset: Double) -> String? {
+        let step = Int(offset / Self.topStep)
+        return (0...Int(60 / Self.topStep)).lazy.compactMap { self.tops[step - $0] }.first
     }
 
     /// Moves the bars with the user's scroll, `delta` CSS pixels more: every small step counts, and the bars follow the whole scroll. Where they stop is up to `quiet` after the last step.
@@ -326,12 +360,22 @@ struct DeviceSimulationSpace: ViewModifier {
                         if let layout, let template, let orientation {
                             DeviceBrowserView(screen: self.screen(template, orientation, collapsed: false), collapsedScreen: self.screen(template, orientation, collapsed: true), progress: model.progress,
                                               style: settings.style, page: model.page, host: tab.url?.host() ?? "", canGoBack: tab.canGoBack, canGoForward: tab.canGoForward,
-                                              corners: frame == nil ? settings.screenCorners : DeviceLayout.uniform(0), expand: { model.settle(to: false) })
+                                              corners: frame == nil ? settings.screenCorners : DeviceLayout.uniform(0), marks: template.statusMarks, expand: { model.settle(to: false) })
                                 .frame(width: orientation.screen.width, height: orientation.screen.height)
                                 .scaleEffect(layout.scale, anchor: .topLeading)
                                 .frame(width: layout.screen.width, height: layout.screen.height, alignment: .topLeading)
                                 .offset(x: layout.screen.minX, y: layout.screen.minY)
                                 .animation(model.motion.animation, value: model.progress)
+                            if frame == nil, let camera = settings.camera {
+                                DeviceCamera(camera: camera, screen: template.portrait.screen, isLandscape: settings.showsLandscape, isReversed: settings.showsReversed)
+                                    .fill(.black)
+                                    .frame(width: orientation.screen.width, height: orientation.screen.height)
+                                    .scaleEffect(layout.scale, anchor: .topLeading)
+                                    .frame(width: layout.screen.width, height: layout.screen.height, alignment: .topLeading)
+                                    .offset(x: layout.screen.minX, y: layout.screen.minY)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
                         }
                     }
                     .overlay(alignment: .topLeading) {
@@ -383,6 +427,7 @@ struct DeviceSimulationSpace: ViewModifier {
                     .onChange(of: settings.shownLayoutID) { _, _ in model.reset() }
                     .onChange(of: settings.templateID) { _, _ in model.reset() }
                     .onChange(of: settings.barsKey) { _, _ in model.reset() }
+                    .onChange(of: statusReach(template, orientation), initial: true) { _, reach in model.statusReach = reach }
                     .onChange(of: reduceMotion, initial: true) { _, reduces in model.reducesMotion = reduces }
             }
         }
@@ -417,9 +462,24 @@ struct DeviceSimulationSpace: ViewModifier {
                              key: settings.barsKey, app: settings.appRect, isReversed: settings.showsReversed)
     }
 
-    /// Where the live page's host lies when it reaches beyond the viewport; nil when it lies on the viewport (an app's web view, a style without bars).
+    /// How far a scroll brings the page behind the status row's marks, in each state of the bars.
+    private func statusReach(_ template: DeviceTemplate?, _ orientation: DeviceTemplate.Orientation?) -> DevicePreviewModel.StatusReach? {
+        guard let template, let orientation else { return nil }
+        func reach(_ collapsed: Bool) -> Double? {
+            let screen = screen(template, orientation, collapsed: collapsed)
+            return screen.statusBar.map { screen.viewport.minY - $0.minY - (template.statusMarks?.time.y ?? DeviceStatusRow.middle($0.height)) }
+        }
+        guard let expanded = reach(false) else {
+            // A web view's status in items over the page counts from the default; a screen without any shows the color at the page's edge.
+            let screen = screen(template, orientation, collapsed: false)
+            return screen.isWebView && screen.viewport.minY > 0 ? nil : DevicePreviewModel.StatusReach(expanded: 0, collapsed: 0)
+        }
+        return DevicePreviewModel.StatusReach(expanded: expanded, collapsed: reach(true) ?? expanded)
+    }
+
+    /// Where the live page's host lies when it reaches beyond the viewport; nil when it lies on the viewport (a style without bars).
     private func liveDisplay(of screen: DeviceScreen, size: CGSize) -> CGRect? {
-        screen.drawsBarItems ? screen.liveDisplay(in: size) : nil
+        screen.extendsPage ? screen.liveDisplay(in: size) : nil
     }
 
     /// The user agent and width for tools that share the page's view; the engine ignores the rest.
@@ -510,32 +570,23 @@ struct DevicePageColor: Equatable {
 
     var color: Color { Color(.sRGB, red: red / 255, green: green / 255, blue: blue / 255) }
 
-    /// Relative luminance, 0 for black to 1 for white.
-    var luminance: Double {
-        func linear(_ value: Double) -> Double {
-            let v = value / 255
-            return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
-    }
-
-    /// The bars' glass over this color in `tone`.
-    func glass(_ tone: DeviceBrowserStyle.Glass.Tone) -> DevicePageColor {
-        func channel(_ value: Double) -> Double { min(255, max(0, tone.base + tone.slope * value)) }
-        return DevicePageColor(red: channel(red), green: channel(green), blue: channel(blue))
-    }
+    /// Whether the device draws dark marks over this color. Measured over 20 colors in the side area of iPhone Duo on iOS 27.1: white up to 0.39 of the encoded red, green, and blue weighed for brightness, black from 0.41.
+    var isLight: Bool { (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255 > 0.4 }
 
     /// Dark marks on a light color, white ones on a dark color.
-    var foreground: Color { luminance > 0.3 ? Color.black.opacity(0.86) : Color.white }
+    var foreground: Color { isLight ? .black : .white }
 }
 
 extension DeviceScreen {
-    /// Whether the screen has items besides the status bar, which the page's content beside the viewport shows behind.
-    var drawsBarItems: Bool { items.contains { $0.item.kind != "status" } }
+    /// Whether the screen has a browser's items besides the system's status.
+    var drawsBarItems: Bool { !isWebView && items.contains { $0.item.kind != "status" } }
 
-    /// The area the live page's host covers in a screen of `size` points: the viewport's width and x, filling its app's half, or the screen, vertically, so that the device's native glass lies over the live page. The measured `viewport` stays the page's logical viewport. Just the viewport without bar items.
+    /// Whether the page goes on above and below its viewport, under a browser's items or a web view's status bar.
+    var extendsPage: Bool { drawsBarItems || isWebView }
+
+    /// The area the live page's host covers in a screen of `size` points: the viewport's width and x, filling its app's half, or the screen, vertically, so that the device's native glass lies over the live page. The measured `viewport` stays the page's logical viewport. Just the viewport where the page ends there.
     func liveDisplay(in size: CGSize) -> CGRect {
-        guard drawsBarItems else { return viewport }
+        guard extendsPage else { return viewport }
         let area = appRect ?? CGRect(origin: .zero, size: size)
         return CGRect(x: viewport.minX, y: area.minY, width: viewport.width, height: area.height).union(viewport)
     }
@@ -606,12 +657,24 @@ struct DeviceBrowserView: View, Animatable {
     let canGoForward: Bool
     /// The screen's corner radii in the screen's own unscaled points; zero inside a frame.
     let corners: RectangleCornerRadii
+    /// Where the status row's marks lie on a phone that was measured.
+    let marks: DeviceTemplate.StatusMarks?
     let expand: () -> Void
+    private var status: DeviceStatus { DeviceStatus() }
     @Environment(\.colorScheme) private var colorScheme
 
-    private var top: DevicePageColor { DevicePageColor(css: page.topColor) ?? .white }
-    private var bottom: DevicePageColor { DevicePageColor(css: page.bottomColor) ?? top }
-    private var tone: DeviceBrowserStyle.Glass.Tone? { style.map { colorScheme == .dark ? $0.glass.dark : $0.glass.light } }
+    private var background: DevicePageColor { DevicePageColor(css: page.backgroundColor) ?? .white }
+    private var topBar: DevicePageColor? { DevicePageColor(css: page.topBarColor) }
+    private var bottomBar: DevicePageColor? { DevicePageColor(css: page.bottomBarColor) }
+    /// The color beside the page, under the time and the buttons there: a bar fixed at the page's edge on that side, such as its own sidebar, which reaches on to the screen's edge in a browser, or the page's background.
+    private func side(left: Bool) -> DevicePageColor { (screen.drawsBarItems ? DevicePageColor(css: left ? page.leftBarColor : page.rightBarColor) : nil) ?? background }
+    /// The color behind the status bar and the items above the viewport: a bar fixed at the page's top, or what the page shows there. Where the live page reaches above its viewport, its own background shows there until its content scrolls under.
+    private var top: DevicePageColor {
+        // A web view's fixed bar stops at the viewport, and the page's script sees nothing above it: the background is the nearest to what scrolls there.
+        if screen.isWebView, screen.viewport.minY > 0, topBar != nil { return background }
+        return (screen.drawsBarItems ? topBar : nil) ?? (screen.extendsPage && page.scrollY < 2 && screen.viewport.minY > 0 ? background : DevicePageColor(css: page.topColor) ?? background)
+    }
+    private var bottom: DevicePageColor { (screen.drawsBarItems ? bottomBar : nil) ?? DevicePageColor(css: page.bottomColor) ?? background }
 
     var animatableData: Double {
         get { progress }
@@ -640,20 +703,30 @@ struct DeviceBrowserView: View, Animatable {
             let amount = shrunk
             let tracks = BarTrack.make(expanded: screen.items, collapsed: collapsedScreen.items)
             ZStack(alignment: .topLeading) {
-                // Beside the live page, above the viewport's bottom edge, the page's top color; below it, the page's bottom color. The live page's own area is left unpainted, so that the page itself shows there, under the items' glass.
+                // Around the live page, the page's background; around a page that ends at its viewport, its top color above and beside it and its bottom color below. The live page's own area is left unpainted, so that the page itself shows there, under the items' glass.
                 if let app = screen.appRect {
                     // In a split view the screen's rest is the other app's; the gap between the halves is drawn last, over everything.
                     otherApp(beside: app, in: proxy.size)
                 }
                 let live = Self.blend(screen.liveDisplay(in: proxy.size), collapsedScreen.liveDisplay(in: proxy.size), amount)
-                ScreenAroundPage(viewport: viewport, live: live, bounds: screen.appRect, below: false).fill(top.color, style: FillStyle(eoFill: false, antialiased: false))
-                ScreenAroundPage(viewport: viewport, live: live, bounds: screen.appRect, below: true).fill(bottom.color, style: FillStyle(eoFill: false, antialiased: false))
-                // A phone's status row over the scrolled live page: material and top color, faded at its bottom edge. Only where bar items make the page cover the row.
-                if let statusBar = screen.statusBar, screen.drawsBarItems, !screen.tintsBar, page.scrollY > 0, live.minY <= statusBar.minY + 0.5 {
-                    let hasTopToolbar = (amount < 0.5 ? screen : collapsedScreen).items.contains { $0.item.kind != "status" && $0.rect.minY < viewport.minY }
-                    let veilHeight = hasTopToolbar ? min(statusBar.height * 1.38, viewport.minY - statusBar.minY) : statusBar.height
+                ScreenAroundPage(viewport: viewport, live: live, bounds: screen.appRect, below: false).fill((screen.extendsPage ? background : top).color, style: FillStyle(eoFill: false, antialiased: false))
+                ScreenAroundPage(viewport: viewport, live: live, bounds: screen.appRect, below: true).fill((screen.extendsPage ? background : bottom).color, style: FillStyle(eoFill: false, antialiased: false))
+                // The page's own sidebar, or its background, goes on beside the page for the screen's full height.
+                let area = screen.appRect ?? CGRect(origin: .zero, size: proxy.size)
+                side(left: true).color.frame(width: max(0, viewport.minX - area.minX), height: area.height).offset(x: area.minX, y: area.minY)
+                side(left: false).color.frame(width: max(0, area.maxX - viewport.maxX), height: area.height).offset(x: viewport.maxX, y: area.minY)
+                // A bar fixed at the page's edge reaches the screen's edge, over the live page's content.
+                if screen.drawsBarItems {
+                    Group {
+                    if let topBar { topBar.color.frame(width: live.width, height: max(0, viewport.minY - live.minY)).offset(x: live.minX, y: live.minY) }
+                    if let bottomBar { bottomBar.color.frame(width: live.width, height: max(0, live.maxY - viewport.maxY)).offset(x: live.minX, y: viewport.maxY) }
+                    }
+                    .allowsHitTesting(false)
+                }
+                // A phone's status row over the scrolled live page: material and top color, faded at its bottom edge. Only where the page covers the row. A bar fixed at the top reaches over the row in a browser and on a page that covers the screen, not in another web view.
+                if let statusBar = screen.statusBar, screen.extendsPage, !screen.tintsBar, topBar == nil || (screen.isWebView && screen.viewport.minY > 0), page.scrollY > 0, live.minY <= statusBar.minY + 0.5 {
                     statusBackdrop
-                        .frame(width: statusBar.width, height: veilHeight)
+                        .frame(width: statusBar.width, height: statusBar.height)
                         .offset(x: statusBar.minX, y: statusBar.minY)
                     .allowsHitTesting(false)
                     .transition(.opacity)
@@ -663,7 +736,7 @@ struct DeviceBrowserView: View, Animatable {
                 }
                 // Over the items, since a tablet's band reaches under the status bar.
                 if let statusBar = screen.statusBar {
-                    DeviceStatusRow(height: statusBar.height, isTablet: screen.tintsBar, foreground: screen.tintsBar && colorScheme == .dark ? Color.white : top.foreground)
+                    DeviceStatusRow(height: statusBar.height, isPad: screen.isPad, app: screen.drawsBarItems ? "Safari" : nil, marks: marks, status: status, foreground: screen.tintsBar ? inkColor : top.foreground)
                         .frame(width: statusBar.width, height: statusBar.height)
                         .offset(x: statusBar.minX, y: statusBar.minY)
                 }
@@ -680,17 +753,18 @@ struct DeviceBrowserView: View, Animatable {
         .accessibilityHidden(true)
     }
 
-    /// One oversized glass panel, padded past the veil's bounds so its bevel is masked away, fading to clear at the bottom.
+    /// One oversized glass panel, padded past the veil's bounds so its bevel is masked away, fading to clear at the bottom. The device's veil only blurs, while the glass lightens what is dark, so the page's own color goes over it there.
     @ViewBuilder private var statusBackdrop: some View {
-        let glass = Group {
+        let glass = ZStack {
             if #available(macOS 26, *) {
                 Color.clear.glassEffect(.regular, in: Rectangle())
             } else {
                 Rectangle().fill(.regularMaterial)
             }
+            if !top.isLight { top.color.opacity(0.8) }
         }
         glass
-            .environment(\.colorScheme, top.luminance > 0.3 ? .light : .dark)
+            .environment(\.colorScheme, top.isLight ? .light : .dark)
             .padding(-20)
             .mask(
                 LinearGradient(
@@ -747,18 +821,15 @@ struct DeviceBrowserView: View, Animatable {
         .frame(width: limit)
     }
 
-    /// The color behind an item: the page's top color above the screen's middle, its bottom color below.
+    /// The color behind an item: the page's background beside the page, else the page's top color above the screen's middle and its bottom color below.
     private func backdrop(_ item: DeviceScreen.Item) -> DevicePageColor {
-        item.rect.midY < screen.viewport.midY ? top : bottom
+        if item.rect.midX < viewport.minX { return side(left: true) }
+        if item.rect.midX > viewport.maxX { return side(left: false) }
+        return item.rect.midY < screen.viewport.midY ? top : bottom
     }
 
-    /// The color of an item's marks over its glass.
-    private func inkColor(_ entry: DeviceScreen.Item) -> Color {
-        let backdrop = backdrop(entry)
-        let glass = tone.map { backdrop.glass($0) } ?? backdrop
-        // On iOS, the glass controls and address text stay white in dark mode, even over a white page.
-        return colorScheme == .dark ? Color.white : glass.foreground
-    }
+    /// The color of the marks over glass, which iOS keeps for the appearance over every page color, from white to pure blue.
+    private var inkColor: Color { colorScheme == .dark ? .white : .black }
 
     /// The item at `entry`'s place.
     private func placed<Content: View>(_ rect: CGRect, @ViewBuilder _ content: () -> Content) -> some View {
@@ -837,7 +908,7 @@ struct DeviceBrowserView: View, Animatable {
             let carried = track.content ?? from
             let contentRect = Self.blend(carried.rect, end, amount)
             let small = to.rect.height < 28
-            let marks = inkColor(from)
+            let marks = inkColor
             let startRadius = from.item.cornerRadius.map { CGFloat($0) } ?? from.rect.height / 2
             let radius = min(rect.height / 2, CGFloat(Self.blend(Double(startRadius), Double(end.height / 2), amount)))
             let corners: RoundedCornerStyle = radius >= rect.height / 2 - 0.5 ? .circular : .continuous
@@ -857,13 +928,7 @@ struct DeviceBrowserView: View, Animatable {
                     label.truncationMode(.middle)
                 }
                 .padding(.horizontal, textInset)
-                HStack {
-                    symbol("text.alignleft", size: 17, ink: marks, enabled: true)
-                    Spacer()
-                    symbol("arrow.clockwise", size: 17, ink: marks, enabled: true)
-                }
-                .padding(.horizontal, 16)
-                .opacity(early)
+                addressMarks(ink: marks).opacity(early)
             }
             .frame(width: contentRect.width, height: contentRect.height)
             .offset(x: contentRect.minX, y: contentRect.minY)
@@ -876,33 +941,27 @@ struct DeviceBrowserView: View, Animatable {
 
     @ViewBuilder private func itemView(_ entry: DeviceScreen.Item) -> some View {
         let item = entry.item
-        let ink = inkColor(entry)
+        let ink = screen.isWebView ? backdrop(entry).foreground : inkColor
         switch item.kind {
         case "status":
-            VStack(spacing: 10) {
-                Text(DeviceStatusRow.clock()).font(.system(size: 15, weight: .semibold)).monospacedDigit()
-                Image(systemName: "wifi").font(.system(size: 15, weight: .semibold))
-            }
-            .foregroundStyle(top.foreground)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            DeviceStatusColumn(status: status, foreground: backdrop(entry).foreground)
         case "clock":
             TimelineView(.everyMinute) { context in
-                Text(DeviceStatusRow.clock(context.date)).font(.system(size: 16, weight: .semibold)).monospacedDigit().fixedSize()
+                Text(status.time(context.date)).font(.system(size: 16, weight: .semibold)).monospacedDigit().fixedSize()
             }
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case "wifi":
-            Image(systemName: "wifi").font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(ink)
+            DeviceStatusRing(status: status, foreground: ink)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case "button":
             glassShape(Circle())
-                .overlay(symbol(item.symbol, size: 19, ink: ink, enabled: isEnabled(item.action)))
+                .overlay(symbol(item.symbol, size: 21.5, ink: ink, enabled: isEnabled(item.action)))
         case "stack":
             glassShape(Capsule())
                 .overlay(VStack(spacing: 0) {
-                    ForEach(item.symbols ?? [], id: \.self) { symbol($0, size: 19, ink: ink, enabled: true).frame(maxHeight: .infinity) }
-                })
+                    ForEach(item.symbols ?? [], id: \.self) { symbol($0, size: 21.5, ink: ink, enabled: true).frame(height: 54) }
+                }.fixedSize())
         case "address":
             glassShape(Capsule())
                 .overlay(addressContent(ink: ink, height: entry.rect.height))
@@ -933,10 +992,21 @@ struct DeviceBrowserView: View, Animatable {
         }
     }
 
-    private func symbol(_ name: String?, size: CGFloat, ink: Color, enabled: Bool) -> some View {
+    private func symbol(_ name: String?, size: CGFloat, weight: Font.Weight = .medium, ink: Color, enabled: Bool) -> some View {
         Image(systemName: name ?? "circle")
-            .font(.system(size: size, weight: .regular))
+            .font(.system(size: size, weight: weight))
             .foregroundStyle(enabled ? ink : ink.opacity(0.3))
+    }
+
+    /// The address capsule's page menu at the leading end and reload at the trailing end.
+    private func addressMarks(ink: Color) -> some View {
+        HStack {
+            PageMenuMark().fill(ink).frame(width: 16.4, height: 12.5)
+            Spacer()
+            symbol("arrow.clockwise", size: 16.5, ink: ink, enabled: true)
+        }
+        .padding(.leading, 17.2)
+        .padding(.trailing, 14)
     }
 
     /// The page menu at the leading end, the page's host in the middle, and reload at the trailing end.
@@ -947,12 +1017,7 @@ struct DeviceBrowserView: View, Animatable {
                 .foregroundStyle(ink)
                 .lineLimit(1)
                 .padding(.horizontal, 48)
-            HStack {
-                symbol("text.alignleft", size: 17, ink: ink, enabled: true)
-                Spacer()
-                symbol("arrow.clockwise", size: 17, ink: ink, enabled: true)
-            }
-            .padding(.horizontal, 16)
+            addressMarks(ink: ink)
         }
         .frame(height: height)
     }
@@ -969,7 +1034,7 @@ struct DeviceBrowserView: View, Animatable {
             if item.glass != false { glassShape(Capsule()) }
             GeometryReader { proxy in
                 ForEach(Array(symbols.enumerated()), id: \.offset) { index, name in
-                    symbol(name, size: 19, ink: ink, enabled: isEnabled(index < actions.count ? actions[index] : nil))
+                    symbol(name, size: 19, weight: .regular, ink: ink, enabled: isEnabled(index < actions.count ? actions[index] : nil))
                         .position(x: first + step * Double(index), y: proxy.size.height / 2)
                 }
             }
@@ -1021,47 +1086,125 @@ private struct ScreenAroundPage: Shape {
     }
 }
 
+/// The page menu's mark in the device's address bar: three lines, the last one shorter.
+private struct PageMenuMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        let line: CGFloat = 2, step = (rect.height - line) / 2
+        return Path { path in
+            for (index, share) in [1, 1, 0.69].enumerated() {
+                path.addRoundedRect(in: CGRect(x: rect.minX, y: rect.minY + step * CGFloat(index), width: rect.width * share, height: line), cornerSize: CGSize(width: 1, height: 1))
+            }
+        }
+    }
+}
+
+/// The camera's place on a simulated device without a frame image, in the device's upright screen: the cutout that the Simulator draws over the page. One that touches the screen's top edge is a notch, with small outward curves at that edge; any other is a capsule.
+struct DeviceCamera: Shape {
+    let camera: DeviceTemplate.Rect
+    /// The upright screen's size.
+    let screen: DeviceTemplate.Size
+    let isLandscape: Bool
+    let isReversed: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let box = CGRect(x: camera.x, y: camera.y, width: camera.width, height: camera.height)
+        let upright: Path
+        if camera.y > 0 {
+            upright = Path(roundedRect: box, cornerRadius: min(box.width, box.height) / 2, style: .circular)
+        } else {
+            let ear: CGFloat = 4.75, radius: CGFloat = 21
+            upright = Path { path in
+                path.move(to: CGPoint(x: box.minX, y: 0))
+                path.addArc(tangent1End: CGPoint(x: box.minX + ear, y: 0), tangent2End: CGPoint(x: box.minX + ear, y: box.maxY), radius: ear)
+                path.addArc(tangent1End: CGPoint(x: box.minX + ear, y: box.maxY), tangent2End: CGPoint(x: box.midX, y: box.maxY), radius: radius)
+                path.addArc(tangent1End: CGPoint(x: box.maxX - ear, y: box.maxY), tangent2End: CGPoint(x: box.maxX - ear, y: 0), radius: radius)
+                path.addArc(tangent1End: CGPoint(x: box.maxX - ear, y: 0), tangent2End: CGPoint(x: box.maxX, y: 0), radius: ear)
+                path.closeSubpath()
+            }
+        }
+        guard isLandscape else { return upright }
+        // Clockwise, the top edge goes to the right; counterclockwise, to the left.
+        return upright.applying(isReversed ? CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: screen.width) : CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: screen.height, ty: 0))
+    }
+}
+
 /// The device's status bar: the time at the leading end and the cellular, Wi-Fi, and battery marks at the trailing end, in the color that reads over the page's top color.
 struct DeviceStatusRow: View {
     let height: CGFloat
-    let isTablet: Bool
+    /// Whether the device is an iPad, whose row also has the date and the name of `app`.
+    let isPad: Bool
+    let app: String?
+    let marks: DeviceTemplate.StatusMarks?
+    let status: DeviceStatus
     let foreground: Color
 
-    /// The time now, as the device shows it.
-    static func clock(_ date: Date = Date()) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "h:mm"
-        return formatter.string(from: date)
-    }
+    /// The middle of a phone's marks in a row `height` high.
+    static func middle(_ height: CGFloat) -> CGFloat { min(height, 64) * 0.52 + 0.35 }
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            HStack(spacing: 0) {
-                Text(Self.clock(context.date))
-                    .font(.system(size: isTablet ? 12 : 17, weight: .semibold))
-                    .monospacedDigit()
-                    .fixedSize()
-                    .frame(minWidth: isTablet ? nil : 36.6, alignment: .center)
-                Spacer(minLength: 0)
-                HStack(spacing: isTablet ? 4 : 6) {
-                    if !isTablet {
-                        HStack(spacing: 2) {
-                            ForEach(0..<4, id: \.self) { _ in Circle().frame(width: 3.3, height: 3.3) }
-                        }
-                        .opacity(0.35)
-                        .padding(.top, 4)
-                    }
-                    Image(systemName: "wifi").font(.system(size: isTablet ? 12 : 15, weight: .semibold))
-                    Image(systemName: "battery.100").font(.system(size: isTablet ? 14 : 19, weight: .regular))
-                }
+            if isPad { pad(context.date) } else if height <= 20 { classic(context.date) } else { phone(status.time(context.date)) }
+        }
+        .foregroundStyle(foreground)
+    }
+
+    /// An iPad's row, as the Simulator shows it on iOS 27.0: the time with AM or PM, the date and the app's name.
+    private func pad(_ date: Date) -> some View {
+        HStack(spacing: 0) {
+            Group {
+                Text(status.padTime(date)).padding(.trailing, 11)
+                Text(DeviceStatus.day(date)).padding(.trailing, 11)
+                if let app { Text(app).fontWeight(.bold) }
             }
-            .foregroundStyle(foreground)
-            .padding(.leading, isTablet ? 20 : 55.7)
-            .padding(.trailing, isTablet ? 14 : 32.7)
-            .frame(height: isTablet ? height : min(height, 64), alignment: .center)
-            .offset(y: isTablet ? -1 : (min(height, 64) * 0.52 - height / 2))
-            .frame(maxHeight: .infinity, alignment: .center)
+            .offset(y: -0.5)
+            Spacer(minLength: 0)
+            DeviceWiFiMark(bars: status.wifiBars, foreground: foreground, size: 13.6).padding(.trailing, 4).offset(y: 0.5)
+            DeviceBatteryMark(status: status, foreground: foreground, width: 27, height: 12)
+        }
+        .font(.system(size: 14))
+        .lineLimit(1)
+        .padding(.leading, 25)
+        .padding(.trailing, 26)
+        .frame(height: height)
+        .offset(y: -0.25)
+    }
+
+    /// The 20-point row of an iPhone with a Home button, as the Simulator shows it on iOS 27.0: the signal, the carrier and Wi-Fi, the time in the middle, and the battery. Without cellular service the carrier leads the row.
+    private func classic(_ date: Date) -> some View {
+        ZStack {
+            HStack(spacing: 0) {
+                if status.cellularBars != nil {
+                    DeviceSignalMark(bars: status.cellularBars, foreground: foreground, size: 2.85).offset(y: 3.5).padding(.trailing, 4)
+                }
+                Text(verbatim: "Carrier").font(.system(size: 12)).fixedSize().padding(.trailing, 2.3)
+                DeviceWiFiMark(bars: status.wifiBars, foreground: foreground, size: 13.3).offset(y: -0.25)
+                Spacer(minLength: 0)
+                DeviceBatteryMark(status: status, foreground: foreground, width: 25)
+            }
+            .padding(.leading, 6.5)
+            .padding(.trailing, 5.5)
+            Text(status.padTime(date)).font(.system(size: 12, weight: .semibold)).fixedSize()
+        }
+        .frame(height: height)
+    }
+
+    /// The marks of iPhone 17 in iOS 27.0, from the nearer side of a screen `width` wide, for a phone without its own.
+    private static func marks(_ width: CGFloat, _ height: CGFloat) -> DeviceTemplate.StatusMarks {
+        let y = middle(height)
+        return DeviceTemplate.StatusMarks(time: .init(x: 74, y: y + 0.3, size: 17), signal: .init(x: width - 107.1, y: y + 5.5, size: 3.6),
+                                          wifi: .init(x: width - 79.2, y: y + 0.3, size: 17.2), battery: .init(x: width - 47, y: y, size: 29))
+    }
+
+    private func phone(_ time: String) -> some View {
+        GeometryReader { proxy in
+            let marks = marks ?? Self.marks(proxy.size.width, height)
+            Text(time).font(.system(size: marks.time.size, weight: .semibold)).monospacedDigit().fixedSize().position(x: marks.time.x, y: marks.time.y)
+            if let signal = marks.signal {
+                DeviceSignalMark(bars: status.cellularBars, foreground: foreground, size: signal.size)
+                    .position(x: signal.x, y: signal.y)
+            }
+            DeviceWiFiMark(bars: status.wifiBars, foreground: foreground, size: marks.wifi.size).position(x: marks.wifi.x, y: marks.wifi.y)
+            DeviceBatteryMark(status: status, foreground: foreground, width: marks.battery.size).position(x: marks.battery.x, y: marks.battery.y)
         }
     }
 }
