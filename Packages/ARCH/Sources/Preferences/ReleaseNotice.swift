@@ -39,11 +39,6 @@ public enum ReleaseNotice {
         guard automaticallyChecks else { return .skipAutomaticChecksOff }
         return sessionInProgress ? .skipSessionInProgress : .check
     }
-
-    /// Whether `decision` starts a check.
-    public static func allowsCheck(automaticallyChecks: Bool, sessionInProgress: Bool) -> Bool {
-        decision(automaticallyChecks: automaticallyChecks, sessionInProgress: sessionInProgress) == .check
-    }
 }
 
 /// Keeps the app registered for remote notifications while sync or the release notice needs them, so that one turning off does not unregister the other.

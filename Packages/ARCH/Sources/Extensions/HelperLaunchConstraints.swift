@@ -39,10 +39,6 @@ struct HelperLaunchConstraints: Equatable {
         guard !conditions.isEmpty else { return nil }
     }
 
-    init(conditions: [Condition]) {
-        self.conditions = conditions
-    }
-
     /// The members of the requirements: each of an `$or-array`, or the requirements as one member.
     private static func conditions(in requirements: [String: ConstraintNode]) -> [Condition] {
         guard requirements.keys.contains("$or-array") else { return [condition(requirements)] }

@@ -31,10 +31,13 @@ extension WebKitWebContents {
 }
 
 enum WebKitBlockingRules {
-    /// A store apart from the default one, in the temporary folder, so that compiled rules do not outlast the launch.
+    /// A store apart from the default one, in the temporary folder. Rules still set when Arch quit stay there under random names that nothing reads again, so its first use in a launch deletes them.
     static let store: WKContentRuleListStore? = {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("ARCHBlockingRules", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for rules in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: rules)
+        }
         return WKContentRuleListStore(url: folder)
     }()
 }

@@ -216,8 +216,10 @@ def openai(args):
 
 
 def changed_files():
-    return set(subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", "."],
-                              cwd=changeset.ROOT, check=True, capture_output=True, text=True).stdout.splitlines())
+    """Git's status line of each file that differs from the last commit, with its contents, which alone show a further edit to a file that had changed before."""
+    lines = subprocess.run(["git", "status", "--porcelain", "--untracked-files=all", "--", "."],
+                           cwd=changeset.ROOT, check=True, capture_output=True, text=True).stdout.splitlines()
+    return {(line, path.read_bytes() if (path := changeset.ROOT / line[3:]).is_file() else None) for line in lines}
 
 
 def codex(args):
@@ -237,7 +239,7 @@ def codex(args):
             result = subprocess.run(command, cwd=changeset.ROOT, stdin=nothing)
     if result.returncode != 0:
         fail(f"codex exec ended with status {result.returncode}")
-    changed = changed_files() - before
+    changed = {line for line, _ in before ^ changed_files()}
     outside = sorted(line for line in changed if (changeset.ROOT / line[3:]).resolve() not in paths)
     if outside:
         fail(f"Codex changed files outside the pending changesets: {outside}; review and revert them")

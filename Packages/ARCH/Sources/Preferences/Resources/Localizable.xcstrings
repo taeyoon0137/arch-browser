@@ -661,16 +661,6 @@
         }
       }
     },
-    "A web extension." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹 확장 프로그램입니다."
-          }
-        }
-      }
-    },
     "About Arch" : {
       "localizations" : {
         "ko" : {

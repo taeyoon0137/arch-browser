@@ -1095,13 +1095,8 @@ public final class PluginManager: ObservableObject {
         return lead.package.kind == .webExtension ? nil : localized("Only the two packages of a pair install together.")
     }
 
-    /// Installs both staged versions of a pair as one new plugin with the parts of `grant` that each manifest asks for: the first as a new plugin, then the second as its version for its engine (`install(_:grant:isEnabled:asVersionOf:for:)`). When the second fails, the first is removed again, and the second's package stays staged, so that the review can try again or discard both. Throws `PluginError.invalidPackage` with `pairInstallRefusal(for:)`'s reason, and as `install(_:grant:isEnabled:asVersionOf:for:)` throws.
-    @discardableResult
-    public func installPair(_ versions: [PluginStagedVersion], grant: PluginGrant, isEnabled: Bool) throws -> PluginID {
-        try installPair(versions, grants: [grant, grant], isEnabled: isEnabled)
-    }
-
-    /// `installPair(_:grant:isEnabled:)` with a grant for each version, in the versions' order, as a copy from another Persona brings them.
+    /// Installs both staged versions of a pair as one new plugin each with the parts of its grant that its manifest asks for: the first as a new plugin, then the second as its version for its engine (`install(_:grant:isEnabled:asVersionOf:for:)`). When the second fails, the first is removed again, and the second's package stays staged, so that the review can try again or discard both. Throws `PluginError.invalidPackage` with `pairInstallRefusal(for:)`'s reason, and as `install(_:grant:isEnabled:asVersionOf:for:)` throws.
+    /// The grants come in the versions' order, as a copy from another Persona brings them.
     @discardableResult
     public func installPair(_ versions: [PluginStagedVersion], grants: [PluginGrant], isEnabled: Bool) throws -> PluginID {
         if let refusal = pairInstallRefusal(for: versions) { throw PluginError.invalidPackage(refusal) }
@@ -1891,7 +1886,7 @@ public final class PluginManager: ObservableObject {
             let grant = installed.grant
             // Only a plugin that reaches its sites `whenInvoked` needs the tab, whose access its addresses need.
             let tab = grant.siteAccess == .whenInvoked ? eventTab(event) : nil
-            var view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) }))
+            var view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) }))
             if excludesAI(view.previousURL, for: grant) { view.previousURL = nil }
             if installed.runsHooks, ai != nil {
                 steps.append(hookStep(for: installed.id, view: view, tab: event.tab?.id, document: Self.document(of: event)))

@@ -107,11 +107,6 @@ public final class WebExtensionRuntime: ObservableObject, PluginRuntime {
         nativeMessaging = NativeMessaging(links: hostLinks)
     }
 
-    /// `nativeMessagingHosts` is the folder of the host manifests that name the native apps extensions may reach, without links to other browsers' manifests.
-    convenience init(persona: PersonaID, host: any WebExtensionHost, nativeMessagingHosts: URL) {
-        self.init(persona: persona, host: host, hostLinks: NativeMessagingHostLinks(directory: nativeMessagingHosts, folders: []))
-    }
-
     /// Reads a package's web extension manifest for the plugin system.
     public nonisolated func manifest(forPackageAt root: URL, source: URL) throws -> PluginManifest {
         try WebExtensionManifest(packageAt: root, source: source).manifest
@@ -644,8 +639,8 @@ extension WebExtensionRuntime: @preconcurrency EngineExtensionsDelegate {
             guard let loaded = loadedExtension(id, in: extensions), let kind = engineKind(of: extensions) else { return completion(false) }
             let installed = plugins.first { $0.id == loaded.id } ?? loaded
             let lead = plugins.first { $0.id == installed.id || $0.id == installed.counterpart } ?? installed
-            guard let requestable = WebExtensionManifest.runTimeAccess(of: installed),
-                  !requestable.permissions.contains("nativeMessaging") || installed.grant.permissions.contains(.nativeMessaging) else { return completion(false) }
+            guard let packageURL = installed.packageURL, let requestable = WebExtensionManifest.optionalPermissions(ofPackageAt: packageURL),
+                  !requestable.contains("nativeMessaging") || installed.grant.permissions.contains(.nativeMessaging) else { return completion(false) }
             var question = WebExtensionEnginePrompt.permissionsQuestion(messages: messages, extensionName: lead.manifest.name, version: installed.pairEngine, engine: kind)
             question.pluginID = lead.id
             host.ask(question, for: prompt.tab, completion: completion)

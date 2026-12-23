@@ -1,4 +1,4 @@
-// Spaces group sidebar tabs, and folders, which nest up to four levels (`FolderTree`), group tabs inside a space. Favorites are site shortcuts shared by all spaces; once opened, each keeps a tab of its own. Each space and favorite belongs to a Persona. `symbol` is an SF Symbol name.
+// Spaces group sidebar tabs, and folders, which nest up to four levels (`FolderTree`), group tabs inside a space. Favorites are site shortcuts shared by all spaces of the same Persona; once opened, each keeps a tab of its own. Each space and favorite belongs to a Persona. `symbol` is an SF Symbol name.
 import Foundation
 
 /// A named sidebar space with a symbol, tint, optional home page, and owning Persona.

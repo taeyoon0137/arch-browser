@@ -7,7 +7,7 @@ import ARCHEngine
 import Extensions
 import Foundation
 
-/// What closing a tab does, decided for every path that closes one (bookmark rule 4). Every close goes through `BrowserSession.closeTab(_:reason:)` or asks the page first through `requestCloseTab(_:)`, apart from `closeAgentTab(_:reason:)`, which forgets an agent's own tab, as `forget` does, and posts the `agent` reason; only Delete Tab chooses `close(remember: true)` itself.
+/// What closing a tab does, decided for every path that closes one (bookmark rule 4). Every close goes through `BrowserSession.closeTab(_:reason:)` or asks the page first through `requestCloseTab(_:)`, apart from `closeAgentTab(_:reason:)`, which forgets an agent's own tab, as `forget` does, and posts the `agent` reason; only Delete Tab and a deletion that sync brings choose `close(remember: true)` themselves.
 enum TabCloseAction: Equatable {
     /// The page closes, and the tab keeps its place, folder, and ID with a stand-in at its saved page, without page state. Nothing joins the closed list or the tab close log.
     case unload
@@ -18,7 +18,7 @@ enum TabCloseAction: Equatable {
     /// An unkept agent tab closes without a closed record or a tab close log entry.
     case forget
 
-    /// What a close for `reason` does to the tab: a pinned tab unloads, except that Delete Persona closes it into the closed list with the Persona's other tabs; a favorite's tab, the only tab outside a space's list, ends; and any other tab closes into the closed list, except one that only pointed at a file. Archiving reaches only unpinned tabs. An agent tab is forgotten on every path.
+    /// What a close for `reason` does to the tab: a pinned tab unloads, except that Delete Persona and a deletion that sync brings close it into the closed list; a favorite's tab, the only tab outside a space's list, ends; and any other tab closes into the closed list, except one that only pointed at a file. Archiving reaches only unpinned tabs. An agent tab is forgotten on every path.
     @MainActor static func of(_ tab: Tab, reason: TabCloseReason) -> TabCloseAction {
         if tab.agentOwnerID != nil { return .forget }
         if tab.spaceID == nil { return .end }
@@ -42,7 +42,7 @@ enum UnloadPressure {
 
 /// What keeps a tab that no window shows loaded whatever the hours or the memory pressure (bookmark rule 5): a call, a page the user is writing in, and a web app that posts notifications must not stop because the user looked elsewhere.
 enum UnloadExclusion: CaseIterable {
-    /// The page plays sound through an audio or video element in its document, or its media session reports playing. Both engines learn this from a media script that watches the document's elements (`WebKitAudibleScript`, the bridge's `kAudibleScript`), so sound from Web Audio or from an element outside the document keeps no tab loaded.
+    /// The page plays sound that is not muted, or its media session reports playing. The sound is the engine's own state where it reports one (`EngineWebContents.isAudible`). Elsewhere it comes from a media script that watches the audio and video elements in the document (`WebKitAudibleScript`, the bridge's `kAudibleScript`), so there sound from Web Audio or from an element outside the document keeps no tab loaded.
     case media
     /// A video of the page plays in the system's picture-in-picture window, also paused or muted, which unloading would close (`EngineWebContents.isInPictureInPicture`).
     case pictureInPicture

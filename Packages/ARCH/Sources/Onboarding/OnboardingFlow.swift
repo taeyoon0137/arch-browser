@@ -29,7 +29,7 @@ public enum OnboardingStep: Int, CaseIterable, Sendable {
     }
 }
 
-/// Where the user is in onboarding. Every step can be left for the next one without acting, and Skip Setup ends onboarding from any step.
+/// Where the user is in onboarding. Every step can be left for the next one without acting. Skip Setup ends onboarding from any step but the last, which Done ends.
 public struct OnboardingFlow: Equatable, Sendable {
     public private(set) var step: OnboardingStep
     /// Set once the last step's Done ends onboarding. Skip Setup ends it in `OnboardingView`, without the flow.

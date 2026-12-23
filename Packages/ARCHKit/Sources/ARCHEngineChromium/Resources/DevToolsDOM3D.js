@@ -67,7 +67,7 @@
     'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
     'border-top-width', 'border-right-width', 'border-bottom-width', 'border-left-width',
     'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
-    'background-color', 'visibility', 'opacity',
+    'background-color', 'visibility',
   ];
   // How far a point in front of the stage may come toward the viewer before the perspective flattens it.
   const perspective = 1800;

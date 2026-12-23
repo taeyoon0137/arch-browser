@@ -82,8 +82,6 @@ typedef NS_ENUM(NSInteger, ARCHCEFCookieSameSite) {
 @property (class, nonatomic, readonly) ARCHCEFRequestContext *globalContext;
 /// A context whose profile lives at `cachePath`, which must name a direct child of the root cache directory, with no traversal or symlink at the child itself. Nil for any other path or before the runtime initializes. Browsers can use it at once; cookie, storage, and permission calls wait, in order, until Chromium reports the context and its cookie store initialized.
 - (nullable instancetype)initWithCachePath:(NSString *)cachePath;
-/// A fresh independent request context with an empty cache path. All profile data stays in memory until its last browser and context are released. Nil before the runtime initializes.
-+ (nullable instancetype)createEphemeralContext NS_SWIFT_NAME(makeEphemeral());
 /// A fresh request context with a new off-the-record profile of `parent`'s profile and an empty cache path. Its cookies, site storage, caches, and permission answers stay in memory and are shared with neither `parent` nor another context. Extensions installed in `parent`'s profile run in its browsers when `parent` allows them off the record (`setExtension(_:incognitoEnabled:)`), using the state they keep in `parent`'s profile. Nil before the runtime initializes or while `parent` has no CEF context.
 + (nullable instancetype)createOffTheRecordContextOf:(ARCHCEFRequestContext *)parent NS_SWIFT_NAME(makeOffTheRecord(of:));
 - (instancetype)init NS_UNAVAILABLE;
@@ -137,8 +135,6 @@ typedef NS_ENUM(NSInteger, ARCHCEFExtensionPromptKind) {
 /// The folder it loads from.
 @property (nonatomic, readonly, copy) NSString *path;
 @property (nonatomic, readonly) BOOL isEnabled;
-/// Whether the extension runs in this profile's off-the-record profiles (`setExtension(_:incognitoEnabled:)`).
-@property (nonatomic, readonly) BOOL isIncognitoEnabled;
 @end
 
 /// An extension's action as it shows on one tab.
@@ -310,7 +306,7 @@ typedef NS_ENUM(NSInteger, ARCHCEFPopupDisposition) {
     ARCHCEFPopupDispositionWindow,
 };
 
-/// The referrer Chromium gives a link the user opens in a new tab, from the page's referrer policy and the link: none for a link with `rel="noreferrer"` or from a page whose policy sends none. Pass it to `initWithParentView:url:referrer:requestContext:pageScripts:delegate:` so that the new page gets the same referrer.
+/// The referrer Chromium gives a link the user opens in a new tab, from the page's referrer policy and the link: none for a link with `rel="noreferrer"` or from a page whose policy sends none. Pass it to `initWithParentView:url:referrer:requestContext:pageScripts:userStyleSheets:delegate:` so that the new page gets the same referrer.
 @interface ARCHCEFReferrer : NSObject
 - (instancetype)init NS_UNAVAILABLE;
 /// The referrer's address, empty when the link sends none.
@@ -744,20 +740,7 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 ///
 /// CEF creates and closes a browser on later tasks. The bridge keeps the object, and with it `parentView` and the view CEF adds, from creation until CEF has created the browser, and from `close` or `tryCloseWithCompletion:` until CEF has closed it, so the app may release the object at any time. Releasing an open browser that the app did not close closes it. CEF never closes the window that shows the browser.
 @interface ARCHCEFBrowser : NSObject
-/// Creates the browser in `requestContext`, whose profile the page loads in. The renderer runs `pageScripts` from the first document on.
-- (instancetype)initWithParentView:(NSView *)parentView
-                               url:(NSString *)url
-                    requestContext:(ARCHCEFRequestContext *)requestContext
-                       pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
-                          delegate:(id<ARCHCEFBrowserDelegate>)delegate;
-/// Creates the browser as above, and with a `referrer` it loads `url` with that referrer as its first navigation, from the browser process, so that the request's `Referer` and the new page's `document.referrer` are what the link's own page would have sent.
-- (instancetype)initWithParentView:(NSView *)parentView
-                               url:(NSString *)url
-                          referrer:(nullable ARCHCEFReferrer *)referrer
-                    requestContext:(ARCHCEFRequestContext *)requestContext
-                       pageScripts:(NSArray<ARCHCEFPageScript *> *)pageScripts
-                          delegate:(id<ARCHCEFBrowserDelegate>)delegate;
-/// Creates the browser as above, and every one of its documents takes `userStyleSheets`, the sources of style sheets of the user origin in order, from the first one on, where the engine has user style sheets (`supportsUserStyleSheets`).
+/// Creates the browser in `requestContext`, whose profile the page loads in. The renderer runs `pageScripts` from the first document on. With a `referrer` it loads `url` with that referrer as its first navigation, from the browser process, so that the request's `Referer` and the new page's `document.referrer` are what the link's own page would have sent. Every one of its documents takes `userStyleSheets`, the sources of style sheets of the user origin in order, from the first one on, where the engine has user style sheets (`supportsUserStyleSheets`).
 - (instancetype)initWithParentView:(NSView *)parentView
                                url:(NSString *)url
                           referrer:(nullable ARCHCEFReferrer *)referrer
@@ -890,9 +873,7 @@ typedef NS_ENUM(NSInteger, ARCHCEFSignInContext) {
 - (BOOL)setContextMenuPasswordAutoFill:(BOOL)enabled NS_SWIFT_NAME(setContextMenuPasswordAutoFill(_:));
 /// Input that reaches the page as the user's own, through `CefBrowserHost`'s input calls, which hand it to Chromium's input pipeline as AppKit's events go: points are in the browser view, in points from its top-left corner. Each method returns NO and sends nothing before CEF has created the browser or after it has closed. A key that the page leaves unhandled goes no further: unlike the user's keys, it never reaches the app's menus.
 - (BOOL)sendMouseMoveTo:(NSPoint)point modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseMove(to:modifiers:));
-/// A press, with the primary button down, or a release of that button. `clickCount` counts the presses of a double or triple click from 1.
-- (BOOL)sendMouseClickAt:(NSPoint)point mouseUp:(BOOL)mouseUp clickCount:(NSInteger)clickCount modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseClick(at:mouseUp:clickCount:modifiers:));
-/// A press of `button`, held until its release, or that release, as `sendMouseClickAt:…` sends one for the primary button. A press of the right button fires the page's `contextmenu` event, as on a Mac.
+/// A press of `button`, held until its release, or that release. `clickCount` counts the presses of a double or triple click from 1. A press of the right button fires the page's `contextmenu` event, as on a Mac.
 - (BOOL)sendMouseButton:(ARCHCEFMouseButton)button at:(NSPoint)point mouseUp:(BOOL)mouseUp clickCount:(NSInteger)clickCount modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseButton(_:at:mouseUp:clickCount:modifiers:));
 /// A pointer move with `button` held, for a drag between its press and its release.
 - (BOOL)sendMouseDragTo:(NSPoint)point button:(ARCHCEFMouseButton)button modifiers:(ARCHCEFInputModifiers)modifiers NS_SWIFT_NAME(sendMouseDrag(to:button:modifiers:));

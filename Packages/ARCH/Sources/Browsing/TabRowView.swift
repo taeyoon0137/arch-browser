@@ -479,7 +479,6 @@ public final class CommandKeyState: ObservableObject {
     }
 }
 
-/// A button at the end of a tab or folder row, such as Close Tab or the way back to a pinned tab's saved page: Arch's small icon button (`ArchIconButton`), the same as a Space's options button and the agent panel's row buttons.
 /// The row's speaker, which observes only the tab's sound (`TabAudio`): it shows while the page plays sound and for a moment after, or while the tab is muted, and a click mutes or unmutes the tab. Its measured frame keeps the row's clicks from selecting the tab.
 private struct TabAudioButton: View {
     let tab: Tab
@@ -501,6 +500,7 @@ private struct TabAudioButton: View {
     }
 }
 
+/// A button at the end of a tab or folder row, such as Close Tab or the way back to a pinned tab's saved page: Arch's small icon button (`ArchIconButton`), the same as a Space's options button and the agent panel's row buttons.
 struct TabRowButton: View {
     let symbol: String
     let label: String

@@ -359,7 +359,7 @@ import Foundation
         return Self.displayTitle(customTitle: customTitle, suggestedTitle: suggestedTitle, title: name, url: url)
     }
 
-    /// `pageTitle` as `shownTitle` names the page: the extension's name in place of a title that only repeats the address of the extension's page. Renaming the tab to it restores the page's title, as renaming it to `pageTitle` does for any other page (`BrowserWindowModel.renameTab(_:to:)`). Sharing the page, Now Playing without the page's media metadata, and Use Current Page as Saved Page take it.
+    /// `pageTitle` as `shownTitle` names the page: the extension's name in place of a title that only repeats the address of the extension's page. Renaming the tab to it restores the page's title, as renaming it to `pageTitle` does for any other page (`BrowserWindowModel.renameTab(_:to:)`). Sharing the page, Now Playing without the page's media metadata, and Use Current Page as Saved Page on a favorite's tab take it; on a pinned tab the command saves the page's own title (`currentPage`).
     var shownPageTitle: String { extensionPageName ?? pageTitle }
 
     /// The name of the web extension whose own page the tab shows (`extensionName`), while the page's title only repeats its address; nil otherwise.

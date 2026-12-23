@@ -282,7 +282,7 @@ class DevToolsCommandClient : public CefClient, public CefLifeSpanHandler, publi
 @interface ARCHCEFRequestContext ()
 /// Creates the object before CEF has a context for it.
 - (instancetype)initWithoutContext;
-/// Creates independent storage at the validated profile path, or in memory for an empty path.
+/// Creates independent storage at the validated profile path.
 - (nullable instancetype)initWithProfilePath:(NSString *)profile;
 /// Runs the calls that waited for Chromium to initialize the context, in order. Later calls run at once.
 - (void)runWaitingCalls;
@@ -418,13 +418,6 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
     return [self initWithProfilePath:profile];
 }
 
-+ (instancetype)createEphemeralContext {
-    if (!gInitialized) {
-        return nil;
-    }
-    return [[self alloc] initWithProfilePath:@""];
-}
-
 + (instancetype)createOffTheRecordContextOf:(ARCHCEFRequestContext *)parent {
     CefRefPtr<CefRequestContext> parentContext = parent.cefContext;
     if (!gInitialized || !parentContext) {
@@ -451,7 +444,6 @@ class ContextReadiness : public TabRequestHandler, public CefCompletionCallback 
         return nil;
     }
     _waitingCalls = [NSMutableArray array];
-    // An empty cache path creates an independent in-memory profile. Never use the global context for private storage.
     CefRequestContextSettings settings;
     CefString(&settings.cache_path) = profile.UTF8String;
     CefRefPtr<ContextReadiness> readiness = new ContextReadiness(self);

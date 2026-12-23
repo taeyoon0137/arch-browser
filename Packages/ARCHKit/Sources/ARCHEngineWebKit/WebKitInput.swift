@@ -170,9 +170,6 @@ final class WebKitInput: EngineInput {
         keyDowns.setObject(webView, forKey: event)
     }
 
-    /// The sent key downs that WebKit or a caller still holds.
-    static var sent: [NSEvent] { keyDowns.keyEnumerator().allObjects.compactMap { $0 as? NSEvent } }
-
     /// Runs the editing command of a sent key down that WebKit handed back, the page having left it unhandled, as the Edit and Format menus would for the user's key: Select All, Copy, Cut, Paste, Undo, and Redo through the web view's responder actions, and Bold, Italic, and Underline as the editing commands of the page's focused document. Returns whether the key was one the input sent.
     @discardableResult static func end(_ event: NSEvent) -> Bool {
         guard let webView = keyDowns.object(forKey: event) else { return false }

@@ -259,11 +259,6 @@ public struct PluginGrant: Hashable, Sendable {
         sites.contains { $0.matches(url) }
     }
 
-    /// What the grant lets the plugin do, one sentence for each permission, in a fixed order, for each site, and, with `whenInvoked` and sites, for its site access.
-    public var summaries: [String] {
-        PluginPermission.allCases.filter(permissions.contains).map { $0 == .network ? networkSummary : $0.summary } + sites.map(\.accessSummary) + siteAccessSummaries
-    }
-
     public var networkSummary: String { localized("Send requests to \(network.map(\.description).joined(separator: ", "))") }
 
     /// The sentence of the site access after the sites' sentences, for `whenInvoked` with sites.
