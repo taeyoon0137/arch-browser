@@ -360,7 +360,7 @@ struct DeviceSimulationSpace: ViewModifier {
                         if let layout, let template, let orientation {
                             DeviceBrowserView(screen: self.screen(template, orientation, collapsed: false), collapsedScreen: self.screen(template, orientation, collapsed: true), progress: model.progress,
                                               style: settings.style, page: model.page, host: tab.url?.host() ?? "", canGoBack: tab.canGoBack, canGoForward: tab.canGoForward,
-                                              corners: frame == nil ? settings.screenCorners : DeviceLayout.uniform(0), marks: template.statusMarks, expand: { model.settle(to: false) })
+                                              corners: frame == nil ? settings.screenCorners : DeviceLayout.uniform(0), marks: template.statusMarks, isScreenshot: settings.showsScreenshotStatus, expand: { model.settle(to: false) })
                                 .frame(width: orientation.screen.width, height: orientation.screen.height)
                                 .scaleEffect(layout.scale, anchor: .topLeading)
                                 .frame(width: layout.screen.width, height: layout.screen.height, alignment: .topLeading)
@@ -659,8 +659,11 @@ struct DeviceBrowserView: View, Animatable {
     let corners: RectangleCornerRadii
     /// Where the status row's marks lie on a phone that was measured.
     let marks: DeviceTemplate.StatusMarks?
+    /// Whether the status bar shows a screenshot's fixed values in place of this Mac's.
+    let isScreenshot: Bool
     let expand: () -> Void
-    private var status: DeviceStatus { DeviceStatus() }
+    @ObservedObject var mac = MacStatus.shared
+    private var status: DeviceStatus { isScreenshot ? .screenshot : mac.status }
     @Environment(\.colorScheme) private var colorScheme
 
     private var background: DevicePageColor { DevicePageColor(css: page.backgroundColor) ?? .white }
@@ -751,6 +754,7 @@ struct DeviceBrowserView: View, Animatable {
             .clipShape(UnevenRoundedRectangle(cornerRadii: corners, style: .continuous))
         }
         .accessibilityHidden(true)
+        .task(id: isScreenshot) { if !isScreenshot { await mac.follow() } }
     }
 
     /// One oversized glass panel, padded past the veil's bounds so its bevel is masked away, fading to clear at the bottom. The device's veil only blurs, while the glass lightens what is dark, so the page's own color goes over it there.
@@ -1465,6 +1469,8 @@ struct DevicePreviewBar: View {
         ForEach(DeviceDisplayMode.allCases, id: \.self) { mode in
             Toggle(mode.title, isOn: Binding(get: { settings.displayMode == mode }, set: { if $0 { settings.displayMode = mode } }))
         }
+        Divider()
+        Toggle(localized("Screenshot Mode"), isOn: $settings.showsScreenshotStatus)
     }
 
     private var displayMenu: some View {
