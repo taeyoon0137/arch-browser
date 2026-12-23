@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Arch reads %@ in this folder" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch가 이 폴더의 %@ 파일을 읽습니다"
+          }
+        }
+      }
+    },
     "Arch's fonts, colors, controls, and icons in Chromium's developer tools" : {
       "localizations" : {
         "ko" : {
@@ -17,6 +27,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "변경 사항"
+          }
+        }
+      }
+    },
+    "Download It Yourself" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 받기"
+          }
+        }
+      }
+    },
+    "Frame" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "프레임"
           }
         }
       }
@@ -67,6 +97,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "수정 사항 보기"
+          }
+        }
+      }
+    },
+    "The %@ frame is a separate download from Apple." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 프레임은 Apple에서 따로 받아야 합니다."
           }
         }
       }
@@ -9341,42 +9381,12 @@
         }
       }
     },
-    "%@ has no frame yet. Apple offers its devices’ bezels under Product Bezels on Apple Design Resources." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@의 프레임이 아직 없습니다. Apple은 Apple Design Resources의 Product Bezels에서 기기 베젤을 제공합니다."
-          }
-        }
-      }
-    },
     "Address Bar: %@" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "주소 막대: %@"
-          }
-        }
-      }
-    },
-    "Arch draws %@ from the frames folder around the page." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arch가 프레임 폴더의 %@ 파일을 페이지 둘레에 그립니다."
-          }
-        }
-      }
-    },
-    "Arch reads %@ in the frames folder. Arch doesn’t include Apple’s bezels, because Apple’s license doesn’t allow Arch to share them." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arch는 프레임 폴더에서 %@ 파일을 읽습니다. Apple 사용권이 배포를 허용하지 않아 Arch에는 Apple 베젤이 들어 있지 않습니다."
           }
         }
       }

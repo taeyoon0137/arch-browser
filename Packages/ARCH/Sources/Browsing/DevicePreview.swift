@@ -1221,6 +1221,8 @@ struct DevicePreviewBar: View {
     var leadingClearance: CGFloat = 0
     @State private var showsFramePopover = false
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.archControlColors) private var colors
+    @Environment(\.colorScheme) private var colorScheme
     /// Whether the open popover is the automatic offer.
     @State private var offerIsShowing = false
 
@@ -1272,7 +1274,7 @@ struct DevicePreviewBar: View {
         HStack(spacing: 4) {
             if fit != .minimal {
                 Menu { deviceItems(template) } label: {
-                    ArchMenuLabel(template.name).help(localized("Device"))
+                    menuLabel(template.name, symbol: template.kind == "tablet" ? "ipad" : "iphone").help(localized("Device"))
                 }
                 .archMenu(size: .small)
                 .fixedSize()
@@ -1306,17 +1308,21 @@ struct DevicePreviewBar: View {
             if fit == .full {
                 if hasRotate(template) {
                     // Rotate Left turns the device counterclockwise and Rotate Right clockwise; the turn it shows is pressed, and pressing it again turns the device upright.
-                    ArchIconButton(symbol: "rotate.left", label: localized("Rotate Left"), size: .small, isOn: settings.isTurned(.counterclockwise)) {
+                    ArchIconButton(symbol: "rotate.left", label: localized("Rotate Left"), isOn: settings.isTurned(.counterclockwise)) {
                         settings.rotate(.counterclockwise)
                     }
                     .disabled(!settings.canRotate)
-                    ArchIconButton(symbol: "rotate.right", label: localized("Rotate Right"), size: .small, isOn: settings.isTurned(.clockwise)) {
+                    ArchIconButton(symbol: "rotate.right", label: localized("Rotate Right"), isOn: settings.isTurned(.clockwise)) {
                         settings.rotate(.clockwise)
                     }
                     .disabled(!settings.canRotate)
                 }
                 if !sharesPage {
-                    ArchIconButton(symbol: "iphone.gen3", label: localized("Device Frame"), size: .small, isOn: showsFramePopover) { showsFramePopover.toggle() }
+                    Button { showsFramePopover.toggle() } label: { titleWithArrow(localized("Frame")).foregroundStyle(.secondary) }
+                        .buttonStyle(.arch(.quiet, size: .small))
+                        .background(showsFramePopover ? colors.onFill(in: colorScheme) : .clear, in: RoundedRectangle(cornerRadius: ArchButtonSize.small.cornerRadius, style: .continuous))
+                        .help(localized("Device Frame"))
+                        .accessibilityLabel(localized("Device Frame"))
                         .popover(isPresented: $showsFramePopover, arrowEdge: .bottom) { framePopover(template) }
                 }
             } else {
@@ -1330,7 +1336,24 @@ struct DevicePreviewBar: View {
                 .accessibilityLabel(localized("Device Preview"))
                 .popover(isPresented: $showsFramePopover, arrowEdge: .bottom) { framePopover(template) }
             }
-            ArchIconButton(symbol: "xmark", label: localized("Close Device Preview"), size: .small) { settings.isOn = false }
+            ArchIconButton(symbol: "xmark", label: localized("Close Device Preview")) { settings.isOn = false }
+        }
+    }
+
+    /// A menu's title with an arrow that tells it from the plain text beside it, and for the device's own menu the device's symbol.
+    private func menuLabel(_ title: String, symbol: String? = nil) -> some View {
+        ArchMenuLabel {
+            HStack(spacing: 4) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).accessibilityHidden(true) }
+                titleWithArrow(title)
+            }
+        }
+    }
+
+    private func titleWithArrow(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Text(title)
+            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
         }
     }
 
@@ -1410,7 +1433,7 @@ struct DevicePreviewBar: View {
         Menu {
             zoomItems
         } label: {
-            ArchMenuLabel(scale.map(Self.percent) ?? localized("Fit")).help(localized("Scale"))
+            menuLabel(scale.map(Self.percent) ?? localized("Fit")).help(localized("Scale"))
         }
         .archMenu(size: .small)
         .fixedSize()
@@ -1432,7 +1455,7 @@ struct DevicePreviewBar: View {
         Menu {
             modeItems
         } label: {
-            ArchMenuLabel(modeTitle).help(localized("How the device is folded, or which half of its split screen has the page"))
+            menuLabel(modeTitle).help(localized("How the device is folded, or which half of its split screen has the page"))
         }
         .archMenu(size: .small)
         .fixedSize()
@@ -1448,7 +1471,7 @@ struct DevicePreviewBar: View {
         Menu {
             displayItems
         } label: {
-            ArchMenuLabel(settings.displayMode.title).help(localized("Show the page in the device\u{2019}s browser, or full screen in an app\u{2019}s web view"))
+            menuLabel(settings.displayMode.title).help(localized("Show the page in the device\u{2019}s browser, or full screen in an app\u{2019}s web view"))
         }
         .archMenu(size: .small)
         .fixedSize()
@@ -1466,7 +1489,7 @@ struct DevicePreviewBar: View {
         Menu {
             layoutItems
         } label: {
-            ArchMenuLabel(layoutTitle).help(localized("Where the device\u{2019}s browser puts its address bar"))
+            menuLabel(layoutTitle).help(localized("Where the device\u{2019}s browser puts its address bar"))
         }
         .archMenu(size: .small)
         .fixedSize()
@@ -1482,7 +1505,7 @@ struct DevicePreviewBar: View {
         Menu {
             styleItems
         } label: {
-            ArchMenuLabel(settings.style?.name ?? "").help(localized("The version of the device\u{2019}s browser that the preview draws"))
+            menuLabel(settings.style?.name ?? "").help(localized("The version of the device\u{2019}s browser that the preview draws"))
         }
         .archMenu(size: .small)
         .fixedSize()
@@ -1506,22 +1529,11 @@ struct DeviceFramePopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(localized("Device Frame")).font(.system(size: 13, weight: .semibold))
             Toggle(localized("Show Device Frame"), isOn: $settings.showsFrame)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 13))
-            if hasFrame {
-                Text(localized("Arch draws \(fileNames[0]) from the frames folder around the page."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                Text(localized("\(template.name) has no frame yet. Apple offers its devices\u{2019} bezels under Product Bezels on Apple Design Resources."))
-                    .font(.system(size: 12))
-                    .fixedSize(horizontal: false, vertical: true)
-                Button(Self.bezelsPage.host().map { $0 + Self.bezelsPage.path() } ?? Self.bezelsPage.absoluteString) { NSWorkspace.shared.open(Self.bezelsPage) }
-                    .buttonStyle(.arch(.link, size: .small))
-                Text(localized("Arch reads \(AppLocale.list(fileNames)) in the frames folder. Arch doesn\u{2019}t include Apple\u{2019}s bezels, because Apple\u{2019}s license doesn\u{2019}t allow Arch to share them."))
+            if !hasFrame {
+                Text(localized("The \(template.name) frame is a separate download from Apple."))
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1537,6 +1549,12 @@ struct DeviceFramePopover: View {
                 }
                 Button(localized("Show Frames Folder")) { DeviceFrames.shared.revealFolder() }
                     .buttonStyle(.arch(.secondary, size: .small))
+                    .help(localized("Arch reads \(AppLocale.list(fileNames)) in this folder"))
+            }
+            if !hasFrame {
+                Button(localized("Download It Yourself")) { NSWorkspace.shared.open(Self.bezelsPage) }
+                    .buttonStyle(.arch(.link, size: .small))
+                    .help(Self.bezelsPage.absoluteString)
             }
         }
         .padding(14)
