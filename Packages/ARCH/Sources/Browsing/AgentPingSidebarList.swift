@@ -89,7 +89,7 @@ private struct AgentPingRowView: View {
                         .foregroundStyle(.secondary)
                         .fixedSize()
                 }
-                Text(verbatim: "\(row.schedule) \u{00B7} \(row.sessionTitle)")
+                Text(verbatim: [row.schedule, row.sessionTitle].filter { !$0.isEmpty }.joined(separator: " \u{00B7} "))
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -118,7 +118,7 @@ private struct AgentPingRowView: View {
 
     private var help: String {
         let next = AppLocale.string(from: row.nextRun, date: .abbreviated, time: .shortened)
-        return [row.message, row.schedule, row.isPaused ? localized("Paused") : localized("Next run: \(next)"), row.sessionTitle].joined(separator: "\n")
+        return [row.message, row.schedule, row.isPaused ? localized("Paused") : localized("Next run: \(next)"), row.sessionTitle].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }
 

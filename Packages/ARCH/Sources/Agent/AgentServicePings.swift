@@ -194,7 +194,7 @@ extension AgentService {
     func loadPings() {
         let file = pingStore.load()
         let kept = Set(savedSessions.map(\.id))
-        pings = file.pings.filter { kept.contains($0.sessionID) }.sorted { $0.nextRun < $1.nextRun }
+        pings = file.pings.filter { kept.contains($0.sessionID) || archive.mayExist($0.sessionID) }.sorted { $0.nextRun < $1.nextRun }
         pingHandleCounts = Dictionary(file.handleCounts.compactMap { key, value in UUID(uuidString: key).map { ($0, value) } }, uniquingKeysWith: max)
         if pings.count != file.pings.count { savePings() }
         observeClockForPings()
@@ -264,10 +264,13 @@ extension AgentService {
     /// Daily and weekly pings that are not yet due run next at their clock time in the new time zone.
     func timeZoneDidChange() {
         let now = dependencies.now()
-        for index in pings.indices where pings[index].nextRun > now {
+        for index in pings.indices.reversed() where pings[index].nextRun > now {
             switch pings[index].schedule {
             case .daily, .weekly:
-                if let next = pings[index].schedule.nextRun(after: now) { pings[index].nextRun = next }
+                if let next = pings[index].schedule.nextRun(after: now) {
+                    if let until = pings[index].until, next > until { pings.remove(at: index) }
+                    else { pings[index].nextRun = next }
+                }
             default: break
             }
         }
@@ -311,6 +314,7 @@ extension AgentService {
     /// Starts the ping's turn in its session: an open one at once; an ended one that the panel still lists, or a conversation Arch kept, reopens first as choosing it in the sidebar does.
     func deliver(_ ping: AgentPing, at now: Date, byUser: Bool) -> AgentPingDelivery {
         let isKept = ping.isKept && savedSessions.contains { $0.id == ping.sessionID }
+        if ping.isKept, !isKept, session(withID: ping.sessionID) == nil, archive.mayExist(ping.sessionID) { return .waiting }
         var target = session(withID: ping.sessionID)
         if let open = target, open.hasEnded {
             guard isKept else { return .gone }

@@ -130,6 +130,26 @@ struct AgentDetailRow<Content: View>: View {
     }
 }
 
+/// A small copy button. After a click its symbol is a check mark for a moment, in the same room, so nothing beside it moves.
+struct AgentCopyButton: View {
+    let label: String
+    let copy: () -> Void
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            copy()
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+        }
+        .buttonStyle(.arch(.icon(), size: .small))
+        .help(label)
+        .accessibilityLabel(copied ? localized("Copied") : label)
+    }
+}
+
 /// Shows a compact button for a primary session action.
 struct AgentPrimaryAction: View {
     let title: String

@@ -81,7 +81,7 @@ public struct AgentSessionPanel: View {
             composer
         }
         // A file dropped anywhere on the session, as on its transcript, joins the message being written, as on its field.
-        .modifier(AgentPanelDropTarget(draft: $session.messageDraft, attachments: $session.messageAttachments, isEnabled: !session.hasEnded))
+        .modifier(AgentPanelDropTarget(receive: receiveDrop, isEnabled: !session.hasEnded))
         .task(id: settings.agentModelSources) { await AIService.shared.refreshAgentModels() }
         // Escape, or ⌘. where the system sends it as the same command, stops the running turn while the panel has focus.
         .onExitCommand { if session.isTurnRunning { session.stop() } }
@@ -93,6 +93,11 @@ public struct AgentSessionPanel: View {
         .confirmAgentSessionDeletion($deleting) { reviewed in
             Task { await service.deleteSession(reviewed.id) }
         }
+    }
+
+    private func receiveDrop(_ providers: [NSItemProvider]) {
+        AgentDropText.append(providers, to: $session.messageDraft, attachments: $session.messageAttachments,
+                             service: service, privateSessionID: session.privateSessionID) { [session] in !session.hasEnded }
     }
 
     // MARK: Keyboard
@@ -154,7 +159,7 @@ public struct AgentSessionPanel: View {
                         .onSubmit(commitTitle)
                         .onExitCommand { editedTitle = nil }
                         .onChange(of: isTitleFocused) { _, focused in if !focused { commitTitle() } }
-                        .onAppear { isTitleFocused = true }
+                        .onAppear { DispatchQueue.main.async { isTitleFocused = true } }
                 } else {
                     Button { editedTitle = session.title } label: {
                         Text(session.title)
@@ -273,7 +278,7 @@ public struct AgentSessionPanel: View {
     /// Lists tabs shared with the session and lets the user change that list.
     private var sharedTabs: some View {
         let shared = session.handles.sharedTabIDs
-        let visible = service.host.userTabs(in: session.personaID)
+        let visible = service.userTabsInRange(of: session)
         let available = service.shareableTabs(for: session)
         let labels = AgentTabInfo.attachmentLabels(for: available)
         return VStack(alignment: .leading, spacing: 9) {
@@ -284,14 +289,18 @@ public struct AgentSessionPanel: View {
                     ForEach(shared, id: \.self) { id in
                         let tab = visible.first { $0.id == id }
                         HStack {
-                            if let tab { AgentAttachmentLabel(tab: tab) }
+                            // The button's text lines up with the heading and the row of an unavailable tab.
+                            if let tab { AgentAttachmentLabel(tab: tab).padding(.leading, -ArchButtonSize.small.horizontalPadding) }
                             else { Text("Unavailable tab", bundle: .module) }
                             Spacer()
                             Button(localized("Stop Sharing")) { service.stopSharing(id, with: session) }
                         }
+                        .frame(height: ArchButtonSize.small.height)
                     }
                 }
-            }.frame(maxHeight: shared.isEmpty ? 0 : min(160, CGFloat(shared.count) * 32))
+            }
+            // A definite height, so the popover grows as tabs are shared while it is open.
+            .frame(height: min(160, max(0, CGFloat(shared.count) * (ArchButtonSize.small.height + 8) - 8)))
             Menu(localized("Share Tab")) {
                 ForEach(available) { tab in
                     Button(labels[tab.id] ?? tab.attachmentLabel) {
@@ -411,10 +420,10 @@ public struct AgentSessionPanel: View {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.82)
     }
 
-    private func row(_ item: AgentTranscriptItem, resend: (() -> Void)? = nil) -> some View {
+    private func row(_ item: AgentTranscriptItem, isAnswer: Bool = false, resend: (() -> Void)? = nil) -> some View {
         AgentTranscriptRow(item: item, actions: actions, settings: settings, readTab: { service.currentReadPage($0, in: session) },
                            retry: item.id == session.transcript.retryableErrorID && !session.hasEnded ? { retry(item.id) } : nil,
-                           resend: resend,
+                           isAnswer: isAnswer, resend: resend,
                            editAndResend: session.hasEnded ? nil : { putInField($0) },
                            isNewest: session.isTurnRunning && item.id == session.transcript.items.last?.id)
             .id(item.id)
@@ -471,7 +480,8 @@ public struct AgentSessionPanel: View {
                             .transition(AgentItemMotion.insertion(reduceMotion))
                     case .item(let item):
                         if Self.isKept(item) {
-                            row(item, resend: item.id == turn.answer?.id ? resend : nil)
+                            let isAnswer = !running && item.id == turn.answer?.id
+                            row(item, isAnswer: isAnswer, resend: isAnswer ? resend : nil)
                                 .padding(.top, gap)
                                 .transition(AgentItemMotion.insertion(reduceMotion))
                         } else {
@@ -533,6 +543,16 @@ public struct AgentSessionPanel: View {
         putInField(text)
     }
 
+    /// Send Now on a queued message; in a failed session it says why, and the message stays queued.
+    private func sendQueuedNow(at index: Int) {
+        do {
+            try session.sendQueuedMessageNow(at: index)
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
     private func retry(_ errorID: UUID) {
         Task { await service.retry(session, errorID: errorID) }
     }
@@ -568,7 +588,7 @@ public struct AgentSessionPanel: View {
                     }
                     Spacer()
                     // Send Now says what it does in words, beside Remove, in the same role and size.
-                    Button(localized("Send Now")) { session.sendQueuedMessageNow(at: index) }
+                    Button(localized("Send Now")) { sendQueuedNow(at: index) }
                         .buttonStyle(.arch(.secondary, size: .small))
                         .help(localized("Stop the running turn and send this message now"))
                     Button(localized("Remove")) { session.removeQueuedMessage(at: index) }
@@ -653,7 +673,7 @@ public struct AgentSessionPanel: View {
             .padding(.vertical, 10)
             // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
             .archFieldChrome(cornerRadius: 16, isFocused: false)
-            .modifier(AgentDropTarget(draft: $session.messageDraft, attachments: $session.messageAttachments, isEnabled: !session.hasEnded))
+            .modifier(AgentDropTarget(receive: receiveDrop, isEnabled: !session.hasEnded))
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 16)
@@ -671,7 +691,7 @@ public struct AgentSessionPanel: View {
     private func sendNow() {
         let queued = session.queuedMessages.count
         send()
-        if session.queuedMessages.count == queued + 1 { session.sendQueuedMessageNow(at: queued) }
+        if session.queuedMessages.count == queued + 1 { sendQueuedNow(at: queued) }
     }
 
     /// While a card that takes an instruction waits, the message answers it in place of yes or no. A refused message or a changed mention stays in the field with its draft references.
@@ -704,13 +724,17 @@ private struct AgentTranscriptRow: View {
     let settings: AISettingsStore
     let readTab: (AgentReadPage) -> AgentTabInfo?
     let retry: (() -> Void)?
+    /// Whether the reply is the last one of a turn that is over. Only that one has buttons, so what the agent writes between its steps reads on without a break.
+    var isAnswer = false
     /// Retry beside Copy Reply, for the last turn's answer: it sends the user's message again.
     var resend: (() -> Void)?
     /// Edit and Resend for the user's own message: it puts the text in the message field.
     var editAndResend: ((String) -> Void)?
     /// Whether the item is the newest while the turn runs, so thinking without text yet may still arrive.
     var isNewest = false
-    @State private var copied = false
+    @State private var isHovering = false
+    @FocusState private var isActionFocused: Bool
+    @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
     @Environment(\.archControlColors) private var colors
     @Environment(\.colorScheme) private var colorScheme
 
@@ -744,41 +768,46 @@ private struct AgentTranscriptRow: View {
                     // The row names the message, not the selectable text inside it: a label on that AppKit-backed text made an assistive app's reading of it recurse without end (crash reports of 1 December).
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(localized("You: \(message.text)"))
-                    .accessibilityAction(named: localized("Copy")) { copy(text) }
+                    .accessibilityAction(named: localized("Copy")) { AgentPasteboard.copy(text) }
                     .accessibilityAction(named: localized("Edit and Resend")) { editAndResend?(text) }
                 }
-                HStack(spacing: ArchButtonSize.iconSpacing) {
+                messageButtons {
                     if let editAndResend {
                         Button { editAndResend(text) } label: { Image(systemName: "pencil") }
                             .buttonStyle(.arch(.icon(), size: .small))
                             .help(localized("Edit and Resend"))
                     }
-                    // Copied shows as quiet text in the button's place for a moment.
-                    Button { copy(text) } label: {
-                        if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
-                    }
-                    .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
-                    .help(localized("Copy"))
+                    AgentCopyButton(label: localized("Copy")) { AgentPasteboard.copy(text) }
                 }
                 // The bubble's row carries these actions; a message of files alone has no bubble, so its buttons stay reachable.
-                .accessibilityHidden(!message.text.isEmpty)
+                .accessibilityHidden(while: !message.text.isEmpty)
             }
+            .onHover { isHovering = $0 }
         case .reply(let text):
             VStack(alignment: .leading, spacing: 8) {
                 AgentMarkdownText(text: text, inline: actions.formatReply)
                     .font(.body)
                 sources
-                // Copy Reply and Retry stay in view, side by side.
-                HStack(spacing: ArchButtonSize.iconSpacing) {
-                    copyReplyButton(text)
-                    if let resend {
-                        Button(action: resend) { Image(systemName: "arrow.clockwise") }
-                            .buttonStyle(.arch(.icon(), size: .small))
-                            .help(localized("Send your last message again"))
-                            .accessibilityLabel(localized("Retry"))
+                if isAnswer {
+                    // Copy Reply copies the reply's Markdown as the agent wrote it. With Retry beside it, on the last turn, the row stays in view.
+                    messageButtons(stay: resend != nil) {
+                        AgentCopyButton(label: localized("Copy Reply")) {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(text, forType: .string)
+                        }
+                        if let resend {
+                            Button(action: resend) { Image(systemName: "arrow.clockwise") }
+                                .buttonStyle(.arch(.icon(), size: .small))
+                                .help(localized("Send your last message again"))
+                                .accessibilityLabel(localized("Retry"))
+                        }
                     }
+                    // The first symbol lines up with the text's edge, close under its last line.
+                    .padding(EdgeInsets(top: -4, leading: -5, bottom: 0, trailing: 0))
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onHover { isHovering = $0 }
         case .thinking(let text):
             // The same line as in a stage's list, so thinking reads alike while the turn runs and after it folds.
             AgentThinkingLine(text: text, isOngoing: isNewest)
@@ -834,32 +863,17 @@ private struct AgentTranscriptRow: View {
 
     /// The user's message's context menu.
     @ViewBuilder private func messageActions(_ text: String) -> some View {
-        Button(localized("Copy")) { copy(text) }
+        Button(localized("Copy")) { AgentPasteboard.copy(text) }
         if let editAndResend {
             Button(localized("Edit and Resend")) { editAndResend(text) }
         }
     }
 
-    private func copy(_ text: String) {
-        AgentPasteboard.copy(text)
-        copied = true
-        Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-    }
-
-    /// Copy Reply at the reply's end: it copies the reply's Markdown as the agent wrote it.
-    private func copyReplyButton(_ text: String) -> some View {
-        Button {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
-            copied = true
-            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-        } label: {
-            if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
-        }
-        // Copied shows as quiet text in the button's place for a moment.
-        .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
-        .help(localized("Copy Reply"))
-        .accessibilityLabel(localized("Copy Reply"))
+    /// The buttons under a message show while the pointer is over it or the keyboard focus is on one, and always with VoiceOver, unless they `stay`. Their room is there either way, so nothing moves.
+    private func messageButtons(stay: Bool = false, @ViewBuilder _ buttons: () -> some View) -> some View {
+        HStack(spacing: ArchButtonSize.iconSpacing, content: buttons)
+            .focused($isActionFocused)
+            .opacity(stay || isHovering || isActionFocused || isVoiceOverOn ? 1 : 0)
     }
 
     /// A step as the same line a stage lists, which opens to its details, with Show Tab for the tab it acted in.
@@ -1114,7 +1128,7 @@ struct AgentFoldRow: ViewModifier {
         // A clip that reaches past the sides, so a wide table that bleeds into the transcript's padding keeps its edges.
         .mask { Rectangle().padding(.horizontal, -200) }
         .allowsHitTesting(isShown)
-        .accessibilityHidden(!isShown)
+        .accessibilityHidden(while: !isShown)
     }
 }
 

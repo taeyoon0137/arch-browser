@@ -449,6 +449,28 @@ struct AgentChangesCard: View {
 
 /// Block Markdown as CommonMark and GitHub draw it: paragraphs, headings (`#` and underlined), bullet, numbered, and task lists, quotes, fenced and indented code, tables, rules, images, footnotes, LaTeX, and HTML, each block's text with inline Markdown. Each run of consecutive paragraphs, headings, and list items is one TextKit text (`AgentProseText`); a quote, table cell, or footnote is a TextKit text with any formula in the line (`AgentMathText`), and a code block's lines one more (`AgentCodeText`); a formula on its own line is drawn by SwiftMath (`AgentMathBlock`); and HTML in a web view of its own, only where its output goes (`AgentHTMLOutput`). One selection spans all of them (`AgentReplySelection`).
 struct AgentMarkdownText: View {
+    private struct ReplyImage: View {
+        let url: URL
+        let alt: String
+        @State private var image: NSImage?
+
+        var body: some View {
+            if let image {
+                Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else {
+                Text(verbatim: alt.isEmpty ? url.absoluteString : alt).foregroundStyle(.tertiary)
+                    .task(id: url) {
+                        let session = URLSession(configuration: .ephemeral)
+                        defer { session.invalidateAndCancel() }
+                        guard let (data, _) = try? await session.data(from: url), !Task.isCancelled else { return }
+                        image = NSImage(data: data)
+                    }
+            }
+        }
+    }
+
     let text: String
     let inline: (String) -> AttributedString
     /// Text in the secondary color, as in a stage's notes.
@@ -597,13 +619,8 @@ struct AgentMarkdownText: View {
         case .rule:
             Divider()
         case .image(let alt, let url):
-            AsyncImage(url: url) { image in
-                image.resizable().aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            } placeholder: {
-                Text(verbatim: alt.isEmpty ? url.absoluteString : alt).foregroundStyle(.tertiary)
-            }
+            ReplyImage(url: url, alt: alt)
+                .id(url)
             // A selection across the reply covers the image whole and copies its description, or its address without one.
             .overlay(AgentSelectionMark(text: { alt.isEmpty ? url.absoluteString : alt }, overContent: true).allowsHitTesting(false))
             .accessibilityLabel(Text(verbatim: alt))
@@ -768,6 +785,12 @@ struct AgentMarkdownText: View {
         var cell = ""
         var escaped = false
         var inCode = false
+        var remainingTicks = 0
+        for character in body {
+            if !escaped, character == "`" { remainingTicks += 1 }
+            escaped = !escaped && character == "\\"
+        }
+        escaped = false
         for character in body {
             if escaped {
                 if character != "|" { cell.append("\\") }
@@ -776,7 +799,8 @@ struct AgentMarkdownText: View {
             } else if character == "\\" {
                 escaped = true
             } else if character == "`" {
-                inCode.toggle()
+                remainingTicks -= 1
+                if inCode || remainingTicks > 0 { inCode.toggle() }
                 cell.append(character)
             } else if character == "|", !inCode {
                 cells.append(cell.trimmingCharacters(in: .whitespaces))
@@ -822,7 +846,7 @@ struct AgentMarkdownText: View {
             index += 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             // A fenced block runs to its closing fence or the end of the text, as while a reply streams.
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+            if (trimmed.hasPrefix("```") && !trimmed.drop(while: { $0 == "`" }).contains("`")) || trimmed.hasPrefix("~~~") {
                 flush()
                 let fence = String(trimmed.prefix { $0 == trimmed.first })
                 let language = String(trimmed.dropFirst(fence.count)).trimmingCharacters(in: .whitespaces).components(separatedBy: .whitespaces).first?.lowercased() ?? ""
@@ -995,7 +1019,6 @@ struct AgentCodeBlock: View {
     /// Plain code in the secondary color, as in a stage's notes.
     var isSecondary = false
     @State private var wraps = false
-    @State private var copied = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -1010,20 +1033,10 @@ struct AgentCodeBlock: View {
                 .buttonStyle(.arch(.icon(isOn: wraps), size: .small))
                 .help(wraps ? localized("Don\u{2019}t Wrap Lines") : localized("Wrap Lines"))
                 .accessibilityLabel(wraps ? localized("Don\u{2019}t Wrap Lines") : localized("Wrap Lines"))
-                Button {
+                AgentCopyButton(label: localized("Copy")) {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(code, forType: .string)
-                    copied = true
-                    Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
-                } label: {
-                    Group {
-                        if copied { Text(localized("Copied")) } else { Image(systemName: "doc.on.doc") }
-                    }
                 }
-                // Arch's small icon button, which shows Copied as a small quiet text button for a moment.
-                .buttonStyle(.arch(copied ? .quiet : .icon(), size: .small))
-                .help(localized("Copy"))
-                .accessibilityLabel(localized("Copy"))
             }
             .font(.caption)
             .padding(.leading, 12)

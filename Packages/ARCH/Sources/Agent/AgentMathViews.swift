@@ -55,6 +55,7 @@ enum AgentInlineMath {
                 var found: Int?
                 while end < characters.count, characters[end] != "\n" || (end + 1 < characters.count && characters[end + 1] != "\n") {
                     if characters[end] == "\\" { end += 2; continue }
+                    if characters[end] == "`" { break }
                     if characters[end] == "$" {
                         let before = characters[end - 1]
                         let after = end + 1 < characters.count ? characters[end + 1] : " "
@@ -615,6 +616,15 @@ struct AgentHTMLWebView: NSViewRepresentable {
     })();
     """
 
+    /// Tells when the user presses a mouse button or a key, or clicks, in the page or a frame of it. It runs in a world of its own, which the page's scripts do not reach, and an event that a script makes is not trusted.
+    static let userActionScript = """
+    (() => {
+      const handler = window.webkit.messageHandlers.userAction;
+      for (const type of ["pointerdown", "click", "auxclick", "keydown"]) addEventListener(type, (event) => { if (event.isTrusted) handler.postMessage(1); }, true);
+    })();
+    """
+    static let userActionWorld = WKContentWorld.world(name: "ArchHTMLOutput")
+
     /// A fragment becomes a page in the panel's font and colors; a whole document stays as written.
     static func document(_ html: String) -> String {
         if html.range(of: "<html", options: .caseInsensitive) != nil { return html }
@@ -626,11 +636,14 @@ struct AgentHTMLWebView: NSViewRepresentable {
     func makeNSView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
+        configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let controller = WKUserContentController()
         controller.addUserScript(WKUserScript(source: Self.baseStyleScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addUserScript(WKUserScript(source: Self.heightScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        controller.addUserScript(WKUserScript(source: Self.userActionScript, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.userActionWorld))
         controller.add(context.coordinator.handler, name: "height")
         controller.add(context.coordinator.horizontalHandler, name: "horizontal")
+        controller.add(context.coordinator.userActionHandler, contentWorld: Self.userActionWorld, name: "userAction")
         configuration.userContentController = controller
         let view = AgentHTMLWKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
@@ -653,6 +666,7 @@ struct AgentHTMLWebView: NSViewRepresentable {
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
         view.configuration.userContentController.removeScriptMessageHandler(forName: "height")
         view.configuration.userContentController.removeScriptMessageHandler(forName: "horizontal")
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "userAction", contentWorld: userActionWorld)
     }
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
@@ -670,13 +684,20 @@ struct AgentHTMLWebView: NSViewRepresentable {
             (self?.webView as? AgentHTMLWKWebView)?.scrollsHorizontally = value > 0
         }
 
+        /// When the user last clicked or pressed a key in the page.
+        private var lastUserAction: TimeInterval = -.infinity
+
+        lazy var userActionHandler = AgentHTMLNumberHandler { [weak self] _ in
+            self?.lastUserAction = ProcessInfo.processInfo.systemUptime
+        }
+
         init(_ parent: AgentHTMLWebView) { self.parent = parent }
 
-        /// Reads the text the page shows, for a selection across the reply to copy.
+        /// Reads the text the page shows, for a selection across the reply to copy. WebKit takes a script the app runs for the user's action, so this one runs outside the page's world, where no getter of the page can open a window with it.
         func readText() {
             let text = parent.text
-            webView?.evaluateJavaScript("document.body ? document.body.innerText : \"\"") { result, _ in
-                if let value = result as? String { text.value = value.trimmingCharacters(in: .whitespacesAndNewlines) }
+            webView?.evaluateJavaScript("document.body ? document.body.innerText : \"\"", in: nil, in: .defaultClient) { result in
+                if case .success(let value as String) = result { text.value = value.trimmingCharacters(in: .whitespacesAndNewlines) }
             }
         }
 
@@ -684,15 +705,21 @@ struct AgentHTMLWebView: NSViewRepresentable {
             readText()
         }
 
-        /// The page itself and its frames load in place; a link the user follows opens in Arch.
+        /// The page itself, its anchors, and its frames load in place. An address the user goes to opens in Arch: a link the user follows, for which WebKit names the mouse button, or where a script goes within a second of the user's click or key. A script on its own opens nothing.
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
-            if action.navigationType == .linkActivated, let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme ?? "") {
-                parent.openLink(url)
-                return decisionHandler(.cancel)
+            let inFrame = action.targetFrame?.isMainFrame == false
+            guard action.navigationType == .linkActivated || !inFrame, let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme ?? "") else {
+                let inPage = action.request.url?.absoluteString.prefix { $0 != "#" } == "about:blank"
+                return decisionHandler(inFrame || inPage ? .allow : .cancel)
             }
-            decisionHandler(.allow)
+            guard action.buttonNumber != 0 || ProcessInfo.processInfo.systemUptime - lastUserAction < 1 else { return decisionHandler(.cancel) }
+            // A new tab would lose what a form posts, so its answer loads here.
+            guard action.request.httpMethod == "GET" else { return decisionHandler(.allow) }
+            parent.openLink(url)
+            decisionHandler(.cancel)
         }
 
+        /// WebKit asks for a window only when the user's action opens it (`javaScriptCanOpenWindowsAutomatically`).
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             if let url = action.request.url, ["http", "https", "mailto"].contains(url.scheme ?? "") { parent.openLink(url) }
             return nil

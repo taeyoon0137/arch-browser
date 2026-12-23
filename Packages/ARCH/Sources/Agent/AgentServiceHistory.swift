@@ -16,11 +16,15 @@ public struct AgentConversationRow: Identifiable, Equatable {
 }
 
 extension AgentService {
-    /// Keeps a session's conversation: only one the user started in Arch, with something in it, and never one of a private window, which stays in memory and goes with the window. An archived one stays archived.
+    /// Keeps a session's conversation: only one the user started in Arch, with something in it, and never one of a private window, which stays in memory and goes with the window. An archived one stays archived. A session that archiving closed can still end its reply after it left the list; one whose conversation was deleted keeps nothing.
     func keep(_ session: AgentSession) {
-        guard session.origin == .app, !session.isPrivate, !session.items.isEmpty else { return }
+        let open = self.session(withID: session.id)
+        guard open === session || (open == nil && savedSessions.contains { $0.id == session.id }), session.origin == .app, !session.isPrivate, !session.items.isEmpty else { return }
         var saved = session.saved(at: dependencies.now())
-        saved.archivedAt = savedSessions.first { $0.id == saved.id }?.archivedAt
+        if let previous = savedSessions.first(where: { $0.id == saved.id }) {
+            saved.archivedAt = previous.archivedAt
+            if previous.items == saved.items { saved.updatedAt = previous.updatedAt }
+        }
         archive.save(saved)
         savedSessions.removeAll { $0.id == saved.id }
         savedSessions.insert(saved, at: 0)
@@ -89,14 +93,13 @@ extension AgentService {
     /// The session for a row: the open one, or a kept conversation reopened in its Persona and space, or the Persona's first space when that space is gone. Its first message carries the conversation so far, since the model's own did not outlive Arch. Opening an archived one moves it back to the list.
     @discardableResult public func reopenSession(_ id: UUID) throws -> AgentSession {
         if let open = session(withID: id) { return open }
-        guard var saved = savedSessions.first(where: { $0.id == id }) else { throw SessionError(message: localized("This conversation was deleted.")) }
+        guard var saved = savedSessions.first(where: { $0.id == id }) else {
+            // A scheduled ping can lead to a conversation whose file Arch could not read at launch, the only time it reads them.
+            throw SessionError(message: archive.mayExist(id) ? localized("Arch could not read this conversation when it opened. It tries again the next time you open Arch.") : localized("This conversation was deleted."))
+        }
         let spaces = host.spaces(in: saved.personaID)
         guard let spaceID = spaces.first(where: { $0.id == saved.spaceID })?.id ?? spaces.first?.id else {
             throw SessionError(message: localized("The conversation's Persona was deleted."))
-        }
-        if saved.archivedAt != nil {
-            saved.archivedAt = nil
-            replaceKept(saved)
         }
         func reopened(model: AIModelRef?) throws -> (AgentSession, any AgentSessionRunning) {
             let session = AgentSession(id: saved.id, title: saved.title, personaID: saved.personaID, spaceID: spaceID, origin: .app, mode: saved.mode,
@@ -108,6 +111,10 @@ extension AgentService {
         }
         // The model the conversation used may have left Settings since; the route's default then takes it on.
         let (session, runner) = try (try? reopened(model: saved.model)) ?? reopened(model: nil)
+        if saved.archivedAt != nil {
+            saved.archivedAt = nil
+            replaceKept(saved)
+        }
         session.attach(runner, processRecord: dependencies.processRecord)
         configure(session)
         sessions.append(session)

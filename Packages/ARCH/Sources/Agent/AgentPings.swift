@@ -362,6 +362,7 @@ public struct AgentPingDraft: Equatable, Sendable {
     public var kind: Kind
     /// The date and time of a ping that runs once.
     public var date: Date
+    private var originalDate: Date?
     public var every: Int
     public var unit: AgentPingUnit
     /// The time of day of a daily or weekly ping, as a date whose hour and minute count.
@@ -381,6 +382,7 @@ public struct AgentPingDraft: Equatable, Sendable {
         case .once(let at):
             kind = .once
             date = at
+            originalDate = at
         case .interval(let every, let unit, _):
             kind = .interval
             self.every = every
@@ -427,6 +429,7 @@ public struct AgentPingDraft: Equatable, Sendable {
         let hour = parts.hour ?? 9, minute = parts.minute ?? 0
         switch kind {
         case .once:
+            if let originalDate, pingCalendar.isDate(date, equalTo: originalDate, toGranularity: .minute) { return .once(at: originalDate) }
             let whole = pingCalendar.dateComponents([.year, .month, .day, .hour, .minute], from: date)
             return .once(at: pingCalendar.date(from: whole) ?? date)
         case .interval: return .interval(every: every, unit: unit, from: now)

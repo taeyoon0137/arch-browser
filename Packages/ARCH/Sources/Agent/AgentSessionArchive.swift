@@ -152,6 +152,12 @@ final class AgentSessionArchive {
         queue.sync {}
     }
 
+    func mayExist(_ id: UUID) -> Bool {
+        do { return try file(id).checkResourceIsReachable() }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return false }
+        catch { return true }
+    }
+
     private func file(_ id: UUID) -> URL {
         folder.appendingPathComponent(id.uuidString + ".json")
     }

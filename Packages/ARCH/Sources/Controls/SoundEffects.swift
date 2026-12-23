@@ -49,19 +49,24 @@ public enum SoundEffects {
             || ["xctest", "swiftpm-testing-helper"].contains(process.processName)
     }()
 
-    /// Plays a system sound by name at `volume`, from 0 to 1, when sound effects are on. A copy lets the same sound play again before the last one ends.
-    @MainActor public static func play(_ name: NSSound.Name, volume: Float) {
-        guard !isTestProcess, areEnabled(), let sound = NSSound(named: name)?.copy() as? NSSound else { return }
-        sound.volume = volume
-        sound.play()
-    }
+    /// Where sounds start. `NSSound.play` waits for the Mac's audio system, which can take minutes, so it never runs on the main thread.
+    private static let queue = DispatchQueue(label: "ARCHSoundEffects", qos: .userInitiated)
+    /// How late a sound may start. One that waited behind a stuck sound would come after its moment.
+    private static let longestDelay: Duration = .seconds(2)
 
-    /// Plays a sound file at `volume` when sound effects are on, as `play(_:volume:)` plays a named one. False when the file does not open as a sound, so the caller can play another.
-    @MainActor @discardableResult
-    public static func play(contentsOf url: URL, volume: Float) -> Bool {
-        guard !isTestProcess, areEnabled() else { return true }
-        guard let sound = NSSound(contentsOf: url, byReference: true) else { return false }
-        sound.volume = volume
-        return sound.play()
+    /// Plays the sound file at `url`, or the system sound `name` without a file or when it does not play, at `volume`, from 0 to 1, when sound effects are on. A copy lets the same sound play again before the last one ends.
+    @MainActor public static func play(_ name: NSSound.Name, preferring url: URL? = nil, volume: Float) {
+        guard !isTestProcess, areEnabled() else { return }
+        let asked = ContinuousClock.now
+        queue.async {
+            guard asked.duration(to: .now) < longestDelay else { return }
+            if let url, let sound = NSSound(contentsOf: url, byReference: true) {
+                sound.volume = volume
+                if sound.play() { return }
+            }
+            guard let sound = NSSound(named: name)?.copy() as? NSSound else { return }
+            sound.volume = volume
+            sound.play()
+        }
     }
 }
