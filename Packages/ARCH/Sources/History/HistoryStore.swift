@@ -73,6 +73,15 @@ public final class HistoryStore: @unchecked Sendable {
               execute("PRAGMA user_version = \(Self.schemaVersion)") != nil, execute("COMMIT") != nil else { return rollBack() }
     }
 
+    /// Corrects the title of a page recorded in the Persona before the page named itself. Its visits stay as they are.
+    public func retitle(_ url: URL, title: String, persona: UUID) {
+        queue.async {
+            let changes = self.execute("UPDATE visits SET title = ?2 WHERE url = ?1 AND persona = ?3 AND title <> ?2",
+                                       bindings: [.text(url.absoluteString), .text(title), .text(persona.uuidString)])
+            if let changes, changes > 0 { self.notifyChange(in: persona) }
+        }
+    }
+
     /// Counts one visit in the Persona of the tab that made it, and preserves the stored title if the supplied title is empty.
     public func record(_ url: URL, title: String, persona: UUID) {
         queue.async {

@@ -20,7 +20,7 @@ Arch shows its interface in the system's language by default. English is the sou
 ## Pages' languages
 
 - WebKit sends the app's preferred languages (`Locale.preferredLanguages`) in `Accept-Language` and `navigator.languages` on its own. Arch sets no language for WebKit.
-- Chromium takes the same list at startup. `ChromiumLanguages.acceptLanguageList(from:)` gives each preferred language with its region and then alone, without repeats, as in `ko-KR,ko,en-US,en`. The CEF bridge sets this as `CefSettings.accept_language_list`. Profiles' request contexts set no list of their own, so every Persona's pages use it. `CefSettings.locale` gets the first preferred language, so Chromium's own text, such as its built-in pages and dialogs, matches the interface. CEF's framework ships Korean (`ko.lproj/locale.pak`), so this needs no engine change.
+- Chromium takes the same list at startup. `ChromiumLanguages.acceptLanguageList(from:)` lists each preferred tag followed by its language, without repeats, as in `ko-KR,ko,en-US,en`. A Chinese tag with a script yields a region that writes in that script, then the script, as WebKit does: `zh-Hant-HK` gives `zh-HK,zh-Hant`, and `zh-Hant-US` gives `zh-TW,zh-Hant`. The CEF bridge sets this as `CefSettings.accept_language_list`. Profiles' request contexts set no list of their own, so every Persona's pages use it. `CefSettings.locale` gets the first preferred language, so Chromium's own text, such as its built-in pages and dialogs, matches the interface. CEF's framework ships Korean (`ko.lproj/locale.pak`), so this needs no engine change.
 - Both engines read the languages once per launch, which is when a choice in Settings takes effect.
 
 ## Adding a string

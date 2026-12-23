@@ -141,8 +141,9 @@ enum WebKitPageScripts {
     static let channelSource = marker + """
     (() => {
       if (globalThis.__archPageScriptChannel) return;
-      const handler = window.webkit.messageHandlers.\(handlerName), listeners = [];
+      const handler = window.webkit?.messageHandlers?.\(handlerName), listeners = [];
       const send = (value) => new Promise((resolve) => {
+        if (!handler) throw new Error("No page script channel.");
         const json = JSON.stringify(value);
         if (typeof json !== "string") throw new TypeError("A page script can send only values JSON can hold.");
         resolve(handler.postMessage(json).then((reply) => typeof reply === "string" ? JSON.parse(reply) : undefined));
@@ -185,18 +186,33 @@ final class WebKitPageScriptHandler: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
-/// Records each frame of a page other than its main frame as its document starts, with the `WKFrameInfo` its message carries, which `evaluateJavaScript(_:in:in:completionHandler:)` takes: WebKit has no public list of a page's frames. The script runs in a world of the adapter's own, apart from the page's and the page scripts' worlds, and sends nothing but the report.
+/// Records each frame of a page other than its main frame from its document's start until the document goes, with the `WKFrameInfo` its message carries, which `evaluateJavaScript(_:in:in:completionHandler:)` takes: WebKit has no public list of a page's frames. The script runs in a world of the adapter's own, apart from the page's and the page scripts' worlds, and sends nothing but the report.
 final class WebKitFrameReporter: NSObject, WKScriptMessageHandler {
     static let worldName = "ARCHFrames"
     static let handlerName = "archFrame"
     /// The most frames a page keeps; older reports go first.
     static let limit = 64
-    static let source = "window.webkit.messageHandlers.\(handlerName).postMessage(null);"
+    static let source = """
+    (() => {
+      if (window === top) return;
+      const handler = window.webkit.messageHandlers.\(handlerName);
+      const id = globalThis.archFrameID ??= crypto.getRandomValues(new Uint32Array(4)).join("-");
+      handler.postMessage(id);
+      addEventListener("pagehide", () => handler.postMessage("-" + id));
+      addEventListener("pageshow", event => { if (event.persisted) handler.postMessage(id); });
+    })();
+    """
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         let frame = message.frameInfo
-        guard !frame.isMainFrame, let contents = (message.webView as? WebKitWebView)?.contents else { return }
-        contents.reportedSubframes.append((UUID().uuidString, frame))
+        guard !frame.isMainFrame, let contents = (message.webView as? WebKitWebView)?.contents,
+              let id = message.body as? String else { return }
+        if id.hasPrefix("-") {
+            contents.reportedSubframes.removeAll { $0.id == String(id.dropFirst()) }
+            return
+        }
+        contents.reportedSubframes.removeAll { $0.id == id }
+        contents.reportedSubframes.append((id, frame))
         if contents.reportedSubframes.count > Self.limit { contents.reportedSubframes.removeFirst(contents.reportedSubframes.count - Self.limit) }
     }
 }

@@ -870,7 +870,7 @@ public final class ChromiumWebContents: NSObject, EngineWebContents {
         }
     }
     public func subframes(completion: @escaping ([EngineFrame]) -> Void) {
-        completion((browser?.subframes ?? []).map { EngineFrame(id: $0.identifier, url: URL(string: $0.url)) })
+        completion((browser?.subframes ?? []).map { EngineFrame(id: $0.identifier, url: URL(engineString: $0.url)) })
     }
     /// The frame's own renderer calls the function, in the frame's process whatever its site. The DevTools activation that `executeJavaScriptWithUserGesture(_:inWorld:completion:)` gives reaches the main frame and the frames of its origin, so a frame of another site runs the function without the user's gesture.
     public func executeJavaScript(_ script: String, inWorld world: String, inFrame frame: String, withUserGesture: Bool, completion: @escaping (Result<String?, Error>) -> Void) {
@@ -1161,7 +1161,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     /// CEF reports the main frame's address when a document commits and on same-document navigations, such as `history.pushState`, but reports icon URLs only once a document finishes loading or changes its icon links, and never for a page back from the back-forward cache. So the icon stays while the tab stays on one host, as WebKit's stays until the next document finishes loading, and the next report replaces it; a page on another host starts with the icon that host's pages last showed in this tab, or with none.
     public func cefBrowserDidChangeURL(_ url: String) {
         let previousURL = self.url
-        self.url = URL(string: url)
+        self.url = URL(engineString: url)
         uiDelegate?.webContentsDidChangeURL(self)
         guard !FaviconLoader.keepsIcon(from: previousURL, to: self.url) else { return }
         iconGeneration += 1
@@ -1195,7 +1195,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         }
         deviceDocument += 1
         if deviceEmulation != nil { reportDevicePage(EngineDevicePage(topColor: devicePage.topColor, bottomColor: devicePage.bottomColor, document: deviceDocument)) }
-        uiDelegate?.webContents(self, didCommitDocumentAt: URL(string: url))
+        uiDelegate?.webContents(self, didCommitDocumentAt: URL(engineString: url))
     }
     public func cefBrowserDidFinishLoadingDocument() {
         watchDevicePage()
@@ -1204,7 +1204,10 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         if favicon == nil && !loadingFavicon { loadFavicon([]) }
     }
     public func cefBrowserDidChangeFaviconURLs(_ urls: [String]) {
-        loadFavicon(urls.compactMap { URL(string: $0, relativeTo: url)?.absoluteURL })
+        loadFavicon(urls.compactMap {
+            guard let address = URL(engineString: $0) else { return nil }
+            return URL(string: address.relativeString, relativeTo: url)?.absoluteURL
+        })
     }
     /// Tries every reported icon before page discovery, and ignores a result after a newer report or a move to another host.
     private func loadFavicon(_ iconURLs: [URL]) {
@@ -1237,7 +1240,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
     private static let internalSchemes: Set<String> = ["chrome", "chrome-error", "chrome-extension", "chrome-untrusted", "devtools", "view-source"]
 
     public func cefBrowserShouldOpenExternallyURL(_ url: String, userGesture: Bool) -> Bool {
-        guard let url = URL(string: url), let scheme = url.scheme?.lowercased(),
+        guard let url = URL(engineString: url), let scheme = url.scheme?.lowercased(),
               !EngineURLSchemes.web.contains(scheme), !Self.internalSchemes.contains(scheme) else { return false }
         // CEF asks while it decides on the navigation, so the question waits until that decision returns.
         DispatchQueue.main.async { [weak self] in
@@ -1247,17 +1250,18 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         return true
     }
     /// Every main frame navigation reaches the navigation delegate, and each server redirect again before its request, marked as one, as on the WebKit engine, so that a hop the delegate refuses sends nothing. A frame inside the page loads without asking.
-    public func cefBrowserShouldBrowse(toURL url: String, isRedirect: Bool, userGesture: Bool, isLinkActivation: Bool, referrer: ARCHCEFReferrer) -> Bool {
+    public func cefBrowserShouldBrowse(toURL url: String, isRedirect: Bool, userGesture: Bool, isLinkActivation: Bool, isPlainGET: Bool, referrer: ARCHCEFReferrer) -> Bool {
         guard let navigationDelegate, let target = URL(engineString: url) else { return true }
         // The first request of a navigation says who started it; its redirects keep neither mark.
-        let isAppLoad = !isRedirect && appLoadURL == target.absoluteURL
+        let isAppLoad = !isRedirect && appLoadURL?.appLoadAddress == target.appLoadAddress
         let isHistoryNavigation = !isRedirect && isHistoryNavigationPending
         if !isRedirect {
             appLoadURL = nil
             isHistoryNavigationPending = false
         }
-        let action = EngineNavigationAction(url: target, disposition: .currentTab, isUserInitiated: userGesture,
+        var action = EngineNavigationAction(url: target, disposition: .currentTab, isUserInitiated: userGesture,
                                             isLinkActivation: isLinkActivation, isRedirect: isRedirect, isAppLoad: isAppLoad, isHistoryNavigation: isHistoryNavigation)
+        action.isPlainGET = isPlainGET
         let decision = navigationDelegate.webContents(self, decidePolicyFor: action)
         if decision == .openLinkInNewTab, action.isUserInitiated, action.isLinkActivation, !isRedirect {
             openLink(target, disposition: .newForegroundTab, referrer: referrer, isUserInitiatedLink: true)
@@ -1548,7 +1552,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
         return EngineFileChooserRequest(mode: chooserMode, acceptedTypes: acceptedTypes, suggestedName: name, pageOrigin: URL(engineString: pageURL))
     }
     public func cefBrowserShouldDownloadURL(_ url: String, hasDocument: Bool) -> Bool {
-        guard let uiDelegate, let url = URL(string: url) else { return true }
+        guard let uiDelegate, let url = URL(engineString: url) else { return true }
         return uiDelegate.webContents(self, shouldDownload: url, hasPage: hasDocument)
     }
     /// CEF reports a main frame's address once its navigation commits, so `url` is still the page's while a navigation turns into a download.

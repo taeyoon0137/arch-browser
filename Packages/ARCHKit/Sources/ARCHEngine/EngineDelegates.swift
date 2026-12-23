@@ -26,6 +26,8 @@ public struct EngineNavigationAction: Sendable {
     public var isAppLoad: Bool
     /// A move back or forward in the tab's history, or a reload, which returns to an address the tab already had.
     public var isHistoryNavigation: Bool
+    /// True only when the engine confirms a GET without a body.
+    package var isPlainGET = false
 
     public init(url: URL, disposition: EngineNavigationDisposition, isUserInitiated: Bool, isLinkActivation: Bool = false, opensLinkInNewTab: Bool = false, isRedirect: Bool = false,
                 isAppLoad: Bool = false, isHistoryNavigation: Bool = false) {
@@ -232,14 +234,30 @@ public enum EngineURLSchemes {
 }
 
 public extension URL {
-    /// Parses an address an engine reported. Browsers serialize addresses with characters such as `|` left unescaped, which `URL(string:)` rejects before macOS 14, so in that case the bytes are taken as they are.
+    /// Preserve existing percent escapes when an engine also leaves characters such as "|" unescaped.
     init?(engineString string: String) {
-        if let url = URL(string: string) {
+        if let url = URL(string: string, encodingInvalidCharacters: false) {
             self = url
-        } else if let url = URL(dataRepresentation: Data(string.utf8), relativeTo: nil, isAbsolute: true) {
-            self = url
-        } else {
-            return nil
+            return
         }
+        var string = string
+        // A page's own markup can name an international host, which only `URL(string:)` writes in ASCII. It gets the origin alone, since it would escape the percent signs of the rest again.
+        if let origin = string.range(of: #"^([a-z][a-z0-9+.-]*:)?//[^/?#]*"#, options: [.regularExpression, .caseInsensitive]),
+           !string[origin].allSatisfy(\.isASCII), let url = URL(string: String(string[origin])) {
+            string.replaceSubrange(origin, with: url.absoluteString)
+        }
+        guard let url = URL(dataRepresentation: Data(string.utf8), relativeTo: nil, isAbsolute: true) ?? URL(string: string) else { return nil }
+        self = url
+    }
+}
+
+package extension URL {
+    var appLoadAddress: URL {
+        guard var parts = URLComponents(url: self, resolvingAgainstBaseURL: true),
+              let scheme = parts.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return absoluteURL }
+        parts.scheme = scheme
+        parts.host = parts.host?.lowercased()
+        if parts.percentEncodedPath.isEmpty { parts.path = "/" }
+        return parts.url ?? absoluteURL
     }
 }

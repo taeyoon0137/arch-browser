@@ -44,7 +44,7 @@ public enum EngineDefaultStyles {
         return EnginePageScript(world: world, source: """
         () => {
           // A site in compatibility mode keeps the engine's own look.
-          if (\(json(offHosts.sorted().joined(separator: "\n"))).split("\\n").includes(location.hostname.toLowerCase())) return;
+          if (location.hostname && \(json(offHosts.sorted().joined(separator: "\n"))).split("\\n").includes(location.hostname.toLowerCase())) return;
           const sheet = new CSSStyleSheet();
           sheet.replaceSync(\(json("@layer \(layerName) {\n\(rules)\n}")));
           let order = null, blocked = false, awaitsRoot = null;
@@ -75,7 +75,9 @@ public enum EngineDefaultStyles {
 
     /// The page script for a tab's web contents: none where its user style sheets carry the defaults, also while compatibility mode withholds them from its site (`Tab.followCompatibilityMode(in:)`).
     @MainActor static func pageScript(for tab: Tab, in defaults: UserDefaults) -> EnginePageScript? {
-        tab.webContents.appliesUserStyleSheets || tab.withholdsEngineDefaultSheets ? nil : pageScript(enabled: isOn(in: defaults), offHosts: EngineDefaultsCompatibility.hosts(in: defaults))
+        if tab.webContents.appliesUserStyleSheets { return nil }
+        if tab.withholdsEngineDefaultSheets, tab.webContents.engineKind != .webKit || PrivateAPIFlags.shared.allows("webkit.userStyleSheets") { return nil }
+        return pageScript(enabled: isOn(in: defaults), offHosts: EngineDefaultsCompatibility.hosts(in: defaults))
     }
 
     /// The page script for an existing web contents: none where its user style sheets are in effect, since they carry the defaults there.

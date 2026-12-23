@@ -55,6 +55,12 @@ final class WebKitPasskeyScript: NSObject, WKScriptMessageHandler {
         const entry = pending.get(id);
         if (entry) (action === 'pass' ? entry.pass : entry.cancel)();
       });
+      addEventListener('pagehide', () => {
+        for (const [id, entry] of pending) {
+          entry.cancel();
+          document.dispatchEvent(new CustomEvent('__archpasskeyabort', { detail: id }));
+        }
+      });
       wrap('get');
       wrap('create');
     })();

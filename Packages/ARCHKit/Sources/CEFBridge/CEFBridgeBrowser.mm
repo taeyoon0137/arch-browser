@@ -722,7 +722,7 @@ static NSImage *SignInImage(CefRefPtr<CefImage> image) {
                    client:(CefRefPtr<CefClient> &)client
                 extraInfo:(CefRefPtr<CefDictionaryValue> &)extraInfo;
 - (BOOL)handleShouldOpenExternally:(NSString *)url userGesture:(BOOL)userGesture;
-- (BOOL)handleShouldBrowse:(NSString *)url isRedirect:(BOOL)isRedirect userGesture:(BOOL)userGesture isLinkActivation:(BOOL)isLinkActivation referrer:(ARCHCEFReferrer *)referrer;
+- (BOOL)handleShouldBrowse:(NSString *)url isRedirect:(BOOL)isRedirect userGesture:(BOOL)userGesture isLinkActivation:(BOOL)isLinkActivation isPlainGET:(BOOL)isPlainGET referrer:(ARCHCEFReferrer *)referrer;
 - (BOOL)handleMayOpenURL:(NSString *)url referrer:(ARCHCEFReferrer *)referrer disposition:(cef_window_open_disposition_t)disposition userGesture:(BOOL)userGesture;
 - (void)handleMainFrameNavigationPending:(BOOL)pending;
 - (void)handleBeforeClose;
@@ -1129,7 +1129,8 @@ public:
         bool cancel = owner_ != nil && [owner_ handleShouldOpenExternally:url userGesture:user_gesture];
         if (!cancel && frame->IsMain() && owner_ != nil) {
             bool isLink = TakeLinkActivation(frame, request->GetURL());
-            cancel = ![owner_ handleShouldBrowse:url isRedirect:is_redirect userGesture:user_gesture isLinkActivation:isLink && !is_redirect
+            const bool isPlainGET = [ToNSString(request->GetMethod()) isEqualToString:@"GET"] && !request->GetPostData();
+            cancel = ![owner_ handleShouldBrowse:url isRedirect:is_redirect userGesture:user_gesture isLinkActivation:isLink && !is_redirect isPlainGET:isPlainGET
                                       referrer:[[ARCHCEFReferrer alloc] initWithURL:ToNSString(request->GetReferrerURL()) policy:request->GetReferrerPolicy()]];
         }
         if (!cancel && frame->IsMain()) {
@@ -2080,9 +2081,9 @@ private:
     return delegate != nil && [delegate cefBrowserShouldOpenExternallyURL:url userGesture:userGesture];
 }
 
-- (BOOL)handleShouldBrowse:(NSString *)url isRedirect:(BOOL)isRedirect userGesture:(BOOL)userGesture isLinkActivation:(BOOL)isLinkActivation referrer:(ARCHCEFReferrer *)referrer {
+- (BOOL)handleShouldBrowse:(NSString *)url isRedirect:(BOOL)isRedirect userGesture:(BOOL)userGesture isLinkActivation:(BOOL)isLinkActivation isPlainGET:(BOOL)isPlainGET referrer:(ARCHCEFReferrer *)referrer {
     id<ARCHCEFBrowserDelegate> delegate = _delegate;
-    return delegate == nil || [delegate cefBrowserShouldBrowseToURL:url isRedirect:isRedirect userGesture:userGesture isLinkActivation:isLinkActivation referrer:referrer];
+    return delegate == nil || [delegate cefBrowserShouldBrowseToURL:url isRedirect:isRedirect userGesture:userGesture isLinkActivation:isLinkActivation isPlainGET:isPlainGET referrer:referrer];
 }
 
 // Alloy loads modified links in place unless the app handles their requested disposition.

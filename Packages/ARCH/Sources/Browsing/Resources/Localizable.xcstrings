@@ -41,6 +41,16 @@
         }
       }
     },
+    "Pop-ups and links to other apps on WebKit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "WebKit의 팝업 및 다른 앱으로 연결되는 링크"
+          }
+        }
+      }
+    },
     "Show Fixes" : {
       "localizations" : {
         "ko" : {

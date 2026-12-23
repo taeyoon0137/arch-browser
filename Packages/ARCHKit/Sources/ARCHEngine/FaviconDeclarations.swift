@@ -8,15 +8,17 @@ struct FaviconDeclarations {
 
     init(html: String, pageURL: URL) {
         // Skip comments and raw text so an example link in a script is not an icon declaration.
-        let tags = Self.matches(#"<!--.*?-->|<(script|style|template)\b[^>]*>.*?</\1\s*>|<(link|base)\b(?:"[^"]*"|'[^']*'|[^'">])*>"#, in: html)
+        // Consume unfinished constructs through the end of the prefix so each opener cannot rescan the rest.
+        // As in a browser, a quote opens a value only after "=", so a stray one or an apostrophe hides no later tag.
+        let tags = Self.matches(#"<!--.*?(?:-->|\z)|<(script|style|template)\b[^>]*(?:>.*?(?:</\1\s*>|\z)|\z)|<(link|base)\b[^>=]*+(?:=\s*+(?:"[^"]*+(?:"|\z)|'[^']*+(?:'|\z)|[^\s>]*+)[^>=]*+)*+(?:(>)|\z)"#, in: html)
         var baseURL = pageURL
         var foundBase = false
         var candidates: [(String, String, String, Bool)] = []
         var manifestLinks: [String] = []
         for tag in tags {
-            guard let kind = tag[2]?.lowercased() else { continue }
+            guard let kind = tag[2]?.lowercased(), tag[3] != nil else { continue }
             var attributes: [String: String] = [:]
-            for attribute in Self.matches(#"([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#, in: tag[0] ?? "") {
+            for attribute in Self.matches(#"(?<![^\s=/>"'])([^\s=/>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#, in: tag[0] ?? "") {
                 guard let name = attribute[1]?.lowercased(), attributes[name] == nil else { continue }
                 attributes[name] = Self.unescape(attribute[2] ?? attribute[3] ?? attribute[4] ?? "")
             }
@@ -57,7 +59,8 @@ struct FaviconDeclarations {
     }
 
     static func resolve(_ value: String, against baseURL: URL) -> URL? {
-        guard let url = URL(string: value.trimmingCharacters(in: .whitespacesAndNewlines), relativeTo: baseURL)?.absoluteURL,
+        guard let address = URL(engineString: value.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let url = URL(string: address.relativeString, relativeTo: baseURL)?.absoluteURL,
               let scheme = url.scheme?.lowercased(), FaviconLoader.schemes.contains(scheme),
               scheme == "data" || url.host != nil else { return nil }
         return url

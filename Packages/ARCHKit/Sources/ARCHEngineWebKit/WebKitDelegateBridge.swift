@@ -41,6 +41,9 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
                 owner.map { $0.uiDelegate?.webContentsDidChangeTitle($0) }
             },
             webView.observe(\.url) { [weak owner] _, _ in
+                if let owner, owner.webView.url == nil {
+                    owner.uiDelegate?.webContentsDidChangeTitle(owner)
+                }
                 owner?.extensionTabDidChange(.url)
                 owner.map { $0.uiDelegate?.webContentsDidChangeURL($0) }
             },
@@ -48,7 +51,10 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
                 owner?.extensionTabDidChange(.loading)
                 owner?.loadingStateDidChange()
             },
-            webView.observe(\.estimatedProgress) { [weak owner] _, _ in owner.map { $0.uiDelegate?.webContentsDidChangeLoadingState($0) } },
+            // Progress also ends after a first page fails to load. That page was not visited, so its address stays out of history.
+            webView.observe(\.estimatedProgress) { [weak owner] _, _ in
+                if let owner, owner.unreachedURL == nil { owner.uiDelegate?.webContentsDidChangeLoadingState(owner) }
+            },
             // The camera and the microphone change `isCapturingMedia`, which a call's tab shows with its speaker.
             webView.observe(\.cameraCaptureState) { [weak owner] _, _ in owner.map { $0.uiDelegate?.webContentsDidChangeAudibleState($0) } },
             webView.observe(\.microphoneCaptureState) { [weak owner] _, _ in owner.map { $0.uiDelegate?.webContentsDidChangeAudibleState($0) } },
@@ -78,7 +84,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         if let url = navigationAction.request.url, Self.opensExternally(url) {
             decisionHandler(.cancel)
-            owner.uiDelegate?.webContents(owner, openExternally: url, isUserInitiated: navigationAction.navigationType == .linkActivated)
+            owner.uiDelegate?.webContents(owner, openExternally: url, isUserInitiated: WebKitPopupGestureAPI.initiatedExternalLink(navigationAction))
             return
         }
         // Downloads a link marked for download instead of navigating, if the page policy allows it.
@@ -88,13 +94,17 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         let linkTab = Self.linkTabDisposition(of: navigationAction)
         let disposition = linkTab ?? Self.disposition(of: navigationAction)
         let isUserInitiatedLink = Self.isUserInitiatedLink(navigationType: navigationAction.navigationType, buttonNumber: navigationAction.buttonNumber, shouldPerformDownload: navigationAction.shouldPerformDownload, requiresOpener: requiresNativeOpener(navigationAction))
+        let isAppLoad = navigationAction.targetFrame?.isMainFrame == true && navigationAction.request.url.map { owner.appLoadURL?.appLoadAddress == $0.appLoadAddress } == true
+        if isAppLoad { owner.appLoadURL = nil }
         if let url = navigationAction.request.url, let delegate = owner.navigationDelegate,
            navigationAction.targetFrame?.isMainFrame != false || disposition == .newWindow || linkTab != nil {
-            let isRedirect = isProvisional && disposition == .currentTab && navigationAction.targetFrame?.isMainFrame == true
-            let action = EngineNavigationAction(url: url, disposition: disposition, isUserInitiated: isUserInitiatedLink,
+            let isRedirect = !isAppLoad && isProvisional && disposition == .currentTab && navigationAction.targetFrame?.isMainFrame == true
+            var action = EngineNavigationAction(url: url, disposition: disposition, isUserInitiated: isUserInitiatedLink,
                                                 isLinkActivation: navigationAction.navigationType == .linkActivated && !navigationAction.shouldPerformDownload && !requiresNativeOpener(navigationAction), opensLinkInNewTab: linkTab != nil && navigationAction.targetFrame != nil, isRedirect: isRedirect,
-                                                isAppLoad: !isRedirect && owner.appLoadURL == url.absoluteURL,
+                                                isAppLoad: isAppLoad,
                                                 isHistoryNavigation: navigationAction.navigationType == .backForward || navigationAction.navigationType == .reload)
+            let request = navigationAction.request
+            action.isPlainGET = request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil
             let decision = delegate.webContents(owner, decidePolicyFor: action)
             if decision == .openLinkInNewTab, let ui = owner.uiDelegate {
                 decisionHandler(.cancel)
@@ -107,8 +117,6 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
             if decision != .allow { policy = .cancel }
         }
         guard policy == .allow, navigationAction.targetFrame?.isMainFrame == true, let url = navigationAction.request.url else { return decisionHandler(policy) }
-        let isAppLoad = owner.appLoadURL == url.absoluteURL
-        if isAppLoad { owner.appLoadURL = nil }
         // WebKit loads extension pages only in a web view made for that extension. A main frame navigation across that boundary needs a replacement.
         // This applies when an extension page opens a web page by link, script, or address field, and when the app opens an extension page by address field or `tabs.update`.
         // A frame may also start a permitted replacement (`mayStartReplacement`). Other navigations into extension pages load nothing, as on Chromium.
@@ -208,24 +216,33 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         isProvisional = true
         provisionalNavigation = navigation
+        owner.unreachedURL = nil
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
         guard navigation == nil || navigation === provisionalNavigation else { return }
         isProvisional = false
         provisionalNavigation = nil
+        // A load that a policy decision interrupted (102), as one that became a download, went elsewhere.
+        let error = error as NSError
+        guard !owner.isPopup, owner.url == nil, error.domain != "WebKitErrorDomain" || error.code != 102, let url = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL else { return }
+        owner.unreachedURL = url
+        owner.uiDelegate?.webContentsDidChangeURL(owner)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         isProvisional = false
         provisionalNavigation = nil
+        owner.findDocumentDidCommit(navigation)
         committedURL = webView.url
+        if let request = owner.passkeyRequest { owner.passkeyAborted(id: request.id) }
         owner.reportedSubframes.removeAll()
         owner.applyPopupSetting()
         owner.uiDelegate?.webContents(owner, didCommitDocumentAt: webView.url)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        owner.findDocumentDidFinish(navigation)
         owner.uiDelegate?.webContentsDidFinishLoadingDocument(owner)
         owner.refreshFavicon()
     }
@@ -245,6 +262,9 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     /// The tab stays blank until a reload restarts the process. The application counts the crash.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if let request = owner.passkeyRequest { owner.passkeyAborted(id: request.id) }
+        owner.reportedSubframes.removeAll()
+        owner.findDocumentDidCommit(nil)
         owner.clearAudibleDocuments()
         owner.uiDelegate?.webContentsProcessDidTerminate(owner)
         owner.context.application?.rendererDidCrash()
@@ -263,7 +283,7 @@ final class WebKitDelegateBridge: NSObject, WKNavigationDelegate, WKUIDelegate {
         let isUserInitiated = WebKitPopupGestureAPI.isUserInitiated(navigationAction, from: webView, siteAllows: owner.context.allowsAllPopups(at: webView.url))
         // A new window for a link that belongs to another app opens no tab, as on the Chromium engine.
         if let url = navigationAction.request.url, Self.opensExternally(url) {
-            delegate.webContents(owner, openExternally: url, isUserInitiated: navigationAction.navigationType == .linkActivated)
+            delegate.webContents(owner, openExternally: url, isUserInitiated: WebKitPopupGestureAPI.initiatedExternalLink(navigationAction))
             return nil
         }
         // WebKit loads no web page in a web view made for an extension, so a web page that an extension's page opens loads in a web contents of its own, without an opener. A window that a web page opens for an extension's page gets its opener's configuration, and its navigation policy loads the page in a replacement only when the opener may start that navigation (`mayStartReplacement`), as for a page the extension makes web-accessible to the opener's site; otherwise the window stays blank.
