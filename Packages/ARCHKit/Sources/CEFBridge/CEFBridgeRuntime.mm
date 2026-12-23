@@ -196,6 +196,24 @@ public:
         }
     }
 
+    // The process that decrypts protected media loads Widevine, which Google signs and the component updater downloads. The hardened runtime refuses another team's library in every helper but the Plugin helper (`scripts/bundle_app.sh`), so that process alone runs from it. `browser_subprocess_path` names one helper for every process, so the choice is made here.
+    void OnBeforeChildProcessLaunch(CefRefPtr<CefCommandLine> command_line) override {
+        if (command_line->GetSwitchValue("type") != "utility" || command_line->GetSwitchValue("utility-sub-type") != "media.mojom.CdmServiceBroker") {
+            return;
+        }
+        NSString *base = ToNSString(command_line->GetProgram());
+        NSString *name = [base.lastPathComponent stringByAppendingString:@" (Plugin)"];
+        // …/Frameworks/<name>.app/Contents/MacOS/<name>
+        NSString *folder = base;
+        for (int level = 0; level < 4; level++) {
+            folder = folder.stringByDeletingLastPathComponent;
+        }
+        NSString *path = [NSString stringWithFormat:@"%@/%@.app/Contents/MacOS/%@", folder, name, name];
+        if ([[NSFileManager defaultManager] isExecutableFileAtPath:path]) {
+            command_line->SetProgram(path.UTF8String);
+        }
+    }
+
 private:
     IMPLEMENT_REFCOUNTING(BridgeApp);
 };
