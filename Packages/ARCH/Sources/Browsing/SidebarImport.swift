@@ -139,31 +139,43 @@ extension SidebarImport {
         private(set) var entries: [Entry]
         /// Set while the record is empty in place of a file that did not decode. The first write moves that file aside.
         private var hasUnreadableFile = false
+        private var readError: Error?
+        package private(set) var writeError: Error?
 
-        /// Reads the record in `directory`, the session's folder (`BrowserSession.userDataDirectory`). A missing file, or one that does not decode, gives an empty record, so names and addresses decide, as on a first import. A file that does not decode stays as it is until the first write moves it to `imports.unreadable.json`, as an unreadable `site-search.json` is moved, so that the import never overwrites the IDs it holds.
+        /// Reads the record in `directory`, the session's folder (`BrowserSession.userDataDirectory`). A missing file, or one that does not decode, gives an empty record, so names and addresses decide, as on a first import. A file that does not decode stays as it is until the first write moves it to `imports.unreadable.json` or a uniquely suffixed name, as an unreadable `site-search.json` is moved, so that the import never overwrites the IDs it holds.
         public init(directory: URL) {
             fileURL = directory.appendingPathComponent("imports.json")
-            guard let data = try? Data(contentsOf: fileURL) else {
-                entries = []
+            entries = []
+            do {
+                let data = try Data(contentsOf: fileURL)
+                let file = try? JSONDecoder().decode(File.self, from: data)
+                entries = file?.profiles ?? []
+                hasUnreadableFile = file == nil
+            } catch CocoaError.fileReadNoSuchFile {
                 return
+            } catch {
+                readError = error
             }
-            let file = try? JSONDecoder().decode(File.self, from: data)
-            entries = file?.profiles ?? []
-            hasUnreadableFile = file == nil
         }
 
         /// Writes readable JSON, as the other stores do.
         public mutating func write() {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            guard let data = try? encoder.encode(File(profiles: entries)) else { return }
-            let directory = fileURL.deletingLastPathComponent()
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if hasUnreadableFile {
-                _ = try? FileManager.default.replaceItemAt(directory.appendingPathComponent("imports.unreadable.json"), withItemAt: fileURL)
-                hasUnreadableFile = false
+            do {
+                if let readError { throw readError }
+                let data = try encoder.encode(File(profiles: entries))
+                let directory = fileURL.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                if hasUnreadableFile {
+                    try FileManager.default.setAsideUnreadableFile(at: fileURL)
+                    hasUnreadableFile = false
+                }
+                try data.write(to: fileURL, options: .atomic)
+                writeError = nil
+            } catch {
+                writeError = error
             }
-            try? data.write(to: fileURL, options: .atomic)
         }
 
         func entry(for profile: Profile) -> Entry? {

@@ -35,7 +35,8 @@ public final class HistoryStore: @unchecked Sendable {
     /// Entered for each import until its last batch is in, so that `finishWrites()` can wait for the batches it has not queued yet.
     private let imports = DispatchGroup()
     /// The imports with batches still to write, used only on `queue`.
-    private var runningImports: [PendingImport] = []
+    private var runningJobs: [ImportJob] = []
+    private var runningImports: [PendingImport] { runningJobs.flatMap(\.profiles) }
 
     /// Opens or creates `history.sqlite` in `directory`. All store operations are no-ops if the file cannot be opened. A file from before visits recorded their Persona gives its pages to `legacyPersona`, the default Persona, which held everything then (`migrate(legacyPersona:)`).
     public init(directory: URL, legacyPersona: UUID) {
@@ -92,46 +93,71 @@ public final class HistoryStore: @unchecked Sendable {
         }
     }
 
-    /// Adds pages read from another app's history to the Persona that the import goes to. A page already in that Persona keeps its title unless that is empty, and takes the later last visit and the larger visit count, so importing the same file again changes nothing. The pages go in by batches of `importBatchSize`, each committed on its own and queued once the one before has committed, so that visits, suggestions, and the History window's reads that arrive meanwhile wait for one batch at most. A batch that fails rolls back and ends the import. A removal in the Persona asked for during the import also holds for its later batches, which leave out the pages it removed, as if it had run after the import. `completion`, when given, runs on the main queue after the last batch with the number of pages the committed batches added or changed, counting each address once.
-    public func importEntries(_ entries: [HistoryEntry], into persona: UUID, completion: ((Int) -> Void)? = nil) {
+    /// Adds pages read from another app's history to the Personas that the import goes to, one profile after another. A page already in a Persona keeps its title unless that is empty, and takes the later last visit and the larger visit count, so importing the same file again changes nothing. Every profile registers before the first write, so removals, merges and shutdown cover the whole selection. The pages go in by batches of `importBatchSize`, each committed on its own and queued once the one before has committed, so that visits, suggestions, and the History window's reads that arrive meanwhile wait for one batch at most. A removal in a Persona asked for during the import also holds for its later batches, which leave out the pages it removed, as if it had run after the import.
+    /// `isCancelled` is asked before each profile, so a stopped import still finishes the one it is in. `completion` runs on the main queue after the last batch with the number of pages the committed batches added or changed, counting each address once, and whether a batch failed.
+    package func importRows(_ rows: [(persona: UUID, pages: [HistoryEntry])], isCancelled: @escaping @Sendable () -> Bool,
+                            completion: @escaping (Int, Bool) -> Void) {
         imports.enter()
-        let pending = PendingImport(entries: entries, persona: persona, completion: completion)
         queue.async {
-            self.runningImports.append(pending)
-            self.importNextBatch(of: pending)
+            let job = ImportJob(rows: rows, isCancelled: isCancelled, completion: completion)
+            self.runningJobs.append(job)
+            self.importNextBatch(of: job)
         }
     }
 
-    /// One import's pages not written yet, its Persona, and the addresses its batches have added or changed, used only on `queue`.
+    /// One profile's destination and remaining pages, used only on the store queue.
     private final class PendingImport {
         var remaining: ArraySlice<HistoryEntry>
-        let persona: UUID
-        let completion: ((Int) -> Void)?
-        var changedURLs: Set<URL> = []
+        var persona: UUID
 
-        init(entries: [HistoryEntry], persona: UUID, completion: ((Int) -> Void)?) {
+        init(entries: [HistoryEntry], persona: UUID) {
             remaining = entries[...]
             self.persona = persona
+        }
+    }
+
+    private final class ImportJob {
+        let profiles: [PendingImport]
+        let isCancelled: @Sendable () -> Bool
+        let completion: (Int, Bool) -> Void
+        var index = 0
+        var startedProfile = false
+        var failed = false
+        var changedURLs: [UUID: Set<URL>] = [:]
+
+        init(rows: [(persona: UUID, pages: [HistoryEntry])], isCancelled: @escaping @Sendable () -> Bool, completion: @escaping (Int, Bool) -> Void) {
+            profiles = rows.map { PendingImport(entries: $0.pages, persona: $0.persona) }
+            self.isCancelled = isCancelled
             self.completion = completion
         }
     }
 
-    /// Runs on `queue`: commits the next batch of `pending`, then queues the one after it behind whatever arrived meanwhile, or ends the import after the last batch or a failed one.
-    private func importNextBatch(of pending: PendingImport) {
-        let batch = pending.remaining.prefix(Self.importBatchSize)
-        if let changedURLs = commit(batch, into: pending.persona) {
-            pending.changedURLs.formUnion(changedURLs)
-            if !changedURLs.isEmpty { notifyChange(in: pending.persona) }
-            pending.remaining = pending.remaining.dropFirst(batch.count)
-            if !pending.remaining.isEmpty {
-                queue.async { self.importNextBatch(of: pending) }
+    /// Yield between batches. A failed batch ends that profile, leaving its committed pages and later profiles intact.
+    private func importNextBatch(of job: ImportJob) {
+        if job.index < job.profiles.count, job.startedProfile || !job.isCancelled() {
+            let pending = job.profiles[job.index]
+            let batch = pending.remaining.prefix(Self.importBatchSize)
+            if !batch.isEmpty {
+                if let changed = commit(batch, into: pending.persona) {
+                    job.changedURLs[pending.persona, default: []].formUnion(changed)
+                    if !changed.isEmpty { notifyChange(in: pending.persona) }
+                    pending.remaining = pending.remaining.dropFirst(batch.count)
+                } else {
+                    pending.remaining = []
+                    job.failed = true
+                }
+            }
+            job.startedProfile = !pending.remaining.isEmpty
+            if !job.startedProfile { job.index += 1 }
+            if job.index < job.profiles.count {
+                queue.async { self.importNextBatch(of: job) }
                 return
             }
         }
-        runningImports.removeAll { $0 === pending }
-        let count = pending.changedURLs.count
+        let count = job.changedURLs.values.reduce(0) { $0 + $1.count }
+        runningJobs.removeAll { $0 === job }
         imports.leave()
-        if let completion = pending.completion { DispatchQueue.main.async { completion(count) } }
+        DispatchQueue.main.async { [completion = job.completion, failed = job.failed] in completion(count, failed) }
     }
 
     /// Writes `batch` to the Persona in one transaction and returns the addresses it added or changed, or `nil` when a statement failed and the transaction rolled back.
@@ -232,8 +258,13 @@ public final class HistoryStore: @unchecked Sendable {
             // A running import's later batches leave out the pages removed now in its Persona, also their visits from before `date`.
             var removed: [UUID: Set<String>] = [:]
             for pending in self.runningImports where persona == nil || pending.persona == persona {
-                removed[pending.persona] = Set(self.entries("SELECT url, title, visit_count, last_visit FROM visits WHERE persona = ?1 AND last_visit >= ?2",
-                                                            bindings: [.text(pending.persona.uuidString), since]).map(\.url.absoluteString))
+                if removed[pending.persona] == nil {
+                    removed[pending.persona] = Set(self.entries("SELECT url, title, visit_count, last_visit FROM visits WHERE persona = ?1 AND last_visit >= ?2",
+                                                               bindings: [.text(pending.persona.uuidString), since]).map(\.url.absoluteString))
+                }
+                for page in pending.remaining where page.lastVisit >= date {
+                    removed[pending.persona, default: []].insert(page.url.absoluteString)
+                }
             }
             if let persona {
                 guard self.execute("DELETE FROM visits WHERE persona = ?1 AND last_visit >= ?2", bindings: [.text(persona.uuidString), since]) != nil else { return }
@@ -242,7 +273,7 @@ public final class HistoryStore: @unchecked Sendable {
             }
             for pending in self.runningImports {
                 guard let urls = removed[pending.persona] else { continue }
-                pending.remaining.removeAll { $0.lastVisit >= date || urls.contains($0.url.absoluteString) }
+                pending.remaining.removeAll { urls.contains($0.url.absoluteString) }
             }
             self.notifyChange(in: persona, removal: true)
         }
@@ -257,6 +288,12 @@ public final class HistoryStore: @unchecked Sendable {
                                   bindings: [.text(source.uuidString), .text(target.uuidString)]) != nil,
                   self.execute("DELETE FROM visits WHERE persona = ?1", bindings: [.text(source.uuidString)]) != nil,
                   self.execute("COMMIT") != nil else { return self.rollBack() }
+            for job in self.runningJobs {
+                for pending in job.profiles where pending.persona == source { pending.persona = target }
+                if let changed = job.changedURLs.removeValue(forKey: source) {
+                    job.changedURLs[target, default: []].formUnion(changed)
+                }
+            }
             self.notifyChange(in: source, removal: true)
             self.notifyChange(in: target)
         }

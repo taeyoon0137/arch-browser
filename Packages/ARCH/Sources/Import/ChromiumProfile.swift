@@ -25,9 +25,10 @@ struct ChromiumProfile: Equatable {
         guard case let (profile, cache)? = localState, !cache.isEmpty else {
             return [ChromiumProfile(folder: userData.appendingPathComponent("Default"), name: "Default", isLastUsed: true)]
         }
-        let order = (profile["profiles_order"] as? [String] ?? []).filter { cache[$0] != nil }
+        var seen = Set<String>()
+        let order = (profile["profiles_order"] as? [String] ?? []).filter { cache[$0] != nil && seen.insert($0).inserted }
         let lastUsed = (profile["last_used"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Default"
-        return (order + cache.keys.filter { !order.contains($0) }.sorted()).map { folderName in
+        return (order + cache.keys.filter { !seen.contains($0) }.sorted()).map { folderName in
             let name = ((cache[folderName] as? [String: Any])?["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return ChromiumProfile(folder: userData.appendingPathComponent(folderName), name: name.isEmpty ? folderName : name, isLastUsed: folderName == lastUsed)
         }

@@ -126,9 +126,9 @@ public final class CloudKitSyncEngine: SyncEngineClient {
         return saves + deletions
     }
 
-    /// The sent batch as Arch reports it: the records saved, the names of the records deleted, and the refused saves that the engine does not retry.
+    /// The sent batch as Arch reports it: the records saved, the names of the records deleted, and the refused saves and deletions that the engine does not retry.
     nonisolated static func sentChanges(savedRecords: [CKRecord], deletedRecordIDs: [CKRecord.ID], failedSaves: [(record: CKRecord, error: CKError)], failedDeletes: [CKRecord.ID: CKError] = [:]) -> SyncSentChanges {
-        SyncSentChanges(
+        var sent = SyncSentChanges(
             savedRecords: savedRecords,
             deletedRecordNames: deletedRecordIDs.map(\.recordName) + failedDeletes.filter { $0.value.code == .unknownItem }.keys.map(\.recordName).sorted(),
             failedSaves: failedSaves.compactMap { failed in
@@ -140,6 +140,11 @@ public final class CloudKitSyncEngine: SyncEngineClient {
                 return SyncFailedSave(recordName: failed.record.recordID.recordName, failure: refusal)
             }
         )
+        for (id, error) in failedDeletes where SyncCloudKitRecords.isInZone(id) {
+            guard error.code != .unknownItem, error.code != .batchRequestFailed, !isRetried(error.code) else { continue }
+            sent.failedDeletes[id.recordName] = error.code
+        }
+        return sent
     }
 
     /// Arch's events for one of the engine's events. A fetch's end carries `fetchFailure`, the failure of the zone's fetch within that fetch (`fetchFailure(_:afterFetchOf:error:)`). The engine's events that Sync does not use, such as the start of a send, give none, and so does the end of a zone's fetch, which only `fetchFailure` reports.

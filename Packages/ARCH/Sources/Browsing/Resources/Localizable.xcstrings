@@ -3651,12 +3651,12 @@
         }
       }
     },
-    "It is also deleted on your other Macs that sync with iCloud, which remove its cookies and website data too." : {
+    "It is also deleted on your other Macs that sync with iCloud, which remove its cookies, website data, and agent conversations too." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud로 동기화하는 다른 Mac에서도 삭제되며, 해당 Mac에서도 쿠키와 웹사이트 데이터가 제거됩니다."
+            "value" : "iCloud로 동기화하는 다른 Mac에서도 삭제되며, 해당 Mac에서도 쿠키, 웹사이트 데이터, 에이전트 대화가 제거됩니다."
           }
         }
       }
@@ -3677,6 +3677,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 Persona의 사이트 규칙 %lld개도 삭제됩니다."
+          }
+        }
+      }
+    },
+    "Its agent conversations are deleted too, with their scheduled pings." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 Persona의 에이전트 대화도 예약된 핑과 함께 삭제됩니다."
           }
         }
       }

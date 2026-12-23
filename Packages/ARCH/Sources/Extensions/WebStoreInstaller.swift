@@ -33,6 +33,15 @@ public final class WebStoreInstaller: ObservableObject {
         return plugins.first { $0.kind == .webExtension && $0.manifest.id == pluginID }
     }
 
+    package static func installedIDs(in manager: PluginManager) -> Set<String> {
+        Set(manager.plugins.compactMap { plugin in
+            guard plugin.kind == .webExtension else { return nil }
+            let id = WebExtensionManifest.extensionID(of: plugin.manifest.id)
+            guard WebStore.identifier(id) != nil, WebExtensionManifest.pluginID(of: id) == plugin.manifest.id else { return nil }
+            return id
+        })
+    }
+
     /// Whether any of the plugins came from the Web Store, which Check for Updates covers.
     nonisolated public static func hasStoreInstalls(among plugins: [InstalledPlugin]) -> Bool {
         !storeInstalls(among: plugins).isEmpty

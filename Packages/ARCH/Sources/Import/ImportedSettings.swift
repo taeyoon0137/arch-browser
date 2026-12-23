@@ -109,7 +109,7 @@ extension ChromiumProfile {
 
     /// The open windows of the profile's current session file.
     func openWindows() throws -> [ImportedWindow]? {
-        guard let file = ChromiumSession.currentFile(in: folder) else { return nil }
+        guard let file = try ChromiumSession.currentFile(in: folder) else { return nil }
         return try FileAccess.parse(file, with: ChromiumSession.init(data:))?.importedWindows
     }
 

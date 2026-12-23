@@ -661,6 +661,26 @@
         }
       }
     },
+    "Some history pages could not be saved." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일부 방문 기록을 저장하지 못했습니다."
+          }
+        }
+      }
+    },
+    "Some site permissions could not be saved." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일부 사이트 권한을 저장하지 못했습니다."
+          }
+        }
+      }
+    },
     "Spaces" : {
       "localizations" : {
         "ko" : {
@@ -731,12 +751,52 @@
         }
       }
     },
+    "The list of imported items could not be saved, so importing again may add some of them twice. %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져온 항목의 목록을 저장하지 못해, 다시 가져오면 일부 항목이 두 번 추가될 수 있습니다. %@"
+          }
+        }
+      }
+    },
+    "The Persona selected for import no longer exists." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가져올 대상으로 선택한 Persona가 더 이상 존재하지 않습니다."
+          }
+        }
+      }
+    },
+    "The reading list could not be read." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "읽기 목록을 읽을 수 없습니다."
+          }
+        }
+      }
+    },
     "The search engine is now %@." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "이제 %@에서 검색합니다."
+          }
+        }
+      }
+    },
+    "The search shortcuts could not be saved. %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색 단축어를 저장하지 못했습니다. %@"
           }
         }
       }
@@ -1086,7 +1146,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agents Persona에는 확장 프로그램을 가져오지 않습니다. 설정 ▸ 확장 프로그램의 Agents Persona 목록에서 설치하세요."
+            "value" : "에이전트 Persona에는 확장 프로그램을 가져오지 않습니다. 설정 ▸ 확장 프로그램의 에이전트 Persona 목록에서 설치하세요."
           }
         }
       }

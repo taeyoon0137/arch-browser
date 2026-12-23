@@ -11,12 +11,12 @@ enum ChromiumReadingList {
         folder.appendingPathComponent("Sync Data", isDirectory: true).appendingPathComponent("LevelDB", isDirectory: true)
     }
 
-    /// The reading list entries of a profile folder, or nil when the profile has no reading list store. The entries come in the order they were added, oldest first, from both the local store and the account store; an address in both comes once, at its earlier time. A store without reading list records gives an empty list. Throws `ImportError.blockedByPrivacy` or `.notPermitted` for a store macOS or its permissions keep closed, and `ImportError.unreadableFile` for one whose files are damaged, use a compression Arch does not read, or keep changing while they are copied.
+    /// The reading list entries of a profile folder, or nil when the profile has no reading list store. The entries come in the order they were added, oldest first, from both the local store and the account store; an address in both comes once, at its earlier time. A store without reading list records gives an empty list. Throws `ImportError.blockedByPrivacy` or `.notPermitted` for a store macOS or its permissions keep closed, and `ImportError.unreadableReadingList` for one whose files are damaged, use a compression Arch does not read, or keep changing while they are copied.
     static func entries(inProfile folder: URL) throws -> [(url: String, title: String)]? {
         let store = storeFolder(inProfile: folder)
         return try FileAccess.read(store) { store in
             try withCopy(of: store) { copy in
-                guard let records = ChromiumLevelDB.latestValues(in: copy, keyPrefixes: entryPrefixes) else { throw ImportError.unreadableFile(store) }
+                guard let records = ChromiumLevelDB.latestValues(in: copy, keyPrefixes: entryPrefixes) else { throw ImportError.unreadableReadingList }
                 return entries(from: records)
             }
         }
@@ -39,14 +39,18 @@ enum ChromiumReadingList {
     /// How many times `withCopy` copies the store before it gives up on one whose files the browser keeps replacing.
     private static let copyAttempts = 3
 
-    /// Runs `body` on a copy of the LevelDB folder `store` in a new temporary folder, and deletes the copy afterward. The browser may hold the database open and locked, so its files are copied rather than opened in place; `LOCK` is left out. A compaction can delete a file between the listing and its copy: the folder is then copied again, up to `copyAttempts` times. The temporary folder's name starts like the database copies', so that `DatabaseCopy.removeLeftovers` deletes one an earlier import left behind.
+    /// Runs `body` on a copy of the LevelDB folder `store` in a new temporary folder, and deletes the copy afterward. The browser may hold the database open and locked, so its files are copied rather than opened in place; `LOCK` is left out. A compaction can delete a file between the listing and its copy: the folder is then copied again, up to `copyAttempts` times. The copy stays inside the locked directory across retries.
     private static func withCopy<Value>(of store: URL, _ body: (URL) throws -> Value) throws -> Value {
         let files = FileManager.default
-        let copy = files.temporaryDirectory.appendingPathComponent("ArchImport-\(UUID().uuidString)", isDirectory: true)
-        defer { try? files.removeItem(at: copy) }
+        let (folder, descriptor) = try DatabaseCopy.temporaryFolder()
+        defer {
+            try? files.removeItem(at: folder)
+            close(descriptor)
+        }
+        let copy = folder.appendingPathComponent("store", isDirectory: true)
         for _ in 0..<copyAttempts {
             try? files.removeItem(at: copy)
-            try files.createDirectory(at: copy, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            try files.createDirectory(at: copy, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             let names = try files.contentsOfDirectory(atPath: store.path).filter { ChromiumLevelDB.isDatabaseFile($0) }
             var isComplete = true
             for name in names {
@@ -60,7 +64,7 @@ enum ChromiumReadingList {
             }
             if isComplete { return try body(copy) }
         }
-        throw ImportError.unreadableFile(store)
+        throw ImportError.unreadableReadingList
     }
 }
 
@@ -124,7 +128,8 @@ enum ChromiumLevelDB {
             guard let data = try? Data(contentsOf: folder.appendingPathComponent(name)) else { return nil }
             let bytes = [UInt8](data)
             if name.hasSuffix(".log") {
-                logRecords(bytes).forEach(keep)
+                guard let records = logRecords(bytes) else { return nil }
+                records.forEach(keep)
             } else {
                 guard let records = tableRecords(bytes) else { return nil }
                 records.forEach(keep)
@@ -142,8 +147,8 @@ enum ChromiumLevelDB {
 
     // MARK: Log files
 
-    /// The records of a log file's write batches. A record torn at the end of the file, or a batch that does not parse, is dropped, as LevelDB drops it when it recovers.
-    static func logRecords(_ bytes: [UInt8]) -> [Record] {
+    /// The records of a log file's write batches. A record torn at the end of the file is dropped, as LevelDB drops it when it recovers. Anything else that does not parse may hold a deletion, so it stops the read with nil.
+    static func logRecords(_ bytes: [UInt8]) -> [Record]? {
         var records: [Record] = []
         var fragments: [UInt8]?
         var position = 0
@@ -158,22 +163,26 @@ enum ChromiumLevelDB {
             let type = bytes[position + 6]
             let start = position + logHeaderSize
             let nextBlock = position + blockLeft
-            guard length <= blockLeft - logHeaderSize, start + length <= bytes.count else { break }
+            if length > blockLeft - logHeaderSize, nextBlock < bytes.count { return nil }
+            guard start + length <= bytes.count else { break }
             position = start + length
             let payload = bytes[start..<start + length]
             switch type {
             case 1:
                 fragments = nil
-                records += batchRecords(payload) ?? []
+                guard let batch = batchRecords(payload) else { return nil }
+                records += batch
             case 2:
                 fragments = Array(payload)
             case 3:
                 fragments?.append(contentsOf: payload)
             case 4:
-                if let whole = fragments.map({ $0 + payload }) { records += batchRecords(whole[...]) ?? [] }
+                guard let whole = fragments.map({ $0 + payload }), let batch = batchRecords(whole[...]) else { return nil }
+                records += batch
                 fragments = nil
             default:
-                // A zero or unknown type, such as preallocated space: LevelDB drops the rest of the block.
+                // An empty record of type zero is preallocated space: LevelDB skips the rest of the block.
+                guard type == 0, length == 0 else { return nil }
                 fragments = nil
                 position = nextBlock
             }

@@ -123,7 +123,14 @@ final class EngineRuntime {
     /// An app update that the updater downloaded and prepared in the background, which the sidebar offers to install by relaunching (`docs/updates.md`). The app sets it.
     @Published public var readyUpdate: ReadyAppUpdate?
     /// The agents' service, which the app sets once it has made it; the agent panel and the bottom bar's indicator show its sessions.
-    public var agents: AgentService?
+    public var agents: AgentService? {
+        didSet {
+            guard agents != nil else { return }
+            for id in pendingConversationRemovals { deleteConversations(in: id) }
+            pendingConversationRemovals.removeAll()
+        }
+    }
+    private var pendingConversationRemovals: Set<UUID> = []
     /// The app sets this to open the built-in terminal with a Claude Code or Codex provider's sign-in typed, for the agent panel's Sign In.
     public var signInToAgentTool: ((AIProviderID) -> Void)?
     public var showAgentModelSettings: ((AgentModelSettingsPage) -> Void)?
@@ -263,16 +270,17 @@ final class EngineRuntime {
         let permissions = sitePermissions
         let icons = siteIcons
         let googleAccounts = googleAccounts
+        pendingConversationRemovals = Set(snapshot.removedPersonaIDs ?? [])
         personaDataRemoval = PersonaDataRemoval(ids: snapshot.removedPersonaIDs ?? [], registry: registry,
                                                 configuration: Self.engineConfiguration(userDataDirectory: userDataDirectory)) {
             let pluginDataRemoved = PluginManager.removeData(ofPersona: $0, in: userDataDirectory, secrets: pluginSecrets)
             let cookieRecordRemoved = CookieSync.removeRecord(ofPersona: $0, in: userDataDirectory)
             let permissionsRemoved = permissions.removeAnswers(ofPersona: $0)
             let googleAccountRemoved = googleAccounts.removeData(ofPersona: $0)
-            icons.removeAll(ofPersona: $0)
+            let iconsRemoved = icons.removeAll(ofPersona: $0)
             // The store removes the visits on its queue and logs a failure; the Persona's pages show nowhere once it is gone.
             history.clear(persona: $0)
-            return pluginDataRemoved && cookieRecordRemoved && permissionsRemoved && googleAccountRemoved
+            return pluginDataRemoved && cookieRecordRemoved && permissionsRemoved && googleAccountRemoved && iconsRemoved
         }
         let candidates = [registry.defaultKind] + registry.registeredKinds.filter { $0 != registry.defaultKind }
         var primary: (any EngineApplication)?
@@ -634,8 +642,8 @@ final class EngineRuntime {
         window.nsWindow?.makeKeyAndOrderFront(nil)
     }
 
-    /// The Persona of the sidebar target, read without opening a window: the last main window's, or, while none is open, that of the space the front window of `windowsToReopen` would open on, or of the first space once that one is gone, as `currentSpace` falls back. The Bookmarks menu lists its favorites.
-    var sidebarTargetPersonaID: Persona.ID {
+    /// The Persona of the sidebar target, read without opening a window: the last main window's, or, while none is open, that of the space the front window of `windowsToReopen` would open on, or of the first space once that one is gone, as `currentSpace` falls back. The Bookmarks menu lists its favorites, and the imports go to it unless the user picks another.
+    package var sidebarTargetPersonaID: Persona.ID {
         if let window = lastMainWindow { return window.personaID }
         return (spaces.first { $0.id == windowsToReopen[0].currentSpaceID } ?? spaces[0]).resolvedPersonaID
     }
@@ -1425,7 +1433,30 @@ final class EngineRuntime {
         webStore.forget(id)
         pluginSync.cancel(in: id)
         personaDataRemoval.removeAtNextLaunch(id)
+        deleteConversations(in: id)
         saveNow()
+    }
+
+    /// Only an explicit deletion, including one resumed from the session file, retires conversations and their pings.
+    private func deleteConversations(in id: Persona.ID) {
+        guard let agents else {
+            pendingConversationRemovals.insert(id)
+            return
+        }
+        // AgentService already closes open sessions on a Persona change. Include archived conversations and pings whose files could not be read.
+        var ids = Set(agents.savedSessions.filter { $0.personaID == id }.map(\.id))
+        ids.formUnion(agents.pings.filter { $0.personaID == id }.map(\.sessionID))
+        ids.subtract(agents.sessions.map(\.id))
+        guard !ids.isEmpty else { return }
+        Task {
+            for sessionID in ids { await agents.deleteSession(sessionID) }
+        }
+    }
+
+    /// Whether the Persona has agent conversations on this Mac, open or kept, which its Delete and Merge cards then name.
+    func hasConversations(in id: Persona.ID) -> Bool {
+        guard let agents else { return false }
+        return agents.savedSessions.contains { $0.personaID == id } || agents.sessions.contains { $0.personaID == id }
     }
 
     // MARK: Home pages
@@ -3437,27 +3468,30 @@ final class EngineRuntime {
 
     /// Adds imported cookies to the Persona's store in its default engine, which its cookie copies carry to its other engine: those whose name, domain, and path the store lacks, so that a sign-in the Persona has stays. Completes with how many it added, 0 when no engine starts for the Persona.
     public func importCookies(_ cookies: [EngineCookie], into personaID: Persona.ID, completion: @escaping (Int) -> Void) {
-        guard !cookies.isEmpty, let runtime = runtime(for: defaultEngine, in: personaID) else { return completion(0) }
+        guard !cookies.isEmpty, persona(withID: personaID) != nil, let runtime = runtime(for: defaultEngine, in: personaID) else { return completion(0) }
         runtime.browser.allCookies { [weak self] held in
+            guard self?.personaEngines[personaID]?.runtimes[runtime.kind] === runtime else { return completion(0) }
             let heldKeys = Set(held.map(CookieSync.CookieKey.init))
             var added: Set<CookieSync.CookieKey> = []
             let adding = cookies.filter { added.insert(CookieSync.CookieKey($0)).inserted && !heldKeys.contains(CookieSync.CookieKey($0)) }
             guard !adding.isEmpty else { return completion(0) }
             runtime.browser.setCookies(adding) {
-                self?.personaEngines[personaID]?.cookieSync.scheduleCopy(from: runtime.kind)
+                guard let engines = self?.personaEngines[personaID], engines.runtimes[runtime.kind] === runtime else { return completion(0) }
+                engines.cookieSync.scheduleCopy(from: runtime.kind)
                 completion(adding.count)
             }
         }
     }
 
-    /// Adds imported answers to websites' permission requests to the Persona: each origin's answer for a type the Persona has not answered. Returns how many it added.
-    public func importPermissionAnswers(_ answers: [(origin: String, type: EnginePermissionType, decision: SitePermissionStore.Decision)], into personaID: Persona.ID) -> Int {
-        var added = 0
+    /// Adds imported answers to websites' permission requests to the Persona: each origin's answer for a type the Persona has not answered. Returns how many it saved, and whether any could not be saved.
+    public func importPermissionAnswers(_ answers: [(origin: String, type: EnginePermissionType, decision: SitePermissionStore.Decision)], into personaID: Persona.ID) -> (added: Int, failed: Bool) {
+        guard !answers.isEmpty else { return (0, false) }
+        // An answer that an earlier import could not save counts as answered below.
+        var added = 0, failed = !sitePermissions.retrySave()
         for answer in answers where SitePermissionStore.remembers(answer.type) && sitePermissions.decision(for: answer.type, origin: answer.origin, in: personaID) == nil {
-            sitePermissions.set(answer.decision, for: [answer.type], origin: answer.origin, in: personaID)
-            added += 1
+            if sitePermissions.set(answer.decision, for: [answer.type], origin: answer.origin, in: personaID) { added += 1 } else { failed = true }
         }
-        return added
+        return (added, failed)
     }
 
     /// Remembers imported zoom factors for the hosts that have none, as zooming a page there would, and applies them to open tabs. Returns how many it added.
@@ -3628,7 +3662,9 @@ final class EngineRuntime {
                     && (!self.spaces.contains { $0.id == rule.spaceID } || snapshot.spaces.contains { $0.id == rule.spaceID })
             }
             sidebar?(SidebarSyncState(snapshot: snapshot, defaultEngine: self.defaultEngine, siteRules: self.siteRules.rules, canSyncSiteRules: ready))
-            openTabs?(OpenTabsSpace.project(snapshot, defaultEngine: self.defaultEngine))
+            if self.showRemoteTabs {
+                openTabs?(OpenTabsSpace.project(snapshot, defaultEngine: self.defaultEngine))
+            }
         }
     }
 
@@ -4005,7 +4041,7 @@ extension BrowserSession {
         removeSpace(id, movingContentsTo: neighbor)
     }
 
-    /// Merge Persona Into…: installs in `targetID` the Persona's plugins and extensions that it lacks, moves each of its spaces, with the space's name, symbol, tint, and home page and with its tabs and folders, to the end of the target's spaces, and its favorites whose addresses the target lacks after the target's, all under new IDs, moves its history and remembered site permissions to the target, then removes the Persona as Delete Persona does, with its cookies and website data. Its tabs reload in the target's profile. Its agents' tabs and small windows' tabs close with it. A plugin that cannot install stops the merge before anything moves, with its error.
+    /// Merge Persona Into…: installs in `targetID` the Persona's plugins and extensions that it lacks, moves each of its spaces, with the space's name, symbol, tint, and home page and with its tabs and folders, to the end of the target's spaces, and its favorites whose addresses the target lacks after the target's, all under new IDs, moves its history and remembered site permissions to the target, then removes the Persona as Delete Persona does, with its agent conversations, cookies, and website data. Its tabs reload in the target's profile. Its agents' tabs and small windows' tabs close with it. A plugin that cannot install stops the merge before anything moves, with its error.
     public func mergePersona(_ id: Persona.ID, into targetID: Persona.ID) async throws {
         guard personaMergeTargets(for: id).contains(where: { $0.id == targetID }) else { return }
         try await copyPlugins(from: id, to: targetID)

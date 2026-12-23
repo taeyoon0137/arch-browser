@@ -37,8 +37,9 @@ public struct SiteSearchShortcut: Codable, Hashable, Identifiable {
 public final class SiteSearchStore: ObservableObject {
     @Published public private(set) var shortcuts: [SiteSearchShortcut]
     private let fileURL: URL
-    /// Set while the store keeps its defaults in place of a file that did not decode. The first write moves that file aside.
+    /// Set while the store keeps its defaults in place of a file that could not be read or decoded. The first write moves that file aside.
     private var hasUnreadableFile = false
+    package private(set) var writeError: Error?
 
     /// The layout of `site-search.json`.
     private struct File: Codable {
@@ -52,16 +53,17 @@ public final class SiteSearchStore: ObservableObject {
         SiteSearchShortcut(keyword: "m", name: "Google Maps", template: "https://www.google.com/maps/search/?api=1&query=%s"),
     ]
 
-    /// A file that does not decode leaves the defaults in memory. It stays as it is until the first write moves it to `site-search.unreadable.json`, as an unreadable `session.json` is moved, so that neither Settings nor an import overwrites it.
+    /// A file that does not decode leaves the defaults in memory. It stays as it is until the first write moves it to `site-search.unreadable.json` or a uniquely suffixed name, as an unreadable `session.json` is moved, so that neither Settings nor an import overwrites it.
     init(directory: URL) {
         fileURL = directory.appendingPathComponent("site-search.json")
-        if let data = try? Data(contentsOf: fileURL) {
-            let file = try? JSONDecoder().decode(File.self, from: data)
-            shortcuts = file?.shortcuts ?? Self.defaultShortcuts
-            hasUnreadableFile = file == nil
-        } else {
-            shortcuts = Self.defaultShortcuts
-            write()
+        shortcuts = Self.defaultShortcuts
+        do {
+            let data = try Data(contentsOf: fileURL)
+            shortcuts = try JSONDecoder().decode(File.self, from: data).shortcuts
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            _ = write(shortcuts)
+        } catch {
+            hasUnreadableFile = true
         }
     }
 
@@ -91,29 +93,31 @@ public final class SiteSearchStore: ObservableObject {
     /// Replaces the shortcut with the same identifier, or adds `shortcut` at the end.
     public func save(_ shortcut: SiteSearchShortcut) {
         let shortcut = Self.trimmed(shortcut)
-        if let index = shortcuts.firstIndex(where: { $0.id == shortcut.id }) {
-            shortcuts[index] = shortcut
+        var next = shortcuts
+        if let index = next.firstIndex(where: { $0.id == shortcut.id }) {
+            next[index] = shortcut
         } else {
-            shortcuts.append(shortcut)
+            next.append(shortcut)
         }
-        write()
+        _ = write(next)
     }
 
     /// Appends, in order, the shortcuts that `canSave` accepts, writes the file once, and returns how many it added. A keyword that an earlier shortcut uses, among them one added just before, is skipped, so the first one wins. Import uses it for the shortcuts of other browsers.
     @discardableResult
     public func add(_ candidates: [SiteSearchShortcut]) -> Int {
-        var count = 0
+        writeError = nil
+        var next = shortcuts
         for candidate in candidates where canSave(candidate) {
-            shortcuts.append(Self.trimmed(candidate))
-            count += 1
+            let shortcut = Self.trimmed(candidate)
+            guard !next.dropFirst(shortcuts.count).contains(where: { $0.keyword.caseInsensitiveCompare(shortcut.keyword) == .orderedSame }) else { continue }
+            next.append(shortcut)
         }
-        if count > 0 { write() }
-        return count
+        let count = next.count - shortcuts.count
+        return count > 0 && write(next) ? count : 0
     }
 
     public func remove(_ shortcut: SiteSearchShortcut) {
-        shortcuts.removeAll { $0.id == shortcut.id }
-        write()
+        _ = write(shortcuts.filter { $0.id != shortcut.id })
     }
 
     private static func trimmed(_ shortcut: SiteSearchShortcut) -> SiteSearchShortcut {
@@ -125,15 +129,36 @@ public final class SiteSearchStore: ObservableObject {
     }
 
     /// Writes readable JSON, so the file can also be edited by hand while the app is not running.
-    private func write() {
+    private func write(_ next: [SiteSearchShortcut]) -> Bool {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(File(shortcuts: shortcuts)) else { return }
-        try? FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if hasUnreadableFile {
-            _ = try? FileManager.default.replaceItemAt(fileURL.deletingLastPathComponent().appendingPathComponent("site-search.unreadable.json"), withItemAt: fileURL)
-            hasUnreadableFile = false
+        let directory = fileURL.deletingLastPathComponent()
+        do {
+            let data = try encoder.encode(File(shortcuts: next))
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if hasUnreadableFile {
+                try FileManager.default.setAsideUnreadableFile(at: fileURL)
+                hasUnreadableFile = false
+            }
+            try data.write(to: fileURL, options: .atomic)
+            writeError = nil
+            shortcuts = next
+            return true
+        } catch {
+            writeError = error
+            return false
         }
-        try? data.write(to: fileURL, options: .atomic)
+    }
+}
+
+extension FileManager {
+    /// Moves a store's JSON file that Arch could not read or decode out of the way of the store's first write, which would otherwise replace what it holds: to `<name>.unreadable.json` beside it, or to a uniquely suffixed name while an earlier copy has that one. A file that is gone by then leaves nothing to keep.
+    func setAsideUnreadableFile(at url: URL) throws {
+        guard fileExists(atPath: url.path) else { return }
+        let directory = url.deletingLastPathComponent()
+        let name = url.deletingPathExtension().lastPathComponent
+        var backup = directory.appendingPathComponent("\(name).unreadable.json")
+        if fileExists(atPath: backup.path) { backup = directory.appendingPathComponent("\(name).unreadable-\(UUID().uuidString).json") }
+        try moveItem(at: url, to: backup)
     }
 }

@@ -12,6 +12,7 @@ public struct OnboardingActions {
     public var importFromBrowser: (NSWindow) -> Void
     /// The browser import's state, which the import step shows as it runs and once it ends.
     public var importState: AnyPublisher<BrowserImportState, Never>
+    package var importBusy: AnyPublisher<Bool, Never> = Just(false).eraseToAnyPublisher()
     /// Closes the import sheet, or stops a running import before its next step.
     public var cancelImport: () -> Void
     /// Find's shortcut as the menu shows it, which pressed twice starts an agent task.
@@ -44,6 +45,8 @@ struct OnboardingImportSource: Identifiable, Hashable {
     @Published private(set) var importSources: [OnboardingImportSource]?
     /// What the browser import is doing, as the import step shows it.
     @Published private(set) var importStatus = BrowserImportStatus(.idle)
+    @Published private(set) var importBusy = false
+    var canImport: Bool { !importBusy && importStatus.canStart }
     /// The Personas whose copy of an extension failed, by Web Store identifier.
     @Published private(set) var failedCopies: [String: [String]] = [:]
     /// Bumped when a Persona's plugins change, so that the install states show the change.
@@ -70,9 +73,15 @@ struct OnboardingImportSource: Identifiable, Hashable {
             // After the plugins' own change, which publishes before it lands.
             DispatchQueue.main.async { self?.storeSheetDidEnd(storeID, in: persona) }
         }
-        importStateSubscription = actions.importState.sink { [weak self] state in self?.importStatus = BrowserImportStatus(state) }
+        importStateSubscription = actions.importState.combineLatest(actions.importBusy).sink { [weak self] state, busy in
+            self?.importBusy = busy
+            self?.importStatus = BrowserImportStatus(state)
+        }
         // The agent step's switch follows the setting, also when Settings changes it.
-        agentSettingsSubscription = session.agents?.$settings.map(\.keepsMacAwake).removeDuplicates().dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+        if let agents = session.agents {
+            agentSettingsSubscription = agents.$settings.map(\.keepsMacAwake).removeDuplicates()
+                .combineLatest(agents.$state).dropFirst().sink { [weak self] _ in self?.objectWillChange.send() }
+        }
     }
 
     // MARK: Import
@@ -88,7 +97,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
 
     /// Import from Browser…: the import's sheet on onboarding's window, while no import runs.
     func importFromBrowser(in window: NSWindow) {
-        guard importStatus.canStart else { return }
+        guard canImport else { return }
         actions.importFromBrowser(window)
     }
 

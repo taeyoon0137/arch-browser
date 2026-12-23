@@ -16,7 +16,7 @@ struct ImportSettings: View {
                 Button(localized("Import from Browser\u{2026}")) {
                     if let window { imports.importFromBrowser(in: window) }
                 }
-                .disabled(!status.canStart)
+                .disabled(imports.isImporting || !status.canStart)
             } label: {
                 Text(localized("Other Browsers"))
                 Text(localized("Bookmarks, Spaces, history, open tabs, cookies, and more from another browser on this Mac. Each profile goes to a Persona you choose."))
@@ -48,7 +48,7 @@ struct ImportSettings: View {
                 Button(localized("Choose Files\u{2026}")) {
                     if let window { imports.chooseFiles(in: window) }
                 }
-                .disabled(!status.canStart)
+                .disabled(imports.isImporting || !status.canStart)
             } label: {
                 Text(localized("Exported Files"))
                 Text(localized("Bookmarks exported as HTML, JSON, or a property list, or a History database."))

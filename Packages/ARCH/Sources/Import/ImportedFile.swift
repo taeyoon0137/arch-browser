@@ -19,10 +19,13 @@ struct ImportedFile {
         let data = try Data(contentsOf: url)
         let start = String(decoding: data.prefix(1_024), as: UTF8.self)
         let favorites: [Favorite]?
-        if header.starts(with: Data("bplist".utf8)) || start.contains("<plist") {
-            favorites = BookmarkFile.webKitTree(from: data)?.allItems.map(\.favorite)
-        } else if start.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))).hasPrefix("{") {
+        let prefix = start.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
+        let isXML = ["<plist", "<?xml", "<!DOCTYPE plist", "<!--"].contains { prefix.hasPrefix($0) }
+        if prefix.hasPrefix("{") {
             favorites = BookmarkFile.chromiumTree(from: data)?.allItems.map(\.favorite)
+        } else if header.starts(with: Data("bplist".utf8)) || isXML,
+                  let tree = BookmarkFile.webKitTree(from: data) {
+            favorites = tree.allItems.map(\.favorite)
         } else if start.range(of: "NETSCAPE-Bookmark-file", options: .caseInsensitive) != nil || ["html", "htm"].contains(url.pathExtension.lowercased()) {
             favorites = BookmarkFile.netscapeFavorites(from: data)
         } else {
@@ -48,6 +51,8 @@ enum ImportError: LocalizedError, Equatable {
     case unreadableHistory(URL)
     /// The file does not parse, or the database copy cannot be read to its last row or lacks the expected table or columns.
     case unreadableFile(URL)
+    /// The profile's reading list store does not parse, or its files kept changing while Arch copied them. The reason leaves out the store's folder name, which means nothing to the user.
+    case unreadableReadingList
     /// macOS privacy protection keeps Arch from reading the file (`EPERM`). A privacy setting in System Settings opens it.
     case blockedByPrivacy(URL)
     /// The file's owner or permissions keep Arch from reading it (`EACCES`), which no privacy setting changes.
@@ -65,6 +70,8 @@ enum ImportError: LocalizedError, Equatable {
             return localized("\u{201C}\(url.lastPathComponent)\u{201D} could not be read as a History database.")
         case .unreadableFile(let url):
             return localized("\u{201C}\(url.lastPathComponent)\u{201D} could not be read.")
+        case .unreadableReadingList:
+            return localized("The reading list could not be read.")
         case .blockedByPrivacy(let url):
             return localized("macOS privacy protection keeps Arch from reading \u{201C}\(url.lastPathComponent)\u{201D}.")
         case .notPermitted(let url):

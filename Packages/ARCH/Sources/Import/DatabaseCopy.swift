@@ -4,17 +4,35 @@ import SQLite3
 
 /// Reads another browser's SQLite database through a copy.
 enum DatabaseCopy {
-    /// Starts the name of each temporary folder that holds a copy.
-    private static let folderPrefix = "ArchImport-"
+    private static let root = FileManager.default.temporaryDirectory.appendingPathComponent("local.arch.imports", isDirectory: true)
+    /// Earlier versions put each copy's folder, named with this prefix and a UUID, directly in the temporary directory.
+    private static let earlierPrefix = "ArchImport-"
+
+    /// Keep the directory locked through the read, even if the sheet closes.
+    static func temporaryFolder() throws -> (url: URL, descriptor: Int32) {
+        let files = FileManager.default
+        try files.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let parent = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_EXLOCK)
+        guard parent >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        defer { close(parent) }
+        let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        let descriptor = open(folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK)
+        guard descriptor >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        return (folder, descriptor)
+    }
+
     /// How many times `copyDatabase` copies a database's files before it gives up on one that the browser keeps writing.
     private static let copyAttempts = 3
 
     /// Runs `body` on a copy of the database at `url` in a new temporary folder, which only the user can open, and deletes the copy afterward. A symbolic link is followed, since copying it would copy the link: the copy takes the target's contents and the files beside the target, where SQLite keeps them. Throws `unreadable` when the browser kept writing to the files while they were copied (see `copyDatabase`) or SQLite cannot open the copy.
     static func read<Value>(_ url: URL, unreadable: ImportError, _ body: (OpaquePointer?) throws -> Value) throws -> Value {
         let files = FileManager.default
-        let folder = files.temporaryDirectory.appendingPathComponent("\(folderPrefix)\(UUID().uuidString)")
-        try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? files.removeItem(at: folder) }
+        let (folder, descriptor) = try temporaryFolder()
+        defer {
+            try? files.removeItem(at: folder)
+            close(descriptor)
+        }
         let copy = folder.appendingPathComponent(url.lastPathComponent)
         guard try copyDatabase(at: url.resolvingSymlinksInPath(), to: copy) else { throw unreadable }
 
@@ -77,11 +95,25 @@ enum DatabaseCopy {
         sqlite3_column_text(row, column).map { String(cString: $0) }
     }
 
-    /// Deletes the copies that an earlier import left behind when Arch quit while reading them. The import controller calls it before reading, when no read uses a copy, since imports run one at a time.
+    /// Only inactive copy directories from Arch are candidates for cleanup, including those that an earlier version left.
     static func removeLeftovers() {
+        removeInactiveFolders(in: FileManager.default.temporaryDirectory, prefix: earlierPrefix)
+        let parent = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK)
+        guard parent >= 0 else { return }
+        defer { close(parent) }
+        removeInactiveFolders(in: root, prefix: "")
+    }
+
+    /// Removes the folders in `directory` that are named exactly `prefix` and a UUID and that no import holds locked.
+    private static func removeInactiveFolders(in directory: URL, prefix: String) {
         let files = FileManager.default
-        let items = (try? files.contentsOfDirectory(at: files.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
-        for item in items where item.lastPathComponent.hasPrefix(folderPrefix) {
+        let items = (try? files.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for item in items where item.lastPathComponent.hasPrefix(prefix) {
+            let id = String(item.lastPathComponent.dropFirst(prefix.count))
+            guard UUID(uuidString: id)?.uuidString == id else { continue }
+            let descriptor = open(item.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_EXLOCK | O_NONBLOCK)
+            guard descriptor >= 0 else { continue }
+            defer { close(descriptor) }
             try? files.removeItem(at: item)
         }
     }

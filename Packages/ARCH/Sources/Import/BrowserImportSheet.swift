@@ -32,6 +32,7 @@ import SwiftUI
         var isIncluded = true
         var destination: SidebarImport.Destination
         var parts: Set<ImportedProfile.Part>
+        var overrides: [ImportedProfile.Part: Bool] = [:]
     }
 
     /// `personas` publishes the session's Personas, starting with the current ones.
@@ -47,7 +48,7 @@ import SwiftUI
         browsers.forEach(setDefaultChoices)
     }
 
-    /// Shows a browser read again in place of the earlier reading, with its profiles' choices at their defaults.
+    /// Shows a browser read again in place of the earlier reading, keeping each profile's choices.
     func replace(_ browser: ImportedBrowser) {
         guard let index = browsers?.firstIndex(where: { $0.id == browser.id }) else { return }
         browsers?[index] = browser
@@ -187,10 +188,16 @@ import SwiftUI
     private func setDefaultChoices(for browser: ImportedBrowser) {
         guard case .success(let profiles) = browser.profiles else { return }
         for profile in profiles {
+            let previous = choices[profile.id]
             let parts = Set(ImportedProfile.Part.allCases.filter { part in
-                if !Self.partsCheckedByUser.contains(part), case .success? = profile.count(of: part) { return true }
-                return false
+                guard case .success(let count)? = profile.count(of: part), part != .extensions || count > 0 else { return false }
+                return previous?.overrides[part] ?? !Self.partsCheckedByUser.contains(part)
             })
+            if var previous {
+                previous.parts = parts
+                choices[profile.id] = previous
+                continue
+            }
             let destination = profile.sidebarImport(of: [], browserName: browser.source.name)
                 .defaultDestination(record: record, personas: personas, currentPersonaID: currentPersonaID, isFirstProfile: profile.isFirst)
             choices[profile.id] = Choice(destination: destination, parts: parts)
@@ -444,7 +451,10 @@ private struct ProfileRow: View {
         return Toggle(isOn: Binding {
             choice.wrappedValue.parts.contains(part)
         } set: { isOn in
-            if isOn { choice.wrappedValue.parts.insert(part) } else { choice.wrappedValue.parts.remove(part) }
+            var updated = choice.wrappedValue
+            updated.overrides[part] = isOn
+            if isOn { updated.parts.insert(part) } else { updated.parts.remove(part) }
+            choice.wrappedValue = updated
         }) {
             VStack(alignment: .leading, spacing: 1) {
                 Text((try? count?.get()).map { Self.title(of: part, count: $0, pinnedTabCount: profile.pinnedTabCount(of: part)) } ?? Self.name(of: part))

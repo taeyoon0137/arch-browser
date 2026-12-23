@@ -608,14 +608,14 @@ public enum BrowserWindowKind {
         guard canShowPersonaSheet, session.canDeletePersona(id), let persona = Self.sheetName(ofPersona: id, space: space, among: session.personas), let nsWindow else { return }
         let texts = Self.deletePersonaTexts(persona: persona, spaceCount: session.spaces(in: id).count, favoriteCount: session.favorites(in: id).count,
                                             tabCount: session.tabs.filter { $0.personaID == id }.count,
-                                            downloadCount: session.downloads.count { $0.personaID == id && !$0.isFinished }, siteRuleCount: session.siteRules.rules.count { $0.personaID == id }, isSyncing: session.isSidebarSyncEnabled)
+                                            downloadCount: session.downloads.count { $0.personaID == id && !$0.isFinished }, siteRuleCount: session.siteRules.rules.count { $0.personaID == id }, hasConversations: session.hasConversations(in: id), isSyncing: session.isSidebarSyncEnabled)
         WindowCards.show(.confirm(title: texts.message, message: texts.information, action: localized("Delete"), isDestructive: true, symbol: "trash"), on: nsWindow) { [weak self] answer in
             if answer?.isAction == true { self?.session.deletePersona(id) }
         }
     }
 
     /// The Delete Persona card's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it and the counts of what goes. The explanation leaves out what the Persona has none of, and names one space, tab, or download without a number, as the quit card names one download; every Persona has a space.
-    nonisolated static func deletePersonaTexts(persona: String, spaceCount: Int, favoriteCount: Int, tabCount: Int, downloadCount: Int, siteRuleCount: Int = 0, isSyncing: Bool = false) -> (message: String, information: String) {
+    nonisolated static func deletePersonaTexts(persona: String, spaceCount: Int, favoriteCount: Int, tabCount: Int, downloadCount: Int, siteRuleCount: Int = 0, hasConversations: Bool = false, isSyncing: Bool = false) -> (message: String, information: String) {
         // Each sentence is whole in the string catalog, so that a translation can order its parts.
         let removed: String
         if tabCount == 0 {
@@ -640,8 +640,9 @@ public enum BrowserWindowKind {
         }
         let downloads = downloadCount == 0 ? "" : downloadCount == 1 ? " " + localized("Its download in progress stops.") : " " + localized("Its \(downloadCount) downloads in progress stop.")
         var information = removed + downloads + " " + localized("Arch removes its plugins, cookies, and website data from this Mac the next time it opens.")
+        if hasConversations { information += " " + localized("Its agent conversations are deleted too, with their scheduled pings.") }
         if siteRuleCount > 0 { information += " " + localized("Its \(siteRuleCount) site rules are deleted too.") }
-        if isSyncing { information += " " + localized("It is also deleted on your other Macs that sync with iCloud, which remove its cookies and website data too.") }
+        if isSyncing { information += " " + localized("It is also deleted on your other Macs that sync with iCloud, which remove its cookies, website data, and agent conversations too.") }
         return (localized("Delete \(persona)?"), information)
     }
 
@@ -656,12 +657,12 @@ public enum BrowserWindowKind {
         }
     }
 
-    /// Merge Persona Into…: a card over the window lists the Personas that the Persona of `space` can merge into (`BrowserSession.personaMergeTargets(for:)`), says what moves and that its cookies and sign-ins are deleted, and merges on Merge. A failed plugin install stops the merge and shows its error.
+    /// Merge Persona Into…: a card over the window lists the Personas that the Persona of `space` can merge into (`BrowserSession.personaMergeTargets(for:)`), says what moves and that its cookies, sign-ins, and agent conversations are deleted, and merges on Merge. A failed plugin install stops the merge and shows its error.
     public func confirmMergePersona(ofSpace space: Space) {
         let id = space.resolvedPersonaID
         let targets = session.personaMergeTargets(for: id)
         guard canShowPersonaSheet, !targets.isEmpty, let persona = Self.sheetName(ofPersona: id, space: space, among: session.personas) else { return }
-        let texts = Self.mergePersonaTexts(persona: persona, isSyncing: session.isSidebarSyncEnabled)
+        let texts = Self.mergePersonaTexts(persona: persona, hasConversations: session.hasConversations(in: id), isSyncing: session.isSidebarSyncEnabled)
         askForMergeTarget(message: texts.message, information: texts.information, targets: targets.map { ($0.id, $0.name) }) { [weak self] target in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -680,10 +681,11 @@ public enum BrowserWindowKind {
         return (localized("Merge \u{201C}\(space)\u{201D} into another space?"), information)
     }
 
-    /// The Merge Persona Into… card's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it.
-    nonisolated static func mergePersonaTexts(persona: String, isSyncing: Bool = false) -> (message: String, information: String) {
+    /// The Merge Persona Into… card's question and explanation, for `persona` as `sheetName(ofPersona:space:among:)` names it. While this Mac syncs, the Persona can have agent conversations on another Mac, which that Mac deletes.
+    nonisolated static func mergePersonaTexts(persona: String, hasConversations: Bool = false, isSyncing: Bool = false) -> (message: String, information: String) {
         var information = localized("Its spaces move to the Persona you choose with their names, and its pinned tabs follow that Persona’s. Its tabs reload in that Persona’s profile, and plugins and extensions it lacks are installed there with the permissions you gave them.")
             + " " + localized("Then the Persona is removed. Its cookies and sign-ins are not carried over: Arch deletes them and its website data from this Mac the next time it opens.")
+        if hasConversations || isSyncing { information += " " + localized("Its agent conversations are deleted too, with their scheduled pings.") }
         if isSyncing { information += " " + localized("Your other Macs that sync with iCloud make the same change.") }
         return (localized("Merge \(persona) into another Persona?"), information)
     }

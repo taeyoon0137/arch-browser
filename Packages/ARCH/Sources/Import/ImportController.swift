@@ -1,7 +1,9 @@
 // The two imports on the browser window. File ▸ Import Bookmarks and History…: the user picks exported files in an open panel, their bookmarks become favorites and their pages go into the history store. File ▸ Import from Browser…: a sheet lists the browsers on this Mac with their profiles, and the checked items go to the session, the history store, site search, the Personas' cookies and permission answers, the zoom levels, and the Web Store installs. Either way a sheet then sums up what came in. Passwords are left to the system's Passwords app.
 import AppKit
 import Browsing
+import Extensions
 import History
+import os
 import SwiftUI
 
 /// Runs one import at a time on the browser window: an open panel sheet or the browser import sheet, reading the files off the main thread, then a summary sheet. The browser import publishes its state, which onboarding's import step shows.
@@ -10,7 +12,7 @@ import SwiftUI
     private let history: HistoryStore
     private let siteSearch: SiteSearchStore
     /// Set from the open panel or the browser import sheet until the summary sheet closes.
-    private var isImporting = false
+    @Published package private(set) var isImporting = false
     /// The browser import sheet while it is open.
     private weak var browserSheet: NSWindow?
     /// The sheet that Import or Cancel just ended, which the window may still list as attached while it leaves.
@@ -22,7 +24,7 @@ import SwiftUI
     /// What the browser import is doing, from the sheet's opening until the next import.
     @Published public private(set) var browserImportState: BrowserImportState = .idle
     /// Set by `cancelBrowserImport()` while the import runs after Import; the import stops before its next step.
-    private var stopRequested = false
+    private var stopRequested = OSAllocatedUnfairLock(initialState: false)
 
     /// Imports into the session and its history and site search stores.
     public init(session: BrowserSession) {
@@ -40,6 +42,7 @@ import SwiftUI
     public func chooseFiles(in window: NSWindow) {
         guard canImport(in: window) else { return }
         isImporting = true
+        let personaID = session.sidebarTargetPersonaID
         window.makeKeyAndOrderFront(nil)
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
@@ -56,15 +59,19 @@ import SwiftUI
             DispatchQueue.global(qos: .userInitiated).async {
                 DatabaseCopy.removeLeftovers()
                 let results = urls.map { url in Result { try ImportedFile.read(url) } }
-                DispatchQueue.main.async { self.add(results, in: window) }
+                DispatchQueue.main.async { self.add(results, to: personaID, in: window) }
             }
         }
     }
 
     /// Adds the favorites and history pages the files held to the Persona of the sidebar target's current space, then, once the history store has taken the pages, sums them up in a sheet on `window`.
-    private func add(_ results: [Result<ImportedFile, Error>], in window: NSWindow) {
-        let personaID = session.sidebarTarget().personaID
+    private func add(_ results: [Result<ImportedFile, Error>], to personaID: Persona.ID, in window: NSWindow) {
         var summary = ImportSummary()
+        guard session.personas.contains(where: { $0.id == personaID }) else {
+            summary.addFailure(localized("The Persona selected for import no longer exists."))
+            show(summary, emptyLine: nil, in: window)
+            return
+        }
         var pages: [HistoryEntry] = []
         for result in results {
             switch result {
@@ -93,7 +100,7 @@ import SwiftUI
         guard canImport(in: window) else { return }
         isImporting = true
         window.makeKeyAndOrderFront(nil)
-        let model = BrowserImportModel(personas: session.$personas, currentPersonaID: session.sidebarTarget().personaID, record: SidebarImport.Record(directory: session.userDataDirectory))
+        let model = BrowserImportModel(personas: session.$personas, currentPersonaID: session.sidebarTargetPersonaID, record: SidebarImport.Record(directory: session.userDataDirectory))
         let controller = NSHostingController(rootView: BrowserImportSheet(model: model, actions: BrowserImportSheet.Actions(
             importSelection: { [weak self] in
                 self?.closeBrowserSheet(on: window)
@@ -159,7 +166,7 @@ import SwiftUI
         case .choosing:
             if let window = browserSheetWindow { cancelBrowserImport(on: window) }
         case .importing:
-            stopRequested = true
+            stopRequested.withLock { $0 = true }
         case .idle, .finished:
             break
         }
@@ -168,45 +175,65 @@ import SwiftUI
     /// Applies the selection, as `docs/import-browsers.md` describes. In one turn of the run loop: each profile's sidebar items to its destination, its permission answers to the Persona its row went to, which a profile that brings no sidebar items makes when its destination is a new Persona, then the shortcuts, the zoom levels, the search engine, and the record of what the profiles brought. The session saves through its usual debounce. Then each profile's cookies, read off the main thread since the Keychain may ask for the browser's key, with each browser's Keychain item read once for the whole import, and its history pages go to that Persona (`BrowserImportFinish`), with the state published at each step. The summary follows once the history store has taken the pages, since it counts those that the store added or changed, and the Web Store reviews of the checked extensions start once the summary closes.
     private func add(_ selection: BrowserImportModel.Selection, record: SidebarImport.Record, in window: NSWindow) {
         browserImportState = .importing(.addingItems)
-        stopRequested = false
+        stopRequested = OSAllocatedUnfairLock(initialState: false)
         var record = record
         var summary = ImportSummary()
         var history: [(persona: UUID, pages: [HistoryEntry])] = []
         var cookies: [(persona: UUID, jar: CookieJar)] = []
         var extensions: [(persona: UUID, ids: [String])] = []
+        var permissionsFailed = false
         for (row, destination, pages, extras) in selection.rows {
             summary.add(session.addImport(row, to: destination, record: &record))
             guard let persona = record.personaID(for: row.profile) else { continue }
             if !pages.isEmpty { history.append((persona, pages)) }
-            summary.permissions += session.importPermissionAnswers(extras.permissions.map { ($0.origin, $0.type, $0.decision) }, into: persona)
+            let answers = session.importPermissionAnswers(extras.permissions.map { ($0.origin, $0.type, $0.decision) }, into: persona)
+            summary.permissions += answers.added
+            if answers.failed { permissionsFailed = true }
             if let jar = extras.cookies { cookies.append((persona, jar)) }
             if !extras.extensionIDs.isEmpty { extensions.append((persona, extras.extensionIDs)) }
         }
         let leftOut: Bool
         (extensions, leftOut) = Self.leavingOutAgentsPersona(extensions, isAgentsPersona: session.isAgentsPersona)
         if leftOut { summary.leftOutOfAgentsPersona = true }
-        let installs = Self.extensionInstalls(extensions) { [session] id, persona in session.hasStoreExtension(id, in: persona) }.map { install in
-            WebStoreInstall(storeID: install.storeID, persona: install.personas[0], space: session.spaces.first { $0.resolvedPersonaID == install.personas[0] }?.id,
+        var installed: [UUID: Set<String>] = [:]
+        for (persona, _) in extensions where installed[persona] == nil {
+            installed[persona] = WebStoreInstaller.installedIDs(in: session.plugins(in: persona))
+        }
+        var firstSpace: [UUID: UUID] = [:]
+        if !installed.isEmpty {
+            for space in session.spaces where firstSpace[space.resolvedPersonaID] == nil {
+                firstSpace[space.resolvedPersonaID] = space.id
+            }
+        }
+        let installs = Self.extensionInstalls(extensions) { id, persona in installed[persona]?.contains(id.lowercased()) == true }.map { install in
+            WebStoreInstall(storeID: install.storeID, persona: install.personas[0], space: firstSpace[install.personas[0]],
                             alsoIn: Array(install.personas.dropFirst()))
         }
         summary.extensions = installs.count
         summary.zoomLevels = session.importZoomFactors(selection.zoomFactors)
         let addedShortcutCount = siteSearch.add(selection.shortcuts)
         summary.shortcuts = addedShortcutCount
-        summary.skippedShortcuts = selection.shortcuts.count - addedShortcutCount + selection.skippedShortcutCount
+        summary.skippedShortcuts = selection.skippedShortcutCount + (siteSearch.writeError == nil ? selection.shortcuts.count - addedShortcutCount : 0)
         if let engine = selection.searchEngine {
             UserDefaults.standard.set(engine.rawValue, forKey: SearchEngine.defaultsKey)
             summary.searchEngine = engine
         }
         if !selection.rows.isEmpty { record.write() }
         summary.failures = selection.failures
-        let finish = BrowserImportFinish(addCookies: { [session] cookies, persona, done in session.importCookies(cookies, into: persona, completion: done) },
-                                         importHistory: { [history = self.history] pages, persona, done in history.importEntries(pages, into: persona, completion: done) })
-        Task { @MainActor [weak self] in
-            let summary = await finish.run(summary, cookies: cookies, history: history, isCancelled: { self?.stopRequested ?? true },
+        if permissionsFailed { summary.addFailure(localized("Some site permissions could not be saved.")) }
+        if let error = record.writeError {
+            summary.addFailure(localized("The list of imported items could not be saved, so importing again may add some of them twice. \(error.localizedDescription)"))
+        }
+        if let error = siteSearch.writeError {
+            summary.addFailure(localized("The search shortcuts could not be saved. \(error.localizedDescription)"))
+        }
+        let finish = BrowserImportFinish(session: session)
+        Task { @MainActor [weak self, stopRequested] in
+            let summary = await finish.run(summary, cookies: cookies, history: history, isCancelled: { stopRequested.withLock { $0 } },
                                            phase: { self?.browserImportState = .importing($0) })
             guard let self else { return }
-            let emptyLine = localized("Everything checked was in Arch already.")
+            // With a failure, the import cannot say that Arch had everything.
+            let emptyLine = summary.failures.isEmpty ? localized("Everything checked was in Arch already.") : nil
             browserImportState = .finished(summary.outcome(emptyLine: emptyLine))
             show(summary, emptyLine: emptyLine, in: window) { [weak self] in
                 if !installs.isEmpty, !summary.wasStopped { self?.session.installAllFromWebStore?(installs) }
@@ -223,13 +250,16 @@ import SwiftUI
     /// The Web Store installs to start, one review per extension in the order the rows first name it, with the Personas it goes to in the order the rows name them: each Persona once, without those `isInstalled` says have it. The first Persona reviews it, and the others are checked under Also Install In.
     static func extensionInstalls(_ rows: [(persona: UUID, ids: [String])], isInstalled: (String, UUID) -> Bool) -> [(storeID: String, personas: [UUID])] {
         var installs: [(storeID: String, personas: [UUID])] = []
+        var indices: [String: Int] = [:]
+        var seen: [UUID: Set<String>] = [:]
         for (persona, ids) in rows {
-            for id in ids where !isInstalled(id, persona) {
-                let index = installs.firstIndex { $0.storeID == id } ?? {
-                    installs.append((id, []))
-                    return installs.count - 1
-                }()
-                if !installs[index].personas.contains(persona) { installs[index].personas.append(persona) }
+            for id in ids where seen[persona, default: []].insert(id).inserted && !isInstalled(id, persona) {
+                if let index = indices[id] {
+                    installs[index].personas.append(persona)
+                } else {
+                    indices[id] = installs.count
+                    installs.append((id, [persona]))
+                }
             }
         }
         return installs
@@ -241,8 +271,8 @@ import SwiftUI
     private func show(_ summary: ImportSummary, emptyLine: String?, in window: NSWindow, completion: @escaping () -> Void = {}) {
         let outcome = summary.outcome(emptyLine: emptyLine)
         // The title is the one the import's status line beside Import from Browser… shows (`BrowserImportOutcome.title`).
-        var card = WindowCard.notice(title: outcome.title,
-                                     message: (outcome.lines + outcome.failures).joined(separator: "\n"), symbol: "square.and.arrow.down")
+        let details = outcome.lines + outcome.failures
+        var card = WindowCard.notice(title: outcome.title, message: details.isEmpty ? nil : details.joined(separator: "\n"), symbol: "square.and.arrow.down")
         card.tint = summary.hasAdditions ? .accent : .neutral
         // A card over a window that shows a sheet would wait under the sheet, so it shows without a window then. The import's own sheet, which Import just ended, may still be leaving.
         let host = (window.isVisible ? window : session.lastMainWindow?.nsWindow).flatMap { $0.attachedSheet == nil || $0.attachedSheet === endedSheet ? $0 : nil }
@@ -285,19 +315,21 @@ struct ImportSummary {
         if !failures.contains(reason) { failures.append(reason) }
     }
 
-    /// The summary as its card shows it: when nothing came in, `emptyLine`, if any, takes the place of the lines. A stopped import says so in its title alone.
+    /// The summary as its card shows it: when nothing came in, `emptyLine`, if any, takes the place of the lines, beside the failures, unless left out extensions or skipped shortcuts say why. A stopped import says so in its title alone.
     func outcome(emptyLine: String?) -> BrowserImportOutcome {
-        let lines = hasAdditions ? self.lines : emptyLine.map { [$0] } ?? self.lines
+        let explainEmpty = !hasAdditions && !wasStopped && !leftOutOfAgentsPersona && skippedShortcuts == 0
+        let lines = explainEmpty ? emptyLine.map { [$0] } ?? self.lines : self.lines
         return BrowserImportOutcome(lines: lines, failures: failures, hasAdditions: hasAdditions, wasStopped: wasStopped)
     }
 
-    /// Imports each Persona's pages, one import after another, and completes with the pages the store added or changed, counting an address once in each Persona.
-    func importHistory(_ pages: [(persona: UUID, pages: [HistoryEntry])], into history: HistoryStore, completion: @escaping (ImportSummary) -> Void) {
-        guard let (persona, first) = pages.first else { return completion(self) }
-        history.importEntries(first, into: persona) { changed in
+    /// Count committed addresses once per destination and include any partial failure in the same summary.
+    func importHistory(_ pages: [(persona: UUID, pages: [HistoryEntry])], into history: HistoryStore,
+                       isCancelled: @escaping @Sendable () -> Bool = { false }, completion: @escaping (ImportSummary) -> Void) {
+        history.importRows(pages, isCancelled: isCancelled) { changed, failed in
             var summary = self
             summary.historyPages += changed
-            summary.importHistory(Array(pages.dropFirst()), into: history, completion: completion)
+            if failed { summary.addFailure(localized("Some history pages could not be saved.")) }
+            completion(summary)
         }
     }
 

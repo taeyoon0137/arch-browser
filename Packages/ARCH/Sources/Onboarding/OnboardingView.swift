@@ -216,7 +216,7 @@ struct OnboardingView: View {
                     if let window = window() { model.importFromBrowser(in: window) }
                 }
                 .buttonStyle(.arch(.secondary))
-                .disabled(!model.importStatus.canStart)
+                .disabled(!model.canImport)
                 Spacer()
             }
             importStatus

@@ -42,13 +42,15 @@ public struct OpenTabsSpace: Codable, Hashable, Sendable {
         snapshot.spaces.map { space in
             let folders = (snapshot.folders ?? []).filter { $0.spaceID == space.id && !$0.isPinned && !$0.isAgentFolder }
             let tabs = snapshot.tabs.filter { !$0.isPinned && $0.spaceID == space.id && ($0.personaID ?? Persona.defaultID) == space.resolvedPersonaID }
+            let children = Dictionary(grouping: folders, by: \.parentID)
+            let contents = Dictionary(grouping: tabs, by: \.folderID)
             var ordered: [SessionSnapshot.TabRecord] = []
             var visited = Set<UUID>()
             func append(in parent: UUID?) {
-                for folder in folders where folder.parentID == parent && visited.insert(folder.id).inserted {
+                for folder in children[parent, default: []] where visited.insert(folder.id).inserted {
                     append(in: folder.id)
                 }
-                ordered += tabs.filter { $0.folderID == parent }
+                ordered += contents[parent, default: []]
             }
             append(in: nil)
             let pages = ordered.compactMap { tab -> RemoteTab? in

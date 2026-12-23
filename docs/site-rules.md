@@ -74,7 +74,7 @@ A rule's site is a host and an optional path prefix.
 
 ## Storage
 
-- `~/Library/Application Support/Arch/site-rules.json`, mode 0600: `{"version": 1, "rules": [{"id", "host", "includesSubdomains", "pathPrefix", "spaceID", "personaID", "window": "space" | "newWindow", "modifiedAt"}]}`. A row without `includesSubdomains`, from an earlier build, reads as `true`; an earlier build reads a newer row and ignores the key, so it keeps matching subdomains. Limit, left as is: an earlier build that saves the file drops the key, so after a downgrade and an edit, going back to this build reads every rule, exact ones included, as `*.` again. The Persona is stored beside the space so a rule survives the space's deletion. A file from a later version is kept and not written.
+- `~/Library/Application Support/Arch/site-rules.json`, mode 0600: `{"version": 1, "rules": [{"id", "host", "includesSubdomains", "pathPrefix", "spaceID", "personaID", "window": "space" | "newWindow", "modifiedAt"}]}`. A row without `includesSubdomains`, from an earlier build, reads as `true`; an earlier build reads a newer row and ignores the key, so it keeps matching subdomains. Limit, left as is: an earlier build that saves the file drops the key, so after a downgrade and an edit, going back to this build reads every rule, exact ones included, as `*.` again. The Persona is stored beside the space so a rule survives the space's deletion. A file from a later version, or a file that cannot be read, decoded, or normalized, stays untouched and read-only.
 - The file is not sealed. A program that can edit it can also edit `session.json`, and a rule only chooses which of the user's own Personas opens a site; it cannot read a page or send anything.
 
 ## Sync

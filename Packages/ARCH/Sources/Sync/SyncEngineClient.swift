@@ -85,6 +85,7 @@ public struct SyncSentChanges: Equatable, Sendable {
     public var deletedRecordNames: [String]
     /// The saves the server refused for a reason the engine does not retry.
     public var failedSaves: [SyncFailedSave]
+    var failedDeletes: [String: CKError.Code] = [:]
 
     public init(savedRecords: [CKRecord] = [], deletedRecordNames: [String] = [], failedSaves: [SyncFailedSave] = []) {
         self.savedRecords = savedRecords
