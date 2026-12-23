@@ -237,10 +237,10 @@ public final class AIService: ObservableObject, AIClient {
         let providerRequest: AIProviderRequest
         do {
             key = try await storedKey(for: candidate.provider)
-            // The waits for the slot, a cool-down, and the Keychain can last minutes. Meanwhile the request may have been cancelled, the user may have moved the provider to another base URL with that server's key, which the read by the provider's ID gave, switched AI off for the page's site, or the request ahead of it may have reached the spending limit, so each is checked again just before the request goes out.
+            // The waits for the slot, a cool-down, and the Keychain can last minutes. Meanwhile the request may have been cancelled, the user may have moved the provider to another base URL, or be saving that move, with that server's key, which the read by the provider's ID gave, switched AI off for the page's site, or the request ahead of it may have reached the spending limit, so each is checked again just before the request goes out.
             try Task.checkCancellation()
             try checkDestination(of: candidate.provider, known: request.knownProviders)
-            if key != nil, settings.providers.first(where: { $0.id == candidate.provider.id })?.keepsItsKey(in: candidate.provider) != true {
+            if key != nil, !settings.savedKeyBelongs(to: candidate.provider) {
                 throw AIError.providerUnavailable(candidate.provider.id, detail: localized("The provider's settings changed while the request waited."))
             }
             if reachedSpendingLimit() { throw AIError.budgetReached(.monthlySpending) }
@@ -260,9 +260,11 @@ public final class AIService: ObservableObject, AIClient {
                     continue
                 case .usage(let value):
                     reported = value
+                    continue
                 case .finished(let reason):
                     // A model that spends the whole limit thinking, as `max_completion_tokens` lets a reasoning model do, stops at the limit before any text or tool call. That is no reply, though its tokens count.
                     if reason == .lengthLimit, !attempt.hasDeliveredContent { throw AIError.replyTooLong }
+                    if let reported { attempt.yield(.usage(reported), servedBy: candidate.ref) }
                     finishReason = reason
                 case .text, .toolCall:
                     attempt.hasDeliveredContent = true
@@ -402,7 +404,12 @@ public final class AIService: ObservableObject, AIClient {
         if let saved = settings.providers.first(where: { $0.id == configuration.id }), !saved.keepsItsKey(in: configuration) {
             throw AIError.providerUnavailable(configuration.id, detail: localized("Enter the key again to use it with the new base URL, or save the change first."))
         }
-        return try await storedKey(for: configuration)
+        let key = try await storedKey(for: configuration)
+        // The provider may have moved to another base URL during the read, as in `send`.
+        if key != nil, !settings.savedKeyBelongs(to: configuration) {
+            throw AIError.providerUnavailable(configuration.id, detail: localized("The provider's settings changed while the request waited."))
+        }
+        return key
     }
 
     /// Lists each message part's kind and character count for the activity entry.

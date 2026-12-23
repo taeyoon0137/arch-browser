@@ -71,17 +71,17 @@ struct AISettingsView: View {
                 }
             }
             if !started.isEmpty {
-                SettingsGroup(localized("Features You Start")) {
+                SettingsGroup(localized("Features You Start"), anchor: Anchor.featuresYouStart) {
                     ForEach(started) { AIFeatureRow(feature: $0, service: service, settings: settings, hooks: service.hooks) }
                 }
             }
             if !automatic.isEmpty {
-                SettingsGroup(localized("Automatic Features")) {
+                SettingsGroup(localized("Automatic Features"), anchor: Anchor.automaticFeatures) {
                     ForEach(automatic) { AIFeatureRow(feature: $0, service: service, settings: settings, hooks: service.hooks) }
                 }
             }
             if agentFeature != nil || agents != nil {
-                SettingsGroup(localized("Agent Tasks")) {
+                SettingsGroup(localized("Agent Tasks"), anchor: Anchor.agentTasks) {
                     if let agentFeature {
                         AIFeatureRow(feature: agentFeature, service: service, settings: settings, hooks: service.hooks)
                     }
@@ -99,7 +99,7 @@ struct AISettingsView: View {
                                       value: Self.siteCount(settings.excludedSites.count), route: .aiExcludedSites)
                     .settingsAnchor(Anchor.excludedSites)
             }
-            SettingsGroup(localized("Model Tiers and Diagnostics")) {
+            SettingsGroup(localized("Model Tiers and Diagnostics"), anchor: Anchor.tiersAndDiagnostics) {
                 SettingsNavigationRow(title: localized("Model Tiers"),
                                       detail: localized("Models for requests that name a fast, standard, or deep tier."),
                                       route: .modelTiers)

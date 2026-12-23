@@ -501,6 +501,16 @@
         }
       }
     },
+    "The key could not be changed in the Keychain. %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "키체인의 키를 변경할 수 없습니다. %@"
+          }
+        }
+      }
+    },
     "The model declined to answer." : {
       "localizations" : {
         "ko" : {

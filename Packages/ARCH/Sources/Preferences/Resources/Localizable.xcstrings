@@ -16450,6 +16450,26 @@
           }
         }
       }
+    },
+    "In Request Limits, enter 1 or more for Requests per Minute, or leave it empty for no limit." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "요청 한도의 분당 요청 수에 1 이상을 입력하거나, 제한하지 않으려면 비워 두세요."
+          }
+        }
+      }
+    },
+    "In Model Limits and Pricing for %@, enter 1 or more for Input Limit (Characters)." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@의 모델 한도 및 가격에서 입력 한도(문자)에 1 이상을 입력하세요."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

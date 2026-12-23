@@ -99,14 +99,23 @@ struct CommandLineProvider: AIProvider {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { [outputTimeout] in
                 var decoder = decoder
+                func decode(_ chunk: Data?) throws -> [AIEvent] {
+                    let previous = decoder.usage
+                    defer {
+                        if let usage = decoder.usage, usage != previous { continuation.yield(.usage(usage)) }
+                    }
+                    if let chunk { return try decoder.decode(chunk) }
+                    return try decoder.finish()
+                }
                 for await chunk in process.output {
                     timer.extend(by: outputTimeout)
-                    for event in try decoder.decode(chunk) { continuation.yield(event) }
+                    for event in try decode(chunk) { continuation.yield(event) }
                 }
                 // Output also ends when this task is cancelled.
                 try Task.checkCancellation()
+                let finalEvents = try decode(nil)
                 try await checkTermination(of: process)
-                for event in try decoder.finish() { continuation.yield(event) }
+                for event in finalEvents { continuation.yield(event) }
                 guard decoder.hasReply else { throw AIError.malformedReply(localized("The tool printed no reply.")) }
                 continuation.yield(.finished(.completed))
             }
@@ -185,6 +194,7 @@ extension AICommandLineConfiguration {
 protocol CommandLineReplyDecoder: Sendable {
     /// Whether any reply text has been passed on.
     var hasReply: Bool { get }
+    var usage: AIUsage? { get }
     mutating func decode(_ chunk: Data) throws -> [AIEvent]
     /// Called once the tool has exited.
     mutating func finish() throws -> [AIEvent]
@@ -199,6 +209,7 @@ struct AgentReplyDecoder: CommandLineReplyDecoder {
     }
 
     private var stream: Stream
+    private(set) var usage: AIUsage?
     private var lines = AIAgentLineBuffer()
     private(set) var hasReply = false
 
@@ -221,6 +232,7 @@ struct AgentReplyDecoder: CommandLineReplyDecoder {
         case .claudeCode(var decoder):
             events = try decoder.decode(object)
             stream = .claudeCode(decoder)
+            if let current = decoder.streamingUsage { usage = current }
         case .codex(var decoder):
             events = try decoder.decode(object)
             stream = .codex(decoder)
@@ -231,7 +243,8 @@ struct AgentReplyDecoder: CommandLineReplyDecoder {
                 hasReply = true
                 return .text(text)
             case .usage(let usage):
-                return .usage(usage)
+                self.usage = usage
+                return nil
             case .turnFailed(let error):
                 throw error
             case .started, .output, .reportedModel, .modelSwitchRefused, .thinking, .notice, .turnEnded, .permission, .skills:
@@ -255,6 +268,10 @@ struct CommandLineOutputDecoder: CommandLineReplyDecoder {
     private var finalText: String?
     private var inputTokens: Int?
     private var outputTokens: Int?
+    var usage: AIUsage? {
+        guard inputTokens != nil || outputTokens != nil else { return nil }
+        return AIUsage(inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0)
+    }
 
     init(output: AICommandLineOutput, provider: AIProviderID) {
         self.output = output
@@ -273,16 +290,13 @@ struct CommandLineOutputDecoder: CommandLineReplyDecoder {
         return events
     }
 
-    /// The last line, if it had no newline, then the final text when no delta arrived, and the usage the tool reported.
+    /// The last line, if it had no newline, then the final text when no delta arrived.
     mutating func finish() throws -> [AIEvent] {
         var events = partialLine.isEmpty ? [] : try decode(line: partialLine)
         partialLine = Data()
         if !hasDelta, let finalText, !finalText.isEmpty {
             hasReply = true
             events.append(.text(finalText))
-        }
-        if inputTokens != nil || outputTokens != nil {
-            events.append(.usage(AIUsage(inputTokens: inputTokens ?? 0, outputTokens: outputTokens ?? 0)))
         }
         return events
     }
@@ -311,11 +325,11 @@ struct CommandLineOutputDecoder: CommandLineReplyDecoder {
     /// Lines that are not JSON objects, such as progress messages, are skipped.
     private mutating func fields(of line: String, at paths: AIJSONLinePaths) throws -> [AIEvent] {
         guard let object = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return [] }
+        if let tokens = paths.inputTokens.flatMap({ Self.value(at: $0, in: object) }) as? NSNumber { inputTokens = tokens.intValue }
+        if let tokens = paths.outputTokens.flatMap({ Self.value(at: $0, in: object) }) as? NSNumber { outputTokens = tokens.intValue }
         if let message = paths.error.flatMap({ Self.value(at: $0, in: object) }).flatMap(Self.errorMessage) {
             throw AIError.providerUnavailable(provider, detail: message)
         }
-        if let tokens = paths.inputTokens.flatMap({ Self.value(at: $0, in: object) }) as? NSNumber { inputTokens = tokens.intValue }
-        if let tokens = paths.outputTokens.flatMap({ Self.value(at: $0, in: object) }) as? NSNumber { outputTokens = tokens.intValue }
         if let text = paths.finalText.flatMap({ Self.value(at: $0, in: object) }) as? String { finalText = text }
         guard let delta = paths.textDelta.flatMap({ Self.value(at: $0, in: object) }) as? String, !delta.isEmpty else { return [] }
         hasDelta = true

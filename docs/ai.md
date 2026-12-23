@@ -390,7 +390,7 @@ VII.2 implements two common message formats. Each has its own file with a small 
 | Stream | `data:` lines with `choices[0].delta.content` and `delta.tool_calls` (arguments arrive in pieces and are joined by index), a final usage chunk, then `data: [DONE]` | `event:` and `data:` lines: `message_start` (input usage), `content_block_start`, `content_block_delta` (`text_delta`, `input_json_delta`), `content_block_stop`, `message_delta` (stop reason, output usage), `message_stop`, and `error` |
 | JSON output | `response_format` with `json_schema` | One forced tool call whose input schema is the requested schema; its input becomes the reply text |
 | Files | Images as data URLs; other files sent as text when their media type is text | Images and PDF documents as base64 blocks; other files as text when their media type is text |
-| Models | `GET {base}/models`, `data[].id` | `GET {base}/models`, `data[].id` |
+| Models | `GET {base}/models`, `data[].id` | `GET {base}/models`, `data[].id`. While `has_more` is true, Arch requests the next page with `after_id` set to `last_id`. |
 | Capabilities | tools, jsonOutput, images | tools, jsonOutput, images, files |
 
 - Many model servers running on the Mac serve the `chatCompletions` format on a loopback address. Their key is optional and `hasKey` is false.
@@ -464,6 +464,7 @@ Moving between runners starts a new runner with the earlier conversation as text
 - One generic password item per HTTP provider: service `xyz.taeyoon.arch.ai`, account the provider ID, label `Arch AI: <provider name>`, accessible when unlocked, not synchronizable.
 - Arch reads the key once per launch, when the first request to that provider starts. It keeps the key in memory until quit or until the user replaces or removes it. Arch never writes it to `ai.json`, logs, the activity list, or error messages.
 - Every Keychain call, reads, writes, and removals alike, runs one at a time on a queue of its own, off the main thread and Swift's cooperative threads, since a call can wait while macOS asks for the login keychain password. Requests that start together for a provider read its key once, and a read that a replacement follows never caches the old key over the new one. A key the Keychain does not give, as when the user cancels that prompt, ends the attempt with `providerUnavailable` and the Keychain's reason, not `authentication`, since no request went out.
+- Saving a provider with a new or removed key changes the Keychain first and `ai.json` only once the Keychain took the change, so one it refuses leaves the provider, its key, and its routes as they were. Meanwhile no request uses the key: one that read it ends with `providerUnavailable`, since the key and the base URL may belong to different servers.
 - Removing a provider removes its key first. A key the Keychain keeps leaves the provider and its routes in place, so the user can remove it again.
 - Builds signed with the same Apple Development identity keep access to the items. An ad hoc signed build changes its code signature with each rebuild, so macOS asks for the login keychain password once after each rebuild. Arch does not use the data protection keychain because it needs entitlements the bundle lacks.
 - Replacing or removing a key asks for Touch ID or the login password through LocalAuthentication (`deviceOwnerAuthentication`).
@@ -546,6 +547,8 @@ public final class AISettingsStore: ObservableObject {
 
     /// The stored route, or the feature's default from the table above.
     public func route(for feature: AIFeatureID) -> AIRoute
+    /// Saves an edit with its change to the key: nil keeps it, an empty one removes it. The settings follow only once the Keychain took the change.
+    public func save(_ provider: AIProviderConfiguration, editedFrom original: [AIModelConfiguration], key: String?) async throws
     /// Writes the key to the Keychain and sets the provider's `hasKey`.
     public func setKey(_ key: String, for provider: AIProviderID) async throws
     public func removeKey(for provider: AIProviderID) async throws
@@ -945,7 +948,7 @@ public struct AIPrice: Codable, Sendable {
 ```
 
 - Arch ships no price list: prices change and differ by account. The user can enter a price per million tokens for each model. Arch shows cost only for models with a price, labels it as an estimate, and groups totals by currency.
-- `AIUsageStore` keeps totals without content or addresses in `ai-usage.json`. It stores request, error, and token counts by month (the last 13, oldest first, one entry each even when the clock or time zone goes back past the start of a month; reading a file that lists a month twice adds its entries together), feature, provider, and model. It also stores the current day's automatic request counts for the daily limit. A file that does not decode is renamed to `ai-usage.json.unreadable`, and the totals start empty.
+- `AIUsageStore` keeps totals without content or addresses in `ai-usage.json`. Month and day keys use the Gregorian calendar in the local time zone, regardless of the system calendar. Keys that an earlier version wrote in the system calendar become the Gregorian month or day they start in when the file is read. It stores request, error, and token counts by month (the last 13, oldest first, one entry each even when the clock or time zone goes back past the start of a month; reading a file that lists a month twice adds its entries together), feature, provider, and model. It also stores the current day's automatic request counts for the daily limit. A file that does not decode is renamed to `ai-usage.json.unreadable`, and the totals start empty.
 - Usage and Limits… in Settings ▸ AI opens a sheet whose Usage page shows the chosen month's total, then this month or last month by feature and by model: requests, failures, and estimated cost, with tokens in each row's help tag.
 - The page reader and question popover show the model and tokens under each answer, plus the estimated cost when the model has a price. A command-line tool that reports no usage shows only its name because the user's subscription covers its use.
 

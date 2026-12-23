@@ -22,6 +22,8 @@ struct WebsitePermissionsPage: View {
 
     /// The anchor of the search's "Search Websites" row; a result that names a website points at `siteAnchor(origin:personaID:)` instead.
     static let searchAnchor = "websites.permissions.search"
+    /// The anchor of the search's "Notifications" result: the notice while it shows, else the Permission filter, which lists the websites with a saved answer about notifications.
+    static let notificationsAnchor = "websites.permissions.notifications"
     private static let siteAnchorPrefix = "websites.permissions.site|"
 
     /// The anchor of a website's row in a Persona's list, which the search's entry for the website points at.
@@ -36,11 +38,12 @@ struct WebsitePermissionsPage: View {
         let shown = origins.filter { matches($0, types: decisions[$0] ?? [:]) }
         // macOS's permission is the app's, so any Persona's allowed site needs it.
         let hasAllowedSite = store.answers.values.contains { $0.decisions.values.contains { $0[.notifications] == .allow } }
+        let notice = WebsitesSection.notificationNotice(for: notifications.status, hasAllowedSite: hasAllowedSite)
         SettingsPage(title: localized("Website Permissions")) {
-            if let notice = WebsitesSection.notificationNotice(for: notifications.status, hasAllowedSite: hasAllowedSite) {
+            if let notice {
                 SettingsGroup {
                     noticeRow(notice)
-                        .settingsAnchor("websites.permissions.notifications")
+                        .settingsAnchor(Self.notificationsAnchor)
                 }
             }
             SettingsGroup(localized("Permissions in This Persona"), footer: filter == .notifications ? Self.webKitNotificationsNote : nil) {
@@ -62,11 +65,11 @@ struct WebsitePermissionsPage: View {
                         .frame(width: 220)
                 }
                 .settingsAnchor("websites.permissions.filter")
+                .settingsAnchors(notice == nil ? [Self.notificationsAnchor] : [])
             }
-            SettingsGroup(localized("Saved Website Permissions"), footer: localized("Each Persona keeps its own answers. Screen recording always asks.")) {
+            SettingsGroup(localized("Saved Website Permissions"), anchor: "websites.permissions.list", footer: localized("Each Persona keeps its own answers. Screen recording always asks.")) {
                 if origins.isEmpty {
                     emptyState(title: localized("No Saved Permissions"), message: localized("Websites appear here after Arch remembers a permission choice."))
-                        .settingsAnchor("websites.permissions.list")
                 } else if shown.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         emptyState(title: localized("No Matching Websites"), message: nil)
@@ -76,7 +79,6 @@ struct WebsitePermissionsPage: View {
                         }
                         .buttonStyle(.arch(.secondary, size: .small))
                     }
-                    .settingsAnchor("websites.permissions.list")
                 } else {
                     ForEach(shown, id: \.self) { origin in
                         SettingsNavigationRow(title: Self.siteTitle(for: origin), route: .websitePermissionSite(origin: origin, personaID: personaID))

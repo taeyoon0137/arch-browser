@@ -17,9 +17,14 @@ import Sync
     private let shortcuts: ShortcutSettings
     let ai: AIService
     /// The language Arch runs in, which Relaunch changes once the choice differs.
-    private let launchLanguage = LanguageSetting().chosen
+    static let launchLanguage = LanguageSetting().chosen
+
+    private var canRelaunch: Bool {
+        DefaultBrowser.canBecomeDefault && LanguageSetting().chosen != Self.launchLanguage
+    }
 
     public init() {
+        _ = Self.launchLanguage
         self.shortcuts = .shared
         self.ai = .shared
     }
@@ -475,7 +480,7 @@ import Sync
 
     public func settingsActions() -> [AgentSettingsAction] {
         var actions = [
-            AgentSettingsAction(id: "relaunch", title: localized("Relaunch"), pane: "General ▸ Browser and Language", isOffered: DefaultBrowser.canBecomeDefault && LanguageSetting().chosen != launchLanguage, endsSession: true),
+            AgentSettingsAction(id: "relaunch", title: localized("Relaunch"), pane: "General ▸ Browser and Language", isOffered: canRelaunch, endsSession: true),
             AgentSettingsAction(id: "setDefaultBrowser", title: localized("Set as Default\u{2026}"), pane: "General ▸ Browser and Language", isOffered: DefaultBrowser.canBecomeDefault && !DefaultBrowser.isDefault),
         ]
         if let updates {
@@ -493,8 +498,9 @@ import Sync
     public func runSettingsAction(_ id: String, argument: String?) async -> Result<String, AgentSettingRefusal> {
         switch id {
         case "relaunch":
+            guard canRelaunch else { return .failure(AgentSettingRefusal("Relaunch is not offered now.")) }
             // After the step's result, so that the session reports it before Arch quits.
-            DispatchQueue.main.async { LanguageSetting.relaunch() }
+            DispatchQueue.main.async { if self.canRelaunch { LanguageSetting.relaunch() } }
             return .success("Arch is quitting and opening again in the chosen language, which ends this session.")
         case "setDefaultBrowser":
             DefaultBrowser.makeDefault()

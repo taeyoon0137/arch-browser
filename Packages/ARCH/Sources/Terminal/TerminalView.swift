@@ -17,6 +17,7 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     private let fonts = Fonts(size: 12)
     private let cellWidth: CGFloat
     private let lineHeight: CGFloat
+    private var previousDroppedLineCount = 0
     /// Text an input method is composing; it reaches the program once committed.
     private var markedText = NSAttributedString()
     private var markedSelection = NSRange(location: 0, length: 0)
@@ -98,8 +99,15 @@ final class TerminalView: NSView, NSTextInputClient, NSMenuItemValidation {
     /// Shows new output, and follows it when the newest lines were in view.
     func screenDidChange() {
         let followsOutput = isScrolledToEnd
+        let origin = visibleRect.origin
         updateLayout()
-        if followsOutput { scrollToEnd() }
+        let dropped = screen.droppedLineCount - previousDroppedLineCount
+        previousDroppedLineCount = screen.droppedLineCount
+        if followsOutput {
+            scrollToEnd()
+        } else if dropped > 0 {
+            scroll(NSPoint(x: origin.x, y: max(0, origin.y - CGFloat(dropped) * lineHeight)))
+        }
         inputContext?.invalidateCharacterCoordinates()
     }
 

@@ -125,6 +125,9 @@ private enum AIProviderSheet: Identifiable {
     case commandLine(AICommandLineDraft)
 
     init(_ provider: AIProviderConfiguration) {
+        var provider = provider
+        // Earlier versions saved a rate of 0 or less, which has always run without a limit, so it opens as No Limit.
+        if let perMinute = provider.limits.requestsPerMinute, perMinute <= 0 { provider.limits.requestsPerMinute = nil }
         switch provider.kind {
         case .http(let http): self = .http(AIProviderDraft(provider, http: http))
         case .commandLine(let tool): self = .commandLine(AICommandLineDraft(provider, tool: tool))
@@ -216,7 +219,8 @@ private struct AIProviderEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var step = 0
     @State private var isReplacingKey = false
-    @State private var isRefreshing = false
+    @State private var refreshID: UUID?
+    private var isRefreshing: Bool { refreshID != nil }
     /// What the last Refresh Models added, or why it failed, under the model list.
     @State private var refreshResult: String?
     @State private var refreshFailed = false
@@ -235,11 +239,15 @@ private struct AIProviderEditor: View {
             }
         } footer: {
             AIConnectionSheetFooter(name: draft.name, isNew: draft.isNew, step: $step, stepCount: Self.steps.count,
-                                    canSave: draft.configuration != nil && !draft.name.trimmingCharacters(in: .whitespaces).isEmpty,
-                                    failure: message,
+                                    canSave: draft.configuration?.hasValidLimits == true && !draft.name.trimmingCharacters(in: .whitespaces).isEmpty,
+                                    failure: draft.configuration?.limitProblem ?? message,
                                     removalNote: localized("Its key is removed from the Keychain. Features that used its models use their remaining models."),
                                     remove: remove, save: save)
         }
+        .onChange(of: draft.configuration?.kind) { invalidateRefresh() }
+        .onChange(of: draft.enteredKey) { invalidateRefresh() }
+        .onChange(of: draft.removesKey) { invalidateRefresh() }
+        .onDisappear { invalidateRefresh() }
     }
 
     // MARK: Service
@@ -327,22 +335,39 @@ private struct AIProviderEditor: View {
         }
     }
 
+    private func invalidateRefresh() {
+        refreshID = nil
+        refreshResult = nil
+    }
+
     private func refreshModels() async {
         guard var configuration = draft.configuration else { return }
-        if draft.removesKey, case .http(var http) = configuration.kind {
+        let kind = configuration.kind
+        let key = draft.enteredKey
+        let removesKey = draft.removesKey
+        if removesKey, case .http(var http) = configuration.kind {
             http.hasKey = false
             configuration.kind = .http(http)
         }
-        isRefreshing = true
+        let id = UUID()
+        func isCurrent() -> Bool {
+            refreshID == id && draft.configuration?.kind == kind && draft.enteredKey == key && draft.removesKey == removesKey
+        }
+        refreshID = id
         refreshResult = nil
         refreshFailed = false
-        defer { isRefreshing = false }
+        defer { if refreshID == id { refreshID = nil } }
         do {
-            let names = try await service.listModels(of: configuration, key: draft.enteredKey)
-            let added = names.filter { name in !draft.models.contains(where: { $0.name == name }) }
+            let names = try await service.listModels(of: configuration, key: key)
+            guard isCurrent() else { return }
+            var seen = Set<String>()
+            let offered = names.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty && seen.insert($0).inserted }
+            let known = Set(draft.models.map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines) })
+            let added = offered.filter { !known.contains($0) }
             draft.models += added.map { AIModelConfiguration(name: $0) }
-            refreshResult = added.isEmpty ? localized("No new models.") : localized("Added \(added.count) of \(names.count) models.")
+            refreshResult = added.isEmpty ? localized("No new models.") : localized("Added \(added.count) of \(offered.count) models.")
         } catch {
+            guard isCurrent() else { return }
             refreshResult = settings.message(for: error)
             refreshFailed = true
         }
@@ -351,9 +376,10 @@ private struct AIProviderEditor: View {
     // MARK: Saving
 
     private func save() async {
-        guard let configuration = draft.configuration else { return }
+        guard let configuration = draft.configuration, configuration.hasValidLimits else { return }
         let key = draft.enteredKey
-        if draft.hasKey && (draft.removesKey || !key.isEmpty) {
+        let removesKey = draft.removesKey
+        if draft.hasKey && (removesKey || !key.isEmpty) {
             guard await Self.authorize(localized("change the API key for \(configuration.name)")) else {
                 message = localized("The key was not changed.")
                 return
@@ -365,13 +391,8 @@ private struct AIProviderEditor: View {
                 return
             }
         }
-        settings.save(configuration, editedFrom: draft.originalModels)
         do {
-            if !key.isEmpty {
-                try await settings.setKey(key, for: configuration.id)
-            } else if draft.removesKey {
-                try await settings.removeKey(for: configuration.id)
-            }
+            try await settings.save(configuration, editedFrom: draft.originalModels, key: key.isEmpty && !removesKey ? nil : key)
             dismiss()
         } catch {
             message = settings.message(for: error)
@@ -575,6 +596,20 @@ func rowBinding<Row: Identifiable>(_ rows: Binding<[Row]>, id: Row.ID, field: Wr
         })
 }
 
+extension AIProviderConfiguration {
+    var hasValidLimits: Bool { limitProblem == nil }
+
+    /// Why the limits cannot be saved, with the fold that holds the field, since it may be closed.
+    var limitProblem: String? {
+        if let perMinute = limits.requestsPerMinute, perMinute <= 0 {
+            return localized("In Request Limits, enter 1 or more for Requests per Minute, or leave it empty for no limit.")
+        }
+        guard let model = models.first(where: { $0.inputCharacterLimit <= 0 }) else { return nil }
+        let title = model.name.isEmpty ? localized("Default Model") : model.name
+        return localized("In Model Limits and Pricing for \(title), enter 1 or more for Input Limit (Characters).")
+    }
+}
+
 /// A connection's concurrent request and per-minute limits, inside Request Limits.
 struct AIProviderLimitsRows: View {
     @Binding var limits: AIProviderLimits
@@ -597,7 +632,7 @@ struct AIProgressRow: View {
     }
 }
 
-/// The bar under a connection sheet: why the last save or removal failed, in red over the buttons, then Remove Connection… for a saved connection, which asks first, Back, Cancel, Continue, and Add Connection or Save Connection.
+/// The bar under a connection sheet: why a limit keeps Save off or why the last save or removal failed, in red over the buttons, then Remove Connection… for a saved connection, which asks first, Back, Cancel, Continue, and Add Connection or Save Connection.
 /// A new connection's sheet in steps offers Add Connection on its last step and Continue before it; a saved connection's offers Save Connection on every step.
 struct AIConnectionSheetFooter: View {
     let name: String
@@ -605,7 +640,7 @@ struct AIConnectionSheetFooter: View {
     var step: Binding<Int>?
     var stepCount = 1
     let canSave: Bool
-    /// Why the last save or removal failed.
+    /// Why a limit keeps Save off, or why the last save or removal failed.
     let failure: String?
     /// What removing the connection changes, under the confirmation's title.
     let removalNote: String

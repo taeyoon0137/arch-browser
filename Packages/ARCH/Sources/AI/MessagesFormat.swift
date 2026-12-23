@@ -74,7 +74,7 @@ struct MessagesCodec: AIWireCodec {
     private let provider: AIProviderID
     private let isJSONOutput: Bool
     private var blocks: [Int: Block] = [:]
-    private var usage: AIUsage?
+    private(set) var usage: AIUsage?
     private var finishReason: AIFinishReason?
     private var isStopped = false
 
@@ -153,7 +153,7 @@ struct MessagesCodec: AIWireCodec {
     }
 
     private func closingEvents() -> [AIEvent] {
-        (usage.map { [.usage($0)] } ?? []) + [.finished(finishReason ?? .completed)]
+        [.finished(finishReason ?? .completed)]
     }
 
     /// `input_tokens` leaves out tokens read from the cache; tokens written to the cache count as input. Later events repeat the totals so far.

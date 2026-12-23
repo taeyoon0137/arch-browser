@@ -104,7 +104,7 @@ struct ChatCompletionsCodec: AIWireCodec {
     /// Tool call arguments arrive in pieces and are joined by index.
     private var toolCalls: [Int: PartialToolCall] = [:]
     private var finishReason: AIFinishReason?
-    private var usage: AIUsage?
+    private(set) var usage: AIUsage?
     private var isDone = false
 
     init(provider: AIProviderID, output: AIOutputFormat) {
@@ -120,12 +120,12 @@ struct ChatCompletionsCodec: AIWireCodec {
         guard let object = try? JSONSerialization.jsonObject(with: Data(event.data.utf8)) as? [String: Any] else {
             throw AIError.malformedReply(localized("The stream sent data that is not JSON."))
         }
+        if let reported = object["usage"] as? [String: Any] {
+            usage = Self.usage(reported)
+        }
         // Some compatible servers send `"error": null` in every chunk.
         if let error = object["error"], !(error is NSNull) {
             throw ProviderErrorInfo(json: object).streamError(provider: provider)
-        }
-        if let reported = object["usage"] as? [String: Any] {
-            usage = Self.usage(reported)
         }
         var events: [AIEvent] = []
         guard let choice = (object["choices"] as? [[String: Any]])?.first else { return events }
@@ -166,7 +166,6 @@ struct ChatCompletionsCodec: AIWireCodec {
 
     private mutating func closingEvents() throws -> [AIEvent] {
         var events = try completedToolCalls()
-        if let usage { events.append(.usage(usage)) }
         events.append(.finished(finishReason ?? .completed))
         return events
     }

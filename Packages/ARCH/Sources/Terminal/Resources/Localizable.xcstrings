@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "[Process completed]" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "[프로세스 완료]"
+          }
+        }
+      }
+    },
     "Close" : {
       "localizations" : {
         "ko" : {

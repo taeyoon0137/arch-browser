@@ -19,9 +19,8 @@ extension SettingsIndex {
             SettingsSearchItem(id: "websites.googleAccounts", title: localized("Google Accounts"), path: [websites], section: .websites,
                                keywords: ["Google", "account", "구글", "계정"],
                                detail: localized("Keep the account each Persona last used for Google links.")),
-            SettingsSearchItem(id: "websites.permissions.notifications", title: localized("Notifications for Arch Are Off"), path: [websites, permissions], section: .websites, route: .websitePermissions,
-                               keywords: [localized("Notifications for Arch Aren\u{2019}t Turned On"), localized("Turn On Notifications\u{2026}"), localized("Open System Settings"), "notifications", "macOS", "알림"],
-                               detail: localized("The websites you allow can\u{2019}t show notifications.")),
+            SettingsSearchItem(id: WebsitePermissionsPage.notificationsAnchor, title: localized("Notifications"), path: [websites, permissions], section: .websites, route: .websitePermissions,
+                               keywords: [localized("Notifications for Arch Are Off"), localized("The websites you allow can\u{2019}t show notifications."), localized("Notifications for Arch Aren\u{2019}t Turned On"), localized("Turn On Notifications\u{2026}"), localized("Open System Settings"), "notifications", "macOS", "알림"]),
             SettingsSearchItem(id: "websites.permissions.persona", title: localized("Persona"), path: inPersona, section: .websites, route: .websitePermissions,
                                keywords: ["Persona", "profile", "프로필"]),
             SettingsSearchItem(id: WebsitePermissionsPage.searchAnchor, title: localized("Search Websites"), path: inPersona, section: .websites, route: .websitePermissions,
@@ -37,9 +36,8 @@ extension SettingsIndex {
                                keywords: ["Keep the Google account you were using", "Google", "account", "구글", "계정"],
                                detail: localized("Google links open in the account each Persona last used.")),
             SettingsSearchItem(id: "websites.google.accounts", title: localized("Refresh"), path: google, section: .websites, route: .googleAccounts,
-                               keywords: [localized("Accounts"), localized("Not Read Yet"), localized("Reading Accounts\u{2026}"), localized("No Google Accounts Signed In"), localized("Current"), localized("Signed Out"), localized("Sign In Again"),
-                                          "Google", "account list", "구글", "계정", "새로 고침"],
-                               detail: localized("Arch couldn\u{2019}t read the account list, so only the numbers your pages used show.")),
+                               keywords: [localized("Arch couldn\u{2019}t read the account list, so only the numbers your pages used show."), localized("Accounts"), localized("Not Read Yet"), localized("Reading Accounts\u{2026}"), localized("No Google Accounts Signed In"), localized("Current"), localized("Signed Out"), localized("Sign In Again"),
+                                          "Google", "account list", "구글", "계정", "새로 고침"]),
         ] + savedWebsites
     }
 

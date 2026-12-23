@@ -212,8 +212,8 @@ final class TerminalScreen {
             control(byte)
         case .escape(let intermediates, let final):
             escape(intermediates: intermediates, final: final)
-        case .controlSequence(let parameters, let privateMarker, let intermediates, let final):
-            controlSequence(Parameters(values: parameters), privateMarker: privateMarker, intermediates: intermediates, final: final)
+        case .controlSequence(let parameters, let subparameters, let privateMarker, let intermediates, let final):
+            controlSequence(Parameters(values: parameters, subparameters: subparameters), privateMarker: privateMarker, intermediates: intermediates, final: final)
         case .operatingSystemCommand(let command):
             operatingSystemCommand(command)
         }
@@ -321,7 +321,7 @@ final class TerminalScreen {
         case UInt8(ascii: "b"): if let lastPrinted { (0..<min(count, size.columns * size.rows)).forEach { _ in put(lastPrinted) } }
         case UInt8(ascii: "c"): if parameters.value(at: 0) == 0 { reply("\u{1B}[?1;2c") }
         case UInt8(ascii: "d"): moveCursor(row: count - 1)
-        case UInt8(ascii: "m"): selectGraphicRendition(parameters.values)
+        case UInt8(ascii: "m"): selectGraphicRendition(parameters)
         case UInt8(ascii: "n"): reportStatus(parameters.value(at: 0))
         case UInt8(ascii: "r"): setScrollRegion(top: parameters.count(at: 0) - 1, bottom: (parameters.values.count > 1 && parameters.values[1] > 0 ? parameters.values[1] : size.rows) - 1)
         case UInt8(ascii: "s"): if parameters.values.isEmpty { savedCursor = cursor }
@@ -582,15 +582,17 @@ final class TerminalScreen {
 
     // MARK: Graphic rendition
 
-    private func selectGraphicRendition(_ values: [Int]) {
-        var values = ArraySlice(values.isEmpty ? [0] : values)
+    private func selectGraphicRendition(_ parameters: Parameters) {
+        var values = ArraySlice(parameters.values.isEmpty ? [0] : parameters.values)
         while let value = values.popFirst() {
+            let parts = parameters.subparameters[values.startIndex - 1]
             switch value {
             case 0: cursor.style = TerminalStyle()
             case 1: cursor.style.isBold = true
             case 2: cursor.style.isFaint = true
             case 3: cursor.style.isItalic = true
-            case 4, 21: cursor.style.isUnderlined = true
+            case 4: cursor.style.isUnderlined = parts?.first != 0
+            case 21: cursor.style.isUnderlined = true
             case 7: cursor.style.isInverse = true
             case 22:
                 cursor.style.isBold = false
@@ -599,10 +601,22 @@ final class TerminalScreen {
             case 24: cursor.style.isUnderlined = false
             case 27: cursor.style.isInverse = false
             case 30...37: cursor.style.foreground = .indexed(UInt8(value - 30))
-            case 38: cursor.style.foreground = Self.extendedColor(&values) ?? cursor.style.foreground
+            case 38, 48, 58:
+                let color: TerminalColor?
+                if let parts {
+                    var operands = parts[...]
+                    // Direct colors may include a color space between the mode and RGB.
+                    if operands.first == 2, operands.count >= 5 {
+                        operands.remove(at: 1)
+                    }
+                    color = Self.extendedColor(&operands)
+                } else {
+                    color = Self.extendedColor(&values)
+                }
+                if value == 38, let color { cursor.style.foreground = color }
+                if value == 48, let color { cursor.style.background = color }
             case 39: cursor.style.foreground = .default
             case 40...47: cursor.style.background = .indexed(UInt8(value - 40))
-            case 48: cursor.style.background = Self.extendedColor(&values) ?? cursor.style.background
             case 49: cursor.style.background = .default
             case 90...97: cursor.style.foreground = .indexed(UInt8(value - 90 + 8))
             case 100...107: cursor.style.background = .indexed(UInt8(value - 100 + 8))
@@ -611,7 +625,7 @@ final class TerminalScreen {
         }
     }
 
-    /// `5;n` for a palette color or `2;r;g;b` for a direct one, taken from the values that follow 38 or 48.
+    /// `5;n` for a palette color or `2;r;g;b` for a direct one, taken from the values that follow 38, 48 or 58.
     private static func extendedColor(_ values: inout ArraySlice<Int>) -> TerminalColor? {
         switch values.popFirst() {
         case 5:
@@ -643,6 +657,7 @@ final class TerminalScreen {
 /// A control sequence's parameters, where 0 or a missing value means the sequence's default.
 private struct Parameters {
     var values: [Int]
+    var subparameters: [Int: [Int]]
 
     func value(at index: Int) -> Int {
         index < values.count ? values[index] : 0

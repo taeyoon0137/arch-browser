@@ -12,6 +12,7 @@ final class PseudoTerminal {
     /// The shell's process ID, which is also its session's and process group's.
     private let shellID: pid_t
     private let master: Descriptor
+    private let readQueue = DispatchQueue(label: "xyz.taeyoon.arch.terminal.read")
     private let readSource: DispatchSourceRead
     /// Output read that the main queue has not taken yet, which pauses and resumes `readSource`.
     private let output: PendingOutput
@@ -34,7 +35,11 @@ final class PseudoTerminal {
         }
         _ = fcntl(master, F_SETFD, FD_CLOEXEC)
         // Input that a program does not read waits in `pendingInput` rather than blocking a write.
-        _ = fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK)
+        guard fcntl(master, F_SETFL, fcntl(master, F_GETFL) | O_NONBLOCK) != -1 else {
+            let error = Self.lastError()
+            Darwin.close(master)
+            throw error
+        }
         let terminalPath = String(cString: nameBuffer)
         // The size can be set only while the terminal's other side is open, so it is opened here too, without becoming this app's terminal, until the shell has opened it.
         let terminal = open(terminalPath, O_RDWR | O_NOCTTY | O_CLOEXEC)
@@ -53,7 +58,7 @@ final class PseudoTerminal {
         }
         shellID = processID
         self.master = Descriptor(master)
-        let source = DispatchSource.makeReadSource(fileDescriptor: master, queue: DispatchQueue(label: "xyz.taeyoon.arch.terminal.read"))
+        let source = DispatchSource.makeReadSource(fileDescriptor: master, queue: readQueue)
         readSource = source
         output = PendingOutput(limit: Self.outputLimit, pause: { source.suspend() }, resume: { source.resume() })
         startReading()
@@ -155,9 +160,23 @@ final class PseudoTerminal {
         Thread.detachNewThread { [weak self] in
             var status: Int32 = 0
             while waitpid(shellID, &status, 0) == -1, errno == EINTR {}
-            DispatchQueue.main.async {
-                self?.hasExited = true
-                self?.onExit?()
+            self?.readQueue.async { [weak self] in
+                guard let self else { return }
+                // A background process may keep writing after the shell exits. Drain at most one batch.
+                var tail = Data()
+                var buffer = [UInt8](repeating: 0, count: Self.outputLimit)
+                while tail.count < Self.outputLimit {
+                    let remaining = Self.outputLimit - tail.count
+                    guard let count = self.master.use({ Darwin.read($0, &buffer, remaining) }) else { break }
+                    if count < 0 && errno == EINTR { continue }
+                    guard count > 0 else { break }
+                    tail.append(contentsOf: buffer.prefix(count))
+                }
+                DispatchQueue.main.async { [weak self, tail] in
+                    self?.hasExited = true
+                    if !tail.isEmpty { self?.onOutput?(tail) }
+                    self?.onExit?()
+                }
             }
         }
     }

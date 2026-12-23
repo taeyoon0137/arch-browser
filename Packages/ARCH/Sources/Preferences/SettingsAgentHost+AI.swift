@@ -18,27 +18,13 @@ extension SettingsAgentHost: AgentAISettingsHost {
         if case .commandLine = provider.kind, !(key?.isEmpty ?? true) {
             return .failure(AgentSettingRefusal("A command-line tool takes no API key; it signs in on its own."))
         }
-        settings.save(provider)
         do {
-            // A provider that stops being an HTTP provider leaves no key behind in the Keychain.
-            if let saved, case .http(let http) = saved.kind, http.hasKey, !Self.isHTTP(provider) {
-                try await settings.removeKey(for: provider.id)
-            }
-            if let key, !key.isEmpty {
-                try await settings.setKey(key, for: provider.id)
-            } else if key != nil {
-                try await settings.removeKey(for: provider.id)
-            }
+            try await settings.save(provider, editedFrom: saved?.models ?? [], key: key)
         } catch {
-            return .failure(AgentSettingRefusal("Arch saved the provider but not the change to its key: \(settings.message(for: error))", didChange: true))
+            return .failure(AgentSettingRefusal("Arch saved nothing, since the change to the provider's key failed: \(settings.message(for: error))"))
         }
         let keyText = key.map { $0.isEmpty ? " and removed its key" : " and saved its key in the Keychain" } ?? ""
         return .success("Saved the AI provider \u{201C}\(provider.name)\u{201D} (\(provider.id.rawValue))\(keyText).")
-    }
-
-    private static func isHTTP(_ provider: AIProviderConfiguration) -> Bool {
-        if case .http = provider.kind { return true }
-        return false
     }
 
     /// The provider as the sheets would save it: a trimmed name, 1 to 16 concurrent requests, requests per minute of 1 or more, models with trimmed, unique, non-empty names (a command-line tool's own default model is the empty name) and limits of 1 or more, upper-case currencies, and headers and environment variables with trimmed names, empty ones left out; an https base URL or http to this Mac, or an executable this user may run.

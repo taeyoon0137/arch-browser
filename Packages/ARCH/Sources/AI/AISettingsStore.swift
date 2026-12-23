@@ -66,6 +66,10 @@ public final class AISettingsStore: ObservableObject {
     private var pendingSave: DispatchWorkItem?
     /// A newer build's file whose copy could not be written yet: each save tries the copy again first and leaves `ai.json` as it is until the copy exists.
     private var pendingCopy: (url: URL, data: Data)?
+    /// The provider whose key a save changes now, before its settings follow.
+    private var providerChangingKey: AIProviderID?
+    /// The last save that changed a key, which the next one waits for, so that the settings saved last go with the key saved last.
+    private var keyChange: Task<Void, any Error>?
 
     /// Loads settings from disk, setting an unreadable file aside before using defaults. A file from a newer build first leaves a copy, `ai-v<version>.json` beside it, whether or not the rest decodes; the copy replaces an older one of that name, and a copy that cannot be written is tried again before each save, which waits for it, as `session.json`'s does.
     init(fileURL: URL, keys: any AIKeyStore) {
@@ -123,12 +127,17 @@ public final class AISettingsStore: ObservableObject {
 
     /// The interface's sentence for the error, which every view that shows an AI request's failure uses. An error about one provider names it as the user named it, in place of "The provider", so that after a route has moved through several models the user can tell whose key or service to look at; a provider no longer listed stays "The provider". Another error, such as the Keychain's, keeps its own description.
     public func message(for error: any Error) -> String {
+        // A failed read names the Keychain already (`AIService.storedKey(for:)`); a failed change has only the system's words.
+        if error is AIKeychainError { return localized("The key could not be changed in the Keychain. \(error.localizedDescription)") }
         guard let error = error as? AIError else { return error.localizedDescription }
         func name(of id: AIProviderID) -> String {
             providers.first { $0.id == id }.flatMap { $0.name.isEmpty ? nil : $0.name } ?? localized("The provider")
         }
         switch error {
         case .authentication(let id):
+            if providers.first(where: { $0.id == id })?.commandLineAgent != nil {
+                return localized("\(name(of: id)) is not signed in. Sign in to it in the terminal.")
+            }
             return localized("\(name(of: id)) did not accept the API key.")
         case .providerUnavailable(let id, let detail):
             return localized("\(name(of: id)) is unavailable: \(detail)")
@@ -178,6 +187,43 @@ public final class AISettingsStore: ObservableObject {
             }
         }
         save(provider)
+    }
+
+    /// Saves an edit as `save(_:editedFrom:)` does, together with its change to the provider's key: nil keeps the saved key, an empty one removes it, and any other replaces it. A provider that stops being an HTTP provider loses its key. The Keychain changes first and the settings follow, so a change it refuses leaves the provider, its key, and the routes as they were, rather than a new base URL with the previous server's key.
+    public func save(_ provider: AIProviderConfiguration, editedFrom original: [AIModelConfiguration], key: String?) async throws {
+        var provider = provider
+        var change = key
+        switch provider.kind {
+        case .http(var http):
+            if let key {
+                http.hasKey = !key.isEmpty
+                provider.kind = .http(http)
+            }
+        case .commandLine:
+            if case .http(let saved)? = providers.first(where: { $0.id == provider.id })?.kind, saved.hasKey { change = "" }
+        }
+        guard let key = change else { return save(provider, editedFrom: original) }
+        let previous = keyChange
+        let saving = Task { [provider] in
+            _ = await previous?.result
+            providerChangingKey = provider.id
+            defer { providerChangingKey = nil }
+            if key.isEmpty {
+                try await keys.removeKey(for: provider.id)
+            } else {
+                try await keys.setKey(key, for: provider.id, label: "Arch AI: \(provider.name)")
+            }
+            save(provider, editedFrom: original)
+            // The Keychain has the new key already, so `ai.json` names the base URL it goes with at once.
+            saveNow()
+        }
+        keyChange = saving
+        try await saving.value
+    }
+
+    /// Whether the key saved under the provider's ID is the one for `provider`'s base URL: not once the provider has moved to another server, nor while a save changes the key, before its settings follow.
+    func savedKeyBelongs(to provider: AIProviderConfiguration) -> Bool {
+        provider.id != providerChangingKey && providers.first(where: { $0.id == provider.id })?.keepsItsKey(in: provider) == true
     }
 
     /// Removes the provider's key, then the provider and its models from every route; a route left empty falls back as before. A key the Keychain keeps leaves the provider in place, so that removing it can be tried again.
