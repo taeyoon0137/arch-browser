@@ -355,16 +355,18 @@ sign_app() {
     codesign --force --sign "$1" ${2:+--entitlements "$2"} "$APP"
 }
 
-# The hardened runtime's entitlements follow Chromium's own macOS signing configuration and entitlement files in the pinned Chromium source. Each key has its reason:
+# The hardened runtime's entitlements follow Chromium's own macOS signing configuration and entitlement files in the pinned Chromium source, except the Plugin helper's, which has no counterpart there. Each key has its reason:
 # - The renderer and GPU helpers get `com.apple.security.cs.allow-jit`. V8 and WebAssembly in the renderer, and SwiftShader's code generator in the GPU process, write code to memory that they map with `MAP_JIT`, which the hardened runtime allows only with this key. Chromium gives these two helpers this key alone: `com.apple.security.cs.allow-unsigned-executable-memory` is not needed, because no part maps executable memory without `MAP_JIT`.
-# - The base helper gets the same key. The app sets CEF's `browser_subprocess_path` to it (`CEFBridgeRuntime.mm`), so it runs every subprocess, the renderers and the GPU process among them; without the key, V8 cannot map its code and every page's renderer ends at start. The Alerts helper gets none, as in Chromium. The Plugin helper gets none: the pinned Chromium never launches it.
+# - The base helper gets the same key. The app sets CEF's `browser_subprocess_path` to it (`CEFBridgeRuntime.mm`), so it runs every subprocess, the renderers and the GPU process among them; without the key, V8 cannot map its code and every page's renderer ends at start. The Alerts helper gets none, as in Chromium.
+# - The Plugin helper gets `com.apple.security.cs.disable-library-validation` alone. The app runs only the process that decrypts protected media from it (`OnBeforeChildProcessLaunch` in `CEFBridgeRuntime.mm`), and that process loads Widevine, which carries Google's signature. It compiles no code, so it gets no `allow-jit`.
 # - The app keeps the provisioning profile's entitlements (`docs/sync.md`) and adds the hardened runtime's resource keys for what pages may use after the user allows them, as Chromium's app does: `com.apple.security.device.audio-input` for the microphone, `com.apple.security.device.camera` for the camera, and `com.apple.security.personal-information.location` for location, which the browser process reads through Core Location. Without them, macOS denies those devices to a hardened app whatever the user allows. Bluetooth, USB, and printing have no hardened runtime key; Chromium's keys for them are App Sandbox keys, and Arch has no sandbox. The app sends no Apple Events, so it has no `com.apple.security.automation.apple-events`. It gets no `allow-jit`: WebKit pages run in the system's own WebKit processes, and the plugins' syntax checks run JavaScriptCore in the app, which runs code without its compiler when the process may not map `MAP_JIT` memory.
-# - No executable gets `com.apple.security.cs.disable-library-validation`: the script signs the CEF framework, its libraries, and Sparkle's framework with the app's own identity, so library validation accepts them.
+# - No other executable gets `com.apple.security.cs.disable-library-validation`: the script signs the CEF framework, its libraries, and Sparkle's framework with the app's own identity, so library validation accepts them.
 # Ad-hoc signing has no team, so library validation would refuse the frameworks, and the notary service accepts only Developer ID; a hardened build therefore fails instead of falling back to ad-hoc signing.
 HARDENED="${ARCH_HARDENED_RUNTIME:-0}"
 TIMESTAMP=""
 JIT_ENTITLEMENTS="$ROOT/build/ArchHelperJIT.entitlements"
-rm -f "$JIT_ENTITLEMENTS"
+CDM_ENTITLEMENTS="$ROOT/build/ArchHelperCDM.entitlements"
+rm -f "$JIT_ENTITLEMENTS" "$CDM_ENTITLEMENTS"
 
 # Writes the hardened app's entitlements at `$1`: the profile's, when the script wrote them there, and the resource keys above.
 hardened_app_entitlements() {
@@ -392,6 +394,7 @@ sign_hardened() {
   for suffix in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
     case "$suffix" in
       "" | " (GPU)" | " (Renderer)") helper_entitlements="$JIT_ENTITLEMENTS" ;;
+      " (Plugin)") helper_entitlements="$CDM_ENTITLEMENTS" ;;
       *) helper_entitlements="" ;;
     esac
     codesign --force --sign "$1" --options runtime --timestamp ${helper_entitlements:+--entitlements "$helper_entitlements"} "$APP/Contents/Frameworks/Arch Helper$suffix.app" || return 1
@@ -413,6 +416,16 @@ if [ "$HARDENED" = "1" ]; then
 <plist version="1.0">
 <dict>
 	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>
+PLIST
+  cat > "$CDM_ENTITLEMENTS" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.disable-library-validation</key>
 	<true/>
 </dict>
 </plist>
