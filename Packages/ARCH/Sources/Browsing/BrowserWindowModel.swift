@@ -1877,6 +1877,7 @@ public enum BrowserWindowKind {
 
     /// A step's tab button: a small window's tab brings its small window forward, since another window that selected it would close that window and keep the tab out of every list; any other tab is selected here, or, since a small window shows only its own tab, in the main window, which comes forward. A tab that has closed shows nothing.
     func showAgentTab(_ id: UUID) {
+        let id = session.agentExtensionPopups.shownTabID(for: id)
         guard let tab = session.allTabs.first(where: { $0.id == id }) else { return }
         guard !tab.isInSmallWindow else {
             session.window(showing: tab)?.nsWindow?.makeKeyAndOrderFront(nil)
@@ -1890,6 +1891,7 @@ public enum BrowserWindowKind {
 
     /// A page read this turn can already be on screen in another window, including a split pane.
     func showReadTab(_ id: UUID) {
+        let id = session.agentExtensionPopups.shownTabID(for: id)
         guard let tab = session.allTabs.first(where: { $0.id == id }), tab.isLoaded else { return }
         let destination: BrowserWindowModel
         if let owner = session.window(showing: tab) {

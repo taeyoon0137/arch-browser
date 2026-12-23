@@ -248,11 +248,11 @@ extension AgentControlMethod {
     public static let eventsDroppedNotification = "events/dropped"
 }
 
-/// The events an outside program asks for, by the names `arch-cli events` takes. An empty list matches every value; the Persona is always the grant's.
+/// The events an outside program asks for, by the names `arch-cli events` takes. An empty list matches every value within the grant.
 public struct AgentEventFilter: Codable, Equatable, Sendable {
     /// The event kinds, such as `pageLoaded` (`AgentEventFilter.kinds`).
     public var kinds: [String]
-    /// Spaces of the grant's Persona by name.
+    /// Spaces within the grant by unique name or Persona / Space.
     public var spaces: [String]
     /// Site patterns, such as `example.org`, which match a host and its subdomains.
     public var sites: [String]
@@ -359,11 +359,11 @@ public enum AgentEventLine {
 
 // MARK: - Outside programs' hooks
 
-/// Hooks an outside program proposes (`docs/hooks.md`, Hooks from outside programs; arch-cli hooks): `hooks/add` adds the hook at once for a grant with Always Allow, and otherwise shows the proposal sheet in Arch and waits for the user's Allow. `hooks/list` and `hooks/remove` reach only the hooks the client's identity added. No method edits, pauses, or resumes a hook.
+/// Hooks an outside program proposes (`docs/hooks.md`, Hooks from outside programs; arch-cli hooks): `hooks/add` refuses Read Only, shows the script for approval in Ask Before Acting, and skips the sheet in Act in Agent Tabs and Always Allow. The user's authentication setting still applies. `hooks/list` and `hooks/remove` reach only the hooks the client's identity added. No method edits, pauses, or resumes a hook.
 extension AgentControlMethod {
     /// Answered with an `AgentHookListing` of the hooks this client's identity added.
     public static let hooksList = "hooks/list"
-    /// Params `AgentHookAdd`, answered with an `AgentHookAddResult` once the user answers the proposal sheet; `progress` notifications come while it waits.
+    /// Params `AgentHookAdd`, answered with an `AgentHookAddResult` when the proposal finishes. Progress notifications come while it waits for approval.
     public static let hooksAdd = "hooks/add"
     /// Params `{"hook": <id>}`, answered with `{"removed": true}`, or false for a hook this identity did not add.
     public static let hooksRemove = "hooks/remove"
@@ -376,7 +376,7 @@ public struct AgentHookAdd: Codable, Equatable, Sendable {
     public var event: String
     /// For `pageLoaded`: `first`, `new`, the default, or `every`.
     public var loads: String?
-    /// The places, sites, engines, and tab kinds; its kinds are the event's. Its spaces are the grant's Persona's, and none means the whole Persona.
+    /// The places, sites, engines, and tab kinds; its kinds are the event's. Omitting spaces uses the grant's scope.
     public var filter: AgentEventFilter
     /// The wait after the event, in milliseconds; the trigger's default when absent.
     public var delay: Int?
@@ -384,11 +384,11 @@ public struct AgentHookAdd: Codable, Equatable, Sendable {
     public var timeout: Int?
     /// The JavaScript script, at most 256 KB of UTF-8 text.
     public var script: String
-    /// `tabs.rename` and `agent`.
+    /// Tab titles and addresses (tabs), suggested names (tabs.rename), and agent runs (agent).
     public var permissions: [String]
     /// The agent run's options with `agent`, as `arch.agent.run` takes them.
     public var agent: AgentJSON?
-    /// `activity`, the default, or `session`.
+    /// Activity by default, or none or session.
     public var record: String?
 
     public init(name: String, event: String, loads: String? = nil, filter: AgentEventFilter = AgentEventFilter(), delay: Int? = nil, timeout: Int? = nil, script: String,
@@ -428,9 +428,9 @@ public struct AgentHookAdd: Codable, Equatable, Sendable {
                             permissions: strings("permissions"), agent: agent, record: arguments["record"]?.stringValue)
     }
 
-    public static let permissions = ["tabs.rename", "agent"]
+    public static let permissions = ["tabs.rename", "agent", "tabs"]
     public static let loads = ["first", "new", "every"]
-    public static let records = ["activity", "session"]
+    public static let records = ["activity", "session", "none"]
 }
 
 /// Why `propose_hook`'s arguments do not describe a proposal.

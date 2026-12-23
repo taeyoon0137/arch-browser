@@ -28,7 +28,7 @@ extension AgentToolHost {
             return Outcome(result: AgentPolicy.readOnlyRefusal)
         case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
-                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, exactText: String(command.prefix(4_000)),
+                                     offers: [.allowOnce, .deny, .reply("")], action: sentence, exactText: command,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = localized("Run a command in \(folder.path)")
             card.modeDecides = AgentModeVerdict.standard
@@ -51,7 +51,7 @@ extension AgentToolHost {
         } else if let status = run.exitStatus {
             heading = "The command exited with status \(status)."
         } else {
-            heading = "The command could not start: \(run.output)"
+            heading = "The command could not start."
         }
         return Outcome(result: AgentToolResult(status: run.exitStatus == 0 ? .ok : .error, code: run.exitStatus == 0 ? nil : (run.timedOut ? "timeout" : "commandFailed"),
                                                text: heading + (output.isEmpty ? "" : "\n" + output), structured: .object(structured)),

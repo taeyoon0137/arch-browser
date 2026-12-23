@@ -44,7 +44,7 @@ extension AgentToolCatalog {
     ]
 
     static func historyPersona() -> AgentToolParameter {
-        AgentToolParameter("persona", .string, "The Persona, by name, among those the session's tab range reaches; the session's own when left out.")
+        AgentToolParameter("persona", .string, "The Persona, by unique name or ID from list_personas, among those the session's tab range reaches; the session's own when left out.")
     }
 
     static func sessionParameter() -> AgentToolParameter {

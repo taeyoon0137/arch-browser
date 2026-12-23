@@ -7,6 +7,7 @@
 // For outside clients, sensitive Allow and Share also require Touch ID or the login password (`AgentApprovals.answer(_:with:)`).
 import AgentControl
 import AppKit
+import ARCHEngine
 import Controls
 import Darwin
 import Security
@@ -22,15 +23,19 @@ struct AgentApprovalCard: View {
     var mode: AgentAccessLevel? = nil
     /// The live page `hand_to_user` hands to the user while this window's agent panel holds its tab, which the hand-off card shows between its words and its answers.
     var handedPage: AnyView? = nil
-    /// The handed tab's icon as the sidebar draws it, on the hand-off card's page line.
-    var tabIcon: AnyView? = nil
+    /// A tab's icon as the sidebar draws it, in front of its title.
+    var tabIcon: ((UUID) -> AnyView?)? = nil
+    /// An engine's mark, in front of its name.
+    var engineIcon: ((EngineKind) -> AnyView?)? = nil
     /// Whether a question card may take the keyboard focus as it appears: only the one card that a panel shows first.
     var mayTakeFocus = false
     /// Whether the card stands on the handed page itself, as an outside call's hand-off card does (`AgentOutsideCard`): the headline speaks of this page, and the page line with Show Tab stays out.
     var isOnPage = false
+    /// Whether a message field stands under the card, as in a session's panel, and takes the user's instruction; the card has a field of its own otherwise.
+    var hasMessageField = false
     let showTab: () -> Void
     @State private var reply = ""
-    @State private var isReplying = false
+    @State private var isReplyFieldFocused = false
     @State private var written = ""
     @State private var chosenTab: UUID?
     /// Whether a button that takes only a real click refused one another program made, which the card then says.
@@ -41,6 +46,8 @@ struct AgentApprovalCard: View {
     /// The offered answer that Return chooses, which ↑ and ↓ move.
     @State private var highlightedChoice: Int?
     @State private var hoveredChoice: Int?
+    /// The answer of a permission card under the pointer.
+    @State private var hoveredAnswer: Int?
     @FocusState private var questionFocus: QuestionFocus?
     private enum QuestionFocus: Hashable { case choices }
     /// Raised to put the keyboard focus in the answer field, an AppKit text view that SwiftUI's focus does not reach.
@@ -48,7 +55,7 @@ struct AgentApprovalCard: View {
     /// Whether the answer field holds the focus, which draws its ring.
     @State private var isAnswerFieldFocused = false
     /// The card's SwiftUI text field that holds the focus, which draws its ring.
-    @FocusState private var focusedTextField: CardTextField?
+    @FocusState private var isNoteFocused: Bool
     @State private var choiceRowsHeight: CGFloat = 0
     /// The answer as typed, kept here so that typing redraws only this card; each change also goes to `approvals` as the draft, which publishes nothing (`AgentApprovals.setDraftAnswer(_:to:)`), so a closing window loses none.
     @State private var answerText = ""
@@ -69,16 +76,17 @@ struct AgentApprovalCard: View {
             } else if case .question(let choices) = approval.kind {
                 question(choices)
             } else {
-                AgentSectionBox {
-                    VStack(alignment: .leading, spacing: 8) {
-                        // Facts that do not fit scroll inside the card, so the decision below always stays in view.
-                        ViewThatFits(in: .vertical) {
-                            facts
-                            ScrollView { facts }
-                        }
-                        decision
+                VStack(alignment: .leading, spacing: 10) {
+                    // Facts that do not fit scroll inside the card, so the decision below always stays in view.
+                    ViewThatFits(in: .vertical) {
+                        facts
+                        ScrollView { facts }
                     }
+                    decision
                 }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .archBox(cornerRadius: AgentPanelMetrics.boxRadius)
             }
         }
         // Only a sensitive card carries an outline, in orange.
@@ -265,7 +273,7 @@ struct AgentApprovalCard: View {
 
     @ViewBuilder private var questionButtons: some View {
         AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answerQuestion(.cancel("")) }
-        AgentPointerButton(title: localized("Answer"), requiresPointer: false, isProminent: true) { sendQuestionAnswer() }
+        AgentPointerButton(title: localized("Answer"), requiresPointer: false, look: .prominent) { sendQuestionAnswer() }
             .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help(localized("Answer (\u{2318}\u{21A9})"))
     }
@@ -347,8 +355,8 @@ struct AgentApprovalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
                 TextField(localized("A note for the agent (optional)"), text: $written, axis: .vertical)
-                    .focused($focusedTextField, equals: .note)
-                    .modifier(AgentCardField(isFocused: focusedTextField == .note))
+                    .focused($isNoteFocused)
+                    .modifier(AgentCardField(isFocused: isNoteFocused))
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
                         handOffHint.lineLimit(1)
@@ -377,10 +385,10 @@ struct AgentApprovalCard: View {
     private var handedPageLine: some View {
         let info = approval.tabID.flatMap { tab?($0) }
         let title = info?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let site = approval.site ?? info?.url?.host?.lowercased()
+        let site = AgentCardText.isExtensionPage(info?.url) ? nil : approval.site ?? info?.url?.host?.lowercased()
         return HStack(spacing: 6) {
-            if let tabIcon {
-                tabIcon.frame(width: 16, height: 16)
+            if let icon = approval.tabID.flatMap({ tabIcon?($0) }) {
+                icon.frame(width: 16, height: 16)
             }
             // Never the handle agents use: the title, the site, the address, or the word Tab.
             Text(verbatim: title.isEmpty ? (site ?? info?.url?.absoluteString ?? localized("Tab")) : title)
@@ -411,7 +419,7 @@ struct AgentApprovalCard: View {
 
     @ViewBuilder private var handOffButtons: some View {
         AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answer(.cancel(written)) }
-        AgentPointerButton(title: localized("Done"), requiresPointer: true, isProminent: true, onRejected: { pointerWasRejected = true }) { answer(.done(written)) }
+        AgentPointerButton(title: localized("Done"), requiresPointer: true, look: .prominent, onRejected: { pointerWasRejected = true }) { answer(.done(written)) }
     }
 
     /// The host's facts, then the agent's own words.
@@ -424,36 +432,17 @@ struct AgentApprovalCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(AgentCardText.naming(approval.shownAction, handle: approval.tabHandle, tab: approval.tabID.flatMap { tab?($0) }))
-                .font(.headline)
+                .font(.system(size: AgentPanelMetrics.titleSize, weight: .semibold))
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-            // A session the user started in Arch is the panel's own conversation, so only an outside client's card names who asks.
-            if approval.isOutsideClient || (approval.tabHandle != nil && approval.tabID != nil) {
-                AgentDetailRow(title: localized("Requested by")) {
-                    Text(approval.clientName).lineLimit(1).truncationMode(.tail).help(approval.clientName)
-                    if approval.tabHandle != nil, approval.tabID != nil {
-                        Button(localized("Show Tab"), action: showTab).buttonStyle(.arch(.link, size: .small))
-                    }
-                }
-            }
-            if !approval.rules.isEmpty {
-                DisclosureGroup(isExpanded: $showsRules) {
-                    Text(approval.rules.map { AgentCardText.policy(AgentPolicy.entry($0).sentence) }.joined(separator: " "))
-                        .font(.system(size: AgentPanelMetrics.detailSize))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } label: {
-                    Text("Why Arch asks", bundle: .module)
-                        .font(.system(size: AgentPanelMetrics.detailSize))
-                        .foregroundStyle(.secondary)
-                }
-            }
+            details
             if let capture = approval.capture {
                 Button { showsLargeCapture = true } label: {
                     Image(nsImage: capture)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .frame(maxWidth: .infinity, maxHeight: AgentPanelMetrics.captureMaxHeight)
+                        .frame(maxWidth: .infinity, maxHeight: AgentPanelMetrics.captureMaxHeight, alignment: .leading)
                 }
                 .buttonStyle(.archPlain)
                 .help(localized("Show Larger"))
@@ -469,7 +458,12 @@ struct AgentApprovalCard: View {
                 }
             }
             if let exactText = approval.exactText {
-                exactTextView(exactText)
+                let shown = exactText.prefix(AgentLimits.cardTextCharacters)
+                // Above the text, since the card scrolls and its end may never come into view.
+                if shown.endIndex < exactText.endIndex {
+                    textNote(localized("Only the first \(AgentLimits.cardTextCharacters.formatted()) characters are shown."))
+                }
+                exactTextView(String(shown))
                     .font(.system(size: AgentPanelMetrics.supportingSize).monospaced())
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
@@ -477,11 +471,18 @@ struct AgentApprovalCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 6).fill(colors.quoteFill(in: colorScheme)))
             }
-            if let note = approval.displayExactTextNote ?? approval.exactTextNote {
-                Text(note)
-                    .font(.system(size: AgentPanelMetrics.detailSize))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if let note = approval.displayExactTextNote ?? approval.exactTextNote { textNote(note) }
+            if !approval.rules.isEmpty {
+                DisclosureGroup(isExpanded: $showsRules) {
+                    Text(approval.rules.map { AgentCardText.policy(AgentPolicy.entry($0).sentence) }.joined(separator: " "))
+                        .font(.system(size: AgentPanelMetrics.detailSize))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } label: {
+                    Text("Why Arch asks", bundle: .module)
+                        .font(.system(size: AgentPanelMetrics.detailSize))
+                        .foregroundStyle(.secondary)
+                }
             }
             if let says = approval.agentSays, !says.isEmpty {
                 Text(says)
@@ -493,13 +494,93 @@ struct AgentApprovalCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// What the user answers with: what the answer permits, its fields, and its buttons.
+    /// What the step acts on and changes, on as few lines as it fits: each with the icon that says what it is, or its name where no icon does. A session the user started in Arch is the panel's own conversation, so only an outside client's card names who asks.
+    @ViewBuilder private var details: some View {
+        let tabID = approval.tabHandle == nil ? nil : approval.tabID
+        if approval.isOutsideClient || tabID != nil || !approval.details.isEmpty {
+            AgentCardDetailLayout(spacing: 12, lineSpacing: 6) {
+                if approval.isOutsideClient { detail(AgentCardDetail(localized("Requested by"), approval.clientName)) }
+                if let tabID {
+                    HStack(alignment: .top, spacing: 8) {
+                        if let named = AgentCardDetail.tab(tab?(tabID)) { detail(named) }
+                        Button(localized("Show Tab"), action: showTab).buttonStyle(.arch(.link, size: .small)).fixedSize()
+                    }
+                }
+                ForEach(Array(approval.details.enumerated()), id: \.offset) { detail($0.element) }
+            }
+            .font(.system(size: AgentPanelMetrics.supportingSize))
+        }
+    }
+
+    private func detail(_ detail: AgentCardDetail) -> some View {
+        // A page's title may be of any length, so it stays on one line; whatever else the user allows is shown whole.
+        let isTitle = if case .tab? = detail.icon { true } else { false }
+        return HStack(alignment: .top, spacing: 6) {
+            if let icon = detail.icon {
+                self.icon(icon).foregroundStyle(.secondary).frame(width: 16, height: 16)
+            } else {
+                Text(detail.name).foregroundStyle(.secondary).fixedSize()
+            }
+            Text(verbatim: detail.value)
+                .lineLimit(isTitle ? 1 : nil)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .help("\(detail.name): \(detail.value)")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(detail.name): \(detail.value)")
+    }
+
+    @ViewBuilder private func icon(_ icon: AgentCardDetail.Icon) -> some View {
+        switch icon {
+        case .tab(let id):
+            if let icon = id.flatMap({ tabIcon?($0) }) { icon } else { symbol("globe") }
+        case .engine(let engine):
+            if let mark = engineIcon?(engine) { mark } else { symbol("gearshape") }
+        case .symbol(let name):
+            symbol(name)
+        }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: AgentPanelMetrics.supportingSize, weight: .medium))
+    }
+
+    /// What the user answers with: what the answer permits, its fields, and its rows. The rows stand a little further from what is above them than from each other.
     private var decision: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let hasReplyField = approval.takesReply && !hasMessageField
+        return VStack(alignment: .leading, spacing: 8) {
             inputs
-            buttons
+            answers
+                .padding(.top, 4)
+            if hasReplyField { replyField }
             pointerNote
         }
+    }
+
+    /// Takes an instruction in place of yes or no where no message field stands under the card. Return sends it, and so does the button that shows once there is something to send.
+    private var replyField: some View {
+        let isEmpty = reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return AgentAnswerField(text: $reply, cardID: approval.id, placeholder: localized("Tell the agent what to do instead"), focusRequest: 0,
+                                onFocusChange: { isReplyFieldFocused = $0 }, onSubmitNow: sendReply, onSubmit: sendReply)
+            .padding(.trailing, isEmpty ? 0 : 22)
+            .modifier(AgentCardField(isFocused: isReplyFieldFocused))
+            // The card's view goes away while another card or tab is in front.
+            .onAppear { reply = approvals.draftAnswer(to: approval.id) }
+            .onChange(of: reply) { approvals.setDraftAnswer(reply, to: approval.id) }
+            .overlay(alignment: .bottomTrailing) {
+                if !isEmpty {
+                    AgentRoundButton(symbol: "arrow.up", isEnabled: true, action: sendReply)
+                        .help(localized("Send Reply (\u{21A9})"))
+                        .accessibilityLabel(localized("Send Reply"))
+                        .padding(3)
+                }
+            }
+    }
+
+    private func sendReply() {
+        let text = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty { answer(.reply(text)) }
     }
 
     /// Says why a button did nothing when it refused a click another program made, such as a utility that clicks for the pointer.
@@ -510,6 +591,14 @@ struct AgentApprovalCard: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    /// What the card says about the exact text.
+    private func textNote(_ note: String) -> some View {
+        Text(note)
+            .font(.system(size: AgentPanelMetrics.detailSize))
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// The exact text, and for an address the session has not seen (P13), the parts no page or the user showed, marked.
@@ -563,94 +652,30 @@ struct AgentApprovalCard: View {
         default:
             EmptyView()
         }
-        if isReplying {
-            TextField(localized("Tell the agent what to do instead"), text: $reply, axis: .vertical)
-                .focused($focusedTextField, equals: .reply)
-                .modifier(AgentCardField(isFocused: focusedTextField == .reply))
-        }
     }
 
-    /// A permission card's buttons as one block across the card: its first allowance and Always Allow side by side across the card, the other allowances behind one full-width menu, and the answers that do not allow in one row of equal buttons, or two columns when the row does not fit. Other cards keep one row at the trailing edge, or a column when it does not fit.
-    @ViewBuilder private var buttons: some View {
-        if approval.onlyAsksPermission {
-            permissionButtons.controlSize(.regular)
-        } else {
-            answerButtons
-        }
-    }
-
-    private var permissionButtons: some View {
-        let allows = approval.offers.filter(\.allows)
-        let primary = allows.filter { $0 == allows.first || $0 == .alwaysAllow }
-        let others = allows.filter { !primary.contains($0) }
-        let refusals = approval.offers.filter { !$0.allows }
-        return VStack(spacing: 6) {
-            HStack(spacing: 6) {
-                ForEach(Array(primary.enumerated()), id: \.offset) { _, offer in offerButton(offer) }
-            }
-            if !others.isEmpty {
-                // A pull-down push button, so that it fills the width as the buttons around it do; these allowances are never on a sensitive card.
-                AgentPullDownButton(title: localized("More Ways to Allow"), items: others.map { offer in
-                    (offer.title(site: approval.site), { answer(offer) })
-                })
-                .frame(maxWidth: .infinity)
-            }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(Array(refusals.enumerated()), id: \.offset) { _, offer in offerButton(offer) }
-                }
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                    ForEach(Array(refusals.enumerated()), id: \.offset) { _, offer in offerButton(offer) }
+    /// The answers as a list to choose from: what allows the step first, and what refuses it last. Allow on a sensitive card and Share take only a real click.
+    private var answers: some View {
+        VStack(spacing: 4) {
+            switch approval.kind {
+            case .shareSessionTab, .requestTab:
+                answerRow(0, localized("Share"), symbol: "checkmark.circle", requiresPointer: true) { _ in if let chosenTab { answer(.tab(chosenTab)) } }
+                    .disabled(chosenTab == nil)
+                answerRow(1, localized("Don\u{2019}t Share"), symbol: "xmark", requiresPointer: false) { _ in answer(.deny) }
+            default:
+                ForEach(Array(approval.answers.enumerated()), id: \.offset) { index, offer in
+                    answerRow(index, offer.title(site: approval.shownSite), symbol: offer.rowSymbol, requiresPointer: offer.allows && approval.isSensitive) { answer(offer, in: $0) }
                 }
             }
         }
     }
 
-    /// One answer as a button that fills its share of the width; Allow on a sensitive card takes only a real click.
-    @ViewBuilder private func offerButton(_ offer: AgentApprovalAnswer) -> some View {
-        if case .reply = offer {
-            AgentPointerButton(title: isReplying ? localized("Send Reply") : offer.title(site: approval.site), requiresPointer: false, fillsWidth: true) {
-                if isReplying, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { answer(.reply(reply)) } else { isReplying = true }
-            }
+    /// One answer, with its symbol before its title.
+    private func answerRow(_ index: Int, _ title: String, symbol: String, requiresPointer: Bool, action: @escaping (NSWindow?) -> Void) -> some View {
+        AgentPointerButton(title: title, requiresPointer: requiresPointer, look: .row(symbol: symbol), isHovered: hoveredAnswer == index, onRejected: { pointerWasRejected = true }, inWindow: action)
+            .help(title) // a long site name shortens in the row
             .frame(maxWidth: .infinity)
-        } else {
-            AgentPointerButton(title: offer.title(site: approval.site), requiresPointer: offer.allows && approval.isSensitive, fillsWidth: true, onRejected: { pointerWasRejected = true }, inWindow: { answer(offer, in: $0) })
-                .frame(maxWidth: .infinity)
-        }
-    }
-
-    /// One row of buttons at the trailing edge, or a column of them when one row does not fit the column.
-    private var answerButtons: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                Spacer(minLength: 0)
-                buttonList
-            }
-            VStack(alignment: .trailing, spacing: 4) {
-                buttonList
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-        .controlSize(.small)
-    }
-
-    @ViewBuilder private var buttonList: some View {
-        switch approval.kind {
-        case .shareSessionTab, .requestTab:
-            AgentPointerButton(title: localized("Don\u{2019}t Share"), requiresPointer: false) { answer(.deny) }
-            AgentPointerButton(title: localized("Share"), requiresPointer: true, onRejected: { pointerWasRejected = true }) { if let chosenTab { answer(.tab(chosenTab)) } }
-                .disabled(chosenTab == nil)
-        default:
-            ForEach(Array(approval.offers.enumerated()), id: \.offset) { _, offer in
-                if case .reply = offer {
-                    AgentPointerButton(title: isReplying ? localized("Send Reply") : offer.title(site: approval.site), requiresPointer: false) {
-                        if isReplying, !reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { answer(.reply(reply)) } else { isReplying = true }
-                    }
-                } else {
-                    AgentPointerButton(title: offer.title(site: approval.site), requiresPointer: offer.allows && approval.isSensitive, onRejected: { pointerWasRejected = true }, inWindow: { answer(offer, in: $0) })
-                }
-            }
-        }
+            .onHover { hoveredAnswer = $0 ? index : (hoveredAnswer == index ? nil : hoveredAnswer) }
     }
 
     /// Answers in the card's window, where a file chooser's Allow opens Arch's panel (P7).
@@ -694,6 +719,40 @@ private struct AgentHandOffLayout: Layout {
         for (subview, height) in zip(subviews, heights) {
             subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
             y += height + spacing
+        }
+    }
+}
+
+/// Sets a card's details one after another, each at its own width, and starts a new line where the next one does not fit. One wider than the card shortens or wraps on a line of its own.
+private struct AgentCardDetailLayout: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        var corner = CGPoint.zero
+        var lineHeight: CGFloat = 0
+        return subviews.map { subview in
+            let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if corner.x > 0, corner.x + size.width > width {
+                corner = CGPoint(x: 0, y: corner.y + lineHeight + lineSpacing)
+                lineHeight = 0
+            }
+            defer {
+                corner.x += size.width + spacing
+                lineHeight = max(lineHeight, size.height)
+            }
+            return CGRect(origin: corner, size: size)
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let frames = frames(subviews, width: proposal.width ?? .infinity)
+        return CGSize(width: frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
         }
     }
 }
@@ -921,11 +980,6 @@ final class AgentAnswerTextView: NSTextView {
     }
 }
 
-/// The card's SwiftUI text fields.
-private enum CardTextField: Hashable {
-    case note, reply
-}
-
 /// A card's text field: plain text without a bezel or the system's focus ring, with Arch's ring while it holds the focus, in Arch's field fill and edge at the regular field's corners (`ArchFieldSize.regular`). It keeps its own padding, since an answer can wrap to several lines.
 private struct AgentCardField: ViewModifier {
     let isFocused: Bool
@@ -946,42 +1000,57 @@ struct AgentPointerButton: NSViewRepresentable {
     let title: String
     var keyEquivalent = ""
     let requiresPointer: Bool
-    /// Stretches to the width SwiftUI offers, as the buttons of a permission card do, instead of hugging its title.
-    var fillsWidth = false
-    /// Takes the accent color, as a default button does, without Return as its key equivalent.
-    var isProminent = false
+    var look = Look.button
+    /// Whether the pointer is over a row, which its list tells it. A button finds out by itself.
+    var isHovered = false
     /// Explains a rejected approval attempt without changing which clicks are accepted.
     let onRejected: () -> Void
     /// What the press does, with the window of the pressed button.
     let action: (NSWindow?) -> Void
 
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, isProminent: Bool = false, onRejected: @escaping () -> Void = {}, action: @escaping () -> Void) {
-        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, fillsWidth: fillsWidth, isProminent: isProminent, onRejected: onRejected, inWindow: { _ in action() })
+    enum Look: Equatable {
+        case button
+        /// Takes the accent color, as a default button does, without Return as its key equivalent.
+        case prominent
+        /// A row of a list, across the width SwiftUI offers: a button's fills, with a symbol and the title at the leading edge.
+        case row(symbol: String)
+
+        /// A row's symbol, or nil for a button.
+        var symbol: String? {
+            if case .row(let symbol) = self { return symbol }
+            return nil
+        }
+
+        var isRow: Bool { symbol != nil }
+    }
+
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, look: Look = .button, onRejected: @escaping () -> Void = {}, action: @escaping () -> Void) {
+        self.init(title: title, keyEquivalent: keyEquivalent, requiresPointer: requiresPointer, look: look, onRejected: onRejected, inWindow: { _ in action() })
     }
 
     /// A button whose action receives the window it was pressed in.
-    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, fillsWidth: Bool = false, isProminent: Bool = false, onRejected: @escaping () -> Void = {}, inWindow action: @escaping (NSWindow?) -> Void) {
+    init(title: String, keyEquivalent: String = "", requiresPointer: Bool, look: Look = .button, isHovered: Bool = false, onRejected: @escaping () -> Void = {}, inWindow action: @escaping (NSWindow?) -> Void) {
         self.title = title
         self.keyEquivalent = keyEquivalent
         self.requiresPointer = requiresPointer
-        self.fillsWidth = fillsWidth
-        self.isProminent = isProminent
+        self.look = look
+        self.isHovered = isHovered
         self.onRejected = onRejected
         self.action = action
     }
 
     func makeNSView(context: Context) -> NSButton {
         let button = AgentPointerNSButton(title: title, target: context.coordinator, action: #selector(Coordinator.press(_:)))
-        // Drawn as Arch's text button (`ArchButtonStyle`), not a system push button: `AgentPointerNSButton` paints the fill.
+        // Drawn as Arch's text button (`ArchButtonStyle`), also as a row, not a system push button: `AgentPointerNSButton` paints the fill.
         button.isBordered = false
         button.refusesFirstResponder = true
-        button.setContentHuggingPriority(fillsWidth ? .defaultLow : .required, for: .horizontal)
+        button.setContentHuggingPriority(look.isRow ? .defaultLow : .required, for: .horizontal)
         // A borderless button would take any height SwiftUI offers; it keeps the text button's.
         button.setContentHuggingPriority(.required, for: .vertical)
         button.setContentCompressionResistancePriority(.required, for: .vertical)
         // A long title shortens in the middle rather than widening the card.
         button.lineBreakMode = .byTruncatingMiddle
-        button.setContentCompressionResistancePriority(fillsWidth ? .defaultLow : .required, for: .horizontal)
+        button.setContentCompressionResistancePriority(look.isRow ? .defaultLow : .required, for: .horizontal)
         updateNSView(button, context: context)
         return button
     }
@@ -992,12 +1061,16 @@ struct AgentPointerButton: NSViewRepresentable {
         button.keyEquivalent = context.environment.keyboardShortcut == .defaultAction ? "\r" : keyEquivalent
         button.keyEquivalentModifierMask = []
         // Return's button takes the prominent look, as a default button does. A card's buttons take the small button's 22 points, the height of the system's push button they replaced, so a card leaves the transcript its room; a large control size takes the regular button's 28.
-        let look = button as? AgentPointerNSButton
+        let drawn = button as? AgentPointerNSButton
         // A private window's palette (`archControlColors`) reaches the AppKit button as its own fills; unset roles keep the standard ones.
         let colors = context.environment.archControlColors
         let scheme = context.environment.colorScheme
-        look?.setPalette(hover: colors.hover.map { _ in NSColor(colors.hoverFill(in: scheme)) }, on: colors.on.map { _ in NSColor(colors.onFill(in: scheme)) })
-        look?.setLook(isProminent: isProminent || button.keyEquivalent == "\r", isSmall: context.environment.controlSize != .large && context.environment.controlSize != .extraLarge)
+        drawn?.setPalette(hover: colors.hover.map { _ in NSColor(colors.hoverFill(in: scheme)) }, on: colors.on.map { _ in
+            // A private window's button keeps one fill under the pointer. A list has to show which row the pointer is on, so a row takes the row's fill there.
+            NSColor(look.isRow ? colors.rowHoverFill(in: scheme) : colors.onFill(in: scheme))
+        })
+        if look.isRow { drawn?.isHovering = isHovered }
+        drawn?.setLook(button.keyEquivalent == "\r" ? .prominent : look, isSmall: context.environment.controlSize != .large && context.environment.controlSize != .extraLarge)
         context.coordinator.parent = self
     }
 
@@ -1022,16 +1095,20 @@ struct AgentPointerButton: NSViewRepresentable {
     }
 }
 
-/// Tracks input only during AppKit's mouse or key-equivalent dispatch. An accessibility press or `performClick` outside that dispatch cannot reuse the app's last event. It draws as Arch's secondary or prominent text button (`ArchButtonStyle`) at the regular or small size: the hover fill at rest, the on fill under the pointer, and more while pressed, or the accent fill with white text.
+/// Tracks input only during AppKit's mouse or key-equivalent dispatch. An accessibility press or `performClick` outside that dispatch cannot reuse the app's last event. It draws as Arch's secondary or prominent text button (`ArchButtonStyle`) at the regular or small size: the hover fill at rest, the on fill under the pointer, and more while pressed, or the accent fill with white text. A row has the same fills at a compact row's height, with a symbol before its title.
 final class AgentPointerNSButton: NSButton {
     private var trackedMouseDown: NSEvent?
     private var trackedKeyEquivalent: NSEvent?
-    private var isProminent = false
+    private var look = AgentPointerButton.Look.button
     private var isSmall = false
-    private var isHovering = false { didSet { updateFill() } }
+    var isHovering = false { didSet { if isHovering != oldValue { updateFill() } } }
     /// Whether a mouse-down is being tracked. The cell highlights itself during tracking without calling the control's `isHighlighted` setter, so the button sets this around `super.mouseDown`, whose tracking loop runs until the mouse-up.
     private var isTrackingPress = false { didSet { updateFill() } }
     private var hoverArea: NSTrackingArea?
+    /// A row's symbol. It lies inside the button, so that it shrinks and dims with it.
+    private var symbolView: NSImageView?
+    /// A row's symbol stands in a column this wide, this far inside the fill, and the title starts this far after it.
+    private static let symbolInset: CGFloat = 10, symbolWidth: CGFloat = 16, symbolGap: CGFloat = 7
     private var paletteHover: NSColor?
     private var paletteOn: NSColor?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -1064,20 +1141,51 @@ final class AgentPointerNSButton: NSButton {
     }
 
     /// Sets the role and size the button draws in.
-    func setLook(isProminent: Bool, isSmall: Bool) {
-        guard self.isProminent != isProminent || self.isSmall != isSmall || layer == nil else { return updateFill() }
-        self.isProminent = isProminent
+    func setLook(_ look: AgentPointerButton.Look, isSmall: Bool) {
+        guard self.look != look || self.isSmall != isSmall || layer == nil else { return updateFill() }
+        self.look = look
         self.isSmall = isSmall
         wantsLayer = true
         layer?.cornerCurve = .continuous
-        layer?.cornerRadius = isSmall ? 6 : 8
+        layer?.cornerRadius = isSmall && !look.isRow ? 6 : 8
+        showSymbol(look.symbol)
         invalidateIntrinsicContentSize()
         updateFill()
     }
 
-    /// The title with the text button's inset and height: 12 points each side and 28 high, or 8 and 22 when small.
+    /// Shows `name` at the leading edge in the secondary color, or no symbol.
+    private func showSymbol(_ name: String?) {
+        guard let name else {
+            symbolView?.removeFromSuperview()
+            symbolView = nil
+            return
+        }
+        let view = symbolView ?? NSImageView()
+        view.image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
+        guard symbolView == nil else { return }
+        view.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: AgentPanelMetrics.supportingSize, weight: .medium)
+        view.contentTintColor = ArchColor.nsSecondaryLabel
+        view.imageScaling = .scaleNone
+        view.setAccessibilityElement(false)
+        view.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.symbolInset),
+            view.widthAnchor.constraint(equalToConstant: Self.symbolWidth),
+            view.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+        symbolView = view
+    }
+
+    /// The symbol takes no clicks of its own: the whole row is the button.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        super.hitTest(point) == nil ? nil : self
+    }
+
+    /// The title with the text button's inset and height: 12 points each side and 28 high, or 8 and 22 when small. A row has a compact row's height.
     override var intrinsicContentSize: NSSize {
         let title = super.intrinsicContentSize
+        if look.isRow { return NSSize(width: ceil(title.width), height: ArchRowSize.compact.height) }
         return NSSize(width: ceil(title.width) + (isSmall ? 16 : 24), height: isSmall ? 22 : 28)
     }
 
@@ -1097,15 +1205,15 @@ final class AgentPointerNSButton: NSButton {
         hoverArea = area
     }
 
-    override func mouseEntered(with event: NSEvent) { isHovering = true }
-    override func mouseExited(with event: NSEvent) { isHovering = false }
+    override func mouseEntered(with event: NSEvent) { if !look.isRow { isHovering = true } }
+    override func mouseExited(with event: NSEvent) { if !look.isRow { isHovering = false } }
 
     private func updateFill() {
         let appearance = effectiveAppearance
         let isPressed = (isHighlighted || isTrackingPress) && isEnabled
         var fill = NSColor.clear
         appearance.performAsCurrentDrawingAppearance {
-            if isProminent {
+            if look == .prominent {
                 fill = isPressed ? ArchColor.nsAccentPressed : ArchColor.nsAccent
             } else if isPressed {
                 // The pressed role (`pressedFill`): the primary color at 16%.
@@ -1126,19 +1234,23 @@ final class AgentPointerNSButton: NSButton {
             isShownPressed = isPressed
             animatePress(isPressed)
         }
-        let font = NSFont.systemFont(ofSize: isSmall ? 12 : 13, weight: .medium)
+        let font = look.isRow ? NSFont.preferredFont(forTextStyle: .callout) : NSFont.systemFont(ofSize: isSmall ? 12 : 13, weight: .medium)
         let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
+        paragraph.alignment = look.isRow ? .natural : .center
+        if look.isRow {
+            paragraph.firstLineHeadIndent = Self.symbolInset + Self.symbolWidth + Self.symbolGap
+            paragraph.tailIndent = -Self.symbolInset
+        }
         paragraph.lineBreakMode = lineBreakMode
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: font, .foregroundColor: isProminent ? ArchColor.nsOnAccent : ArchColor.nsLabel, .paragraphStyle: paragraph,
+            .font: font, .foregroundColor: look == .prominent ? ArchColor.nsOnAccent : ArchColor.nsLabel, .paragraphStyle: paragraph,
         ])
     }
 
-    /// Arch's press scale (`archPressScale`, `.control`): the layer shrinks around its center while pressed, quickly, and springs back on release. With Reduce Motion it keeps its size. A view's layer scales from its origin, so the transform moves the center there and back.
+    /// Arch's press scale (`archPressScale`), a control's or a row's: the layer shrinks around its center while pressed, quickly, and springs back on release. With Reduce Motion it keeps its size. A view's layer scales from its origin, so the transform moves the center there and back.
     private func animatePress(_ isPressed: Bool) {
         guard let layer else { return }
-        let scale = isPressed && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? ArchPressScale.control.pressed : 1
+        let scale = isPressed && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? (look.isRow ? ArchPressScale.row : .control).pressed : 1
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         var transform = CATransform3DMakeTranslation(center.x, center.y, 0)
         transform = CATransform3DScale(transform, scale, scale, 1)
@@ -1245,47 +1357,5 @@ enum AgentPointerCheck {
               SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
               SecCodeCopySigningInformation(staticCode, [], &information) == errSecSuccess else { return Source(userID: userID, appleIdentifier: nil) }
         return Source(userID: userID, appleIdentifier: (information as? [String: Any])?[kSecCodeInfoIdentifier as String] as? String)
-    }
-}
-
-/// A pull-down push button across its width that lists `items` and runs the chosen one's action.
-struct AgentPullDownButton: NSViewRepresentable {
-    let title: String
-    let items: [(String, () -> Void)]
-
-    func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame: .zero, pullsDown: true)
-        button.bezelStyle = .push
-        button.refusesFirstResponder = true
-        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        (button.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
-        updateNSView(button, context: context)
-        return button
-    }
-
-    func updateNSView(_ button: NSPopUpButton, context: Context) {
-        context.coordinator.items = items
-        button.removeAllItems()
-        // A pull-down's first item is its title.
-        button.addItem(withTitle: title)
-        for (index, item) in items.enumerated() {
-            button.addItem(withTitle: item.0)
-            button.lastItem?.tag = index
-            button.lastItem?.target = context.coordinator
-            button.lastItem?.action = #selector(Coordinator.choose(_:))
-        }
-        (button.cell as? NSPopUpButtonCell)?.alignment = .center
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    @MainActor final class Coordinator: NSObject {
-        var items: [(String, () -> Void)] = []
-
-        @objc func choose(_ sender: NSMenuItem) {
-            guard items.indices.contains(sender.tag) else { return }
-            items[sender.tag].1()
-        }
     }
 }

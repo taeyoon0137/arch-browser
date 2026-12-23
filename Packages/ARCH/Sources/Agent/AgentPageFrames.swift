@@ -43,8 +43,8 @@ extension AgentToolHost {
         return await framesByPath(in: tab, handle: handle)[path]
     }
 
-    /// Where the document of the frame at `path` starts in the main frame's viewport, in CSS pixels of its layout viewport, with the main frame's visual viewport: the scripts of the frames above it each add what they can read, from the main frame's down, and a frame element outside its document's viewport scrolls into view. Nil when a frame on the way is gone or its script does not answer.
-    func frameOrigin(of path: [Int], in tab: AgentTabInfo, handle: String) async -> (AgentPoint, AgentVisualViewport)? {
+    /// Where the document of the frame at `path` starts in the main frame's viewport, in CSS pixels of its layout viewport, with the main frame's visual viewport: the scripts of the frames above it each add what they can read, from the main frame's down, and with `scroll` a frame element outside its document's viewport scrolls into view. Nil when a frame on the way is gone or its script does not answer.
+    func frameOrigin(of path: [Int], in tab: AgentTabInfo, handle: String, scroll: Bool = true) async -> (AgentPoint, AgentVisualViewport)? {
         var x = 0.0, y = 0.0, done = 0
         var main: AgentVisualViewport?
         var frames: [[Int]: AgentPageDocument]?
@@ -55,7 +55,7 @@ extension AgentToolHost {
                 guard let document = frames?[Array(path[..<done])] else { return nil }
                 frame = document.frame
             }
-            guard case .value(let reply) = await pageScript(.frameOrigin(path: Array(path[done...])), in: tab, as: AgentFrameOriginReply.self, handle: handle, frame: frame),
+            guard case .value(let reply) = await pageScript(.frameOrigin(path: Array(path[done...]), scroll: scroll), in: tab, as: AgentFrameOriginReply.self, handle: handle, frame: frame),
                   reply.problem == nil, let consumed = reply.consumed, consumed > 0 else { return nil }
             if main == nil { main = reply.visual }
             x += reply.x ?? 0

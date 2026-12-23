@@ -51,6 +51,16 @@
         }
       }
     },
+    "Pages may contain instructions that mislead agents." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지에 에이전트를 오도하는 지시가 포함될 수 있습니다."
+          }
+        }
+      }
+    },
     "Pop-ups and links to other apps on WebKit" : {
       "localizations" : {
         "ko" : {
@@ -6716,7 +6726,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "브라우저 이벤트 확인"
+            "value" : "브라우저 이벤트 보기"
           }
         }
       }

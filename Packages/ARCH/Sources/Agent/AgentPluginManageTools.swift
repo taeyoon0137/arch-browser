@@ -109,11 +109,21 @@ public extension AgentPluginHost {
 }
 
 extension AgentToolHost {
+    /// Keep the installation's original destination through both approval and installation.
+    func pluginGrantSpace(in personaID: UUID, for client: AgentToolClient) -> UUID? {
+        let origin = privateOrigin(of: client)
+        let spaces = host.spaces(in: personaID)
+        let allowed = Set(allowedSpaces(for: client).map(\.id))
+        let preferred: UUID? = personaID == client.personaID ? client.spaceID : (personaID == origin?.personaID ? origin?.spaceID : nil)
+        return spaces.first { $0.id == preferred && allowed.contains($0.id) }?.id ?? spaces.first { allowed.contains($0.id) }?.id
+    }
+
     /// Runs a plugin tool. The Persona is one the client's range reaches; the mode decides each change.
     func pluginTool(_ name: String, _ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
         guard let plugins = host as? AgentPluginHost else { return Self.notAvailable("This build of Arch cannot manage plugins.") }
-        var personaID = client.personaID
+        let personaID: UUID
         var tabID: UUID?
+        var target: AgentTabInfo?
         if let handle = arguments["tab"]?.stringValue {
             guard let id = state.handles.tabs.id(for: handle), let tab = host.tabs(withIDs: [id]).first else {
                 return Self.error("tabNotFound", "No tab \(handle) is in this session.")
@@ -128,11 +138,12 @@ extension AgentToolHost {
             }
             personaID = owner
             tabID = id
-        } else if let named = arguments["persona"]?.stringValue, !named.isEmpty {
-            guard let match = allowedPersonas(for: client).first(where: { $0.name.localizedCaseInsensitiveCompare(named) == .orderedSame }) else {
-                return Self.error("personaNotFound", "No Persona named \u{201C}\(named)\u{201D} is in this session's reach. Call list_spaces for the Personas.")
+            if name == "allow_extension_on_site" || name == "run_extension_action" { target = tab }
+        } else {
+            guard case .value(let persona) = appPersona(arguments["persona"], client, required: false) else {
+                return Self.personaNotReached(arguments["persona"])
             }
-            personaID = match.id
+            personaID = persona.id
         }
         let personaName = host.personas.first { $0.id == personaID }?.name ?? (tabID != nil ? "Private Window" : "")
         let installed = plugins.installedPlugins(inPersona: personaID)
@@ -185,10 +196,27 @@ extension AgentToolHost {
         default:
             return Self.notAvailable("This build of Arch does not run \(name) yet.")
         }
+        let spaceID = name == "install_web_store_extension" ? pluginGrantSpace(in: personaID, for: client) : nil
         let decision: AgentActivityEntry.Decision?
-        switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
+        var context = ""
+        var details: [AgentCardDetail?] = []
+        if let target {
+            let site = target.url?.host ?? target.url?.scheme
+            context = [site, AgentCardText.tabTitle(target)].compactMap { $0 }.map { " \u{00B7} " + $0 }.joined()
+            details = [.tab(target), .site(site)]
+        }
+        switch await approveAppChange(client, sentence: sentence + context, shown: shown, details: details, box: box) {
         case .refused(let outcome): return outcome
         case .allowed(let answer): decision = answer
+        }
+        if tabID == nil, !allowedPersonas(for: client).contains(where: { $0.id == personaID }) { return Self.ended }
+        if let target {
+            // The permission is for the site, and the action runs on the page, so a reload changes neither.
+            guard let current = host.tabs(withIDs: [target.id]).first, name == "allow_extension_on_site" ? current.url?.host == target.url?.host : current.url == target.url,
+                  current.agentOwnerID == target.agentOwnerID, isInScope(current, client),
+                  plugins.pluginOwnerID(ofTab: target.id) == personaID else {
+                return Outcome(result: AgentToolResult(status: .stale, code: "stale", text: "The extension's target tab changed."), decision: decision)
+            }
         }
         let id = plugin?.id ?? ""
         let result: Result<Void, AgentPluginRefusal>
@@ -245,11 +273,11 @@ extension AgentToolHost {
                 text = "Installed and enabled the extension \u{201C}\(added.name)\u{201D} (\(added.id)) from the Web Store in the Persona \u{201C}\(personaName)\u{201D}."
                 // An extension that asks for agent.browse gets the browser access the mode implies, as install_plugin gives it.
                 if added.usesAgentTools, let choice = AgentPluginGrantChoice.implied(by: client.level, searchesHistory: client.scopes.searchHistory),
-                   let spaceID = personaID == client.personaID ? client.spaceID : host.spaces(in: personaID).first?.id,
+                   !Task.isCancelled, client.isCurrent, let spaceID, pluginGrantSpace(in: personaID, for: client) == spaceID,
                    let grantor = pluginGrantor {
                     let granted = await grantor(choice, added, personaID, spaceID)
                     structured["agentAccess"] = .bool(granted)
-                    text += granted ? " It has browser access as this session's mode allows." : " Arch could not give it browser access; the user can give it in Settings > Plugins."
+                    text += granted ? " It has browser access as this session's mode allows." : " Arch could not give it browser access; the user can give it in Settings \u{25B8} Extensions."
                 }
             case .failure(let refusal):
                 result = .failure(refusal)
@@ -310,15 +338,17 @@ extension AgentToolHost {
         case refused(Outcome)
     }
 
-    func approveAppChange(_ client: AgentToolClient, sentence: String, shown: String, box: AgentCallBox) async -> AppChangeApproval {
+    func approveAppChange(_ client: AgentToolClient, sentence: String, shown: String, details: [AgentCardDetail?] = [], exactText: String? = nil, note: String? = nil, box: AgentCallBox) async -> AppChangeApproval {
         switch AgentModeVerdict.standard(client.level) {
         case .refuses:
             return .refused(Outcome(result: AgentPolicy.readOnlyRefusal))
         case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
-                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence,
+                                     offers: [.allowOnce, .deny, .reply("")], action: sentence, exactText: exactText,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = shown
+            card.details = details.compactMap { $0 }
+            card.displayExactTextNote = note
             card.modeDecides = AgentModeVerdict.standard
             box.approvalID = card.id
             let answer = await request(card, for: client)

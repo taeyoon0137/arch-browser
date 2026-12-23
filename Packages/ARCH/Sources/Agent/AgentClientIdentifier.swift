@@ -96,20 +96,21 @@ struct AgentClientIdentifier: Sendable {
     static let commandWrapperPaths: Set<String> = ["/usr/bin/timeout", "/usr/bin/nice", "/usr/bin/nohup", "/usr/bin/time", "/usr/bin/caffeinate"]
 
     /// Executable names that run scripts, each one identity for every script it runs.
-    static let interpreters: Set<String> = ["node", "python", "python3", "ruby", "perl", "php", "deno", "bun", "osascript", "java", "lua", "pwsh", "tclsh", "Rscript"]
+    static let interpreters: Set<String> = ["node", "python", "python3", "ruby", "perl", "php", "deno", "bun", "osascript", "java", "lua", "pwsh", "tclsh", "rscript"]
 
     /// The client of the connection whose peer is `peerID`.
     func identify(peer peerID: pid_t) throws -> AgentClientIdentity {
+        let paths = passedOverPaths.union(passedOverPaths.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path })
         var processID = peerID
         // Set once the walk passes a shell, `env`, `login`, or `sudo`, or takes one as the client.
         var throughShell = false
         for _ in 0 ..< Self.maximumDepth {
             guard let record = inspector.record(of: processID), let code = inspector.code(of: processID) else { throw AgentClientIdentificationError.processChanged }
             let parent = record.parentID
-            if !isPassedOver(code) {
+            if !isPassedOver(code, paths: paths) {
                 return try identity(of: record, code, boundToProcess: false, reachedThroughShell: throughShell)
             }
-            throughShell = throughShell || passedOverPaths.contains(code.path)
+            throughShell = throughShell || paths.contains(code.path)
             if parent <= 1 || parent == archProcessID {
                 return try identity(of: record, code, boundToProcess: true, reachedThroughShell: throughShell)
             }
@@ -118,9 +119,9 @@ struct AgentClientIdentifier: Sendable {
         throw AgentClientIdentificationError.chainTooLong
     }
 
-    private func isPassedOver(_ code: AgentProcessCode) -> Bool {
+    private func isPassedOver(_ code: AgentProcessCode, paths: Set<String>) -> Bool {
         if let toolHash, code.codeHash == toolHash { return true }
-        return passedOverPaths.contains(code.path) || Self.commandWrapperPaths.contains(code.path)
+        return paths.contains(code.path) || Self.commandWrapperPaths.contains(code.path)
     }
 
     private func identity(of record: AgentProcessRecord, _ code: AgentProcessCode, boundToProcess: Bool, reachedThroughShell: Bool) throws -> AgentClientIdentity {
@@ -166,6 +167,7 @@ struct AgentClientIdentifier: Sendable {
     }
 
     static func isInterpreter(_ name: String) -> Bool {
+        let name = name.lowercased()
         if interpreters.contains(name) { return true }
         // Versioned names such as python3.12 or node22.
         return interpreters.contains { name.hasPrefix($0) && name.dropFirst($0.count).allSatisfy { $0.isNumber || $0 == "." } }

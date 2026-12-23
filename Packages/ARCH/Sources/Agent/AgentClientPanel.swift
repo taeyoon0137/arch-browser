@@ -4,6 +4,7 @@
 // While Arch is in the background, it posts a notification without content; an in-app session's may offer Reply. In-app sessions use `AgentSessionPanel` in `AgentPanel.swift` instead.
 import AgentControl
 import AppKit
+import ARCHEngine
 import Controls
 import SwiftUI
 import UserNotifications
@@ -229,16 +230,18 @@ public struct AgentPanel: View {
     let toggleConversations: (() -> Void)?
     /// The live page of a tab `hand_to_user` hands to the user in this window's agent panel (`AgentPanelActions.handedPage`), which its hand-off card shows.
     let handedPage: ((UUID) -> AnyView?)?
-    /// A tab's icon as the sidebar draws it, for a hand-off card's page line (`AgentPanelActions.tabIcon`).
+    /// A tab's icon as the sidebar draws it and an engine's mark, for a card's details (`AgentPanelActions`).
     let tabIcon: ((UUID) -> AnyView?)?
+    let engineIcon: ((EngineKind) -> AnyView?)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The height below the title bar, of which a waiting card takes its share as in a session's conversation.
     @State private var conversationHeight: CGFloat = 0
 
     public init(model: AgentPanelModel, ownerID: UUID, close: @escaping () -> Void, toggleConversations: (() -> Void)? = nil,
-                handedPage: ((UUID) -> AnyView?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil) {
+                handedPage: ((UUID) -> AnyView?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil, engineIcon: ((EngineKind) -> AnyView?)? = nil) {
         self.handedPage = handedPage
         self.tabIcon = tabIcon
+        self.engineIcon = engineIcon
         self.model = model
         approvals = model.approvals
         self.ownerID = ownerID
@@ -340,7 +343,7 @@ public struct AgentPanel: View {
     private func pendingDecision(_ card: AgentApproval) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             AgentApprovalCard(approval: card, approvals: approvals, tab: { [model] in model.tab($0) },
-                              handedPage: handedPageView(for: card), tabIcon: card.tabID.flatMap { tabIcon?($0) }, mayTakeFocus: true) {
+                              handedPage: handedPageView(for: card), tabIcon: tabIcon, engineIcon: engineIcon, mayTakeFocus: true) {
                 if let tabID = card.tabID { model.showTab(tabID) }
             }
             .id(card.id)
@@ -350,7 +353,7 @@ public struct AgentPanel: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, AgentPanelMetrics.inset)
+        .padding(.horizontal, 16)
         // The steps scroll up to the card's own edge; their list keeps the room above the card.
         .padding(.bottom, 10)
     }

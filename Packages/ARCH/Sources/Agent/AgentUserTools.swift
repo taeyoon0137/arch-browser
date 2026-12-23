@@ -91,12 +91,12 @@ extension AgentToolHost {
             var card: AgentApproval
             if let tab, let handle {
                 card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: nil, exactText: nil, typing: false, agentSays: summary, kind: .requested(kind),
-                                      shown: AgentCardText.requested(kind, host: tab.url?.host))
+                                      shown: AgentCardText.requested(kind, host: AgentCardText.place(of: tab)))
             } else {
                 card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .requested(kind), rules: ask.rules,
                                      isSensitive: true, offers: AgentApproval.offers(for: ask), action: sentence, tabID: tab?.id, tabHandle: handle, agentSays: summary,
                                      connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
-                card.displayAction = AgentCardText.requested(kind, host: tab?.url?.host)
+                card.displayAction = AgentCardText.requested(kind, host: tab.flatMap(AgentCardText.place(of:)))
             }
             let kind = client.kind
             card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.approvalRequest, client: kind, mode: $0)) }
@@ -154,7 +154,7 @@ extension AgentToolHost {
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .handToUser(reason), isSensitive: false,
                                  offers: [.done(""), .cancel("")], action: "The agent hands you \(handle)\(site.map { " on \($0)" } ?? "") to \(needs)", tabID: tab.id, tabHandle: handle, site: site,
                                  agentSays: message, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
-        card.displayAction = AgentCardText.handedTab(handle, site: site, reason: reason)
+        card.displayAction = AgentCardText.handedTab(handle, site: AgentCardText.site(of: tab.url), reason: reason)
         box.approvalID = card.id
         guard !client.deniesApprovals else { return userEnded(.ended(Self.deniedApprovalsReason), ask: "finish the step", decision: .denied) }
         // The user acts in the tab once the agent's trusted action there ends, and the target check of one that ended `stale` cancels none of the user's input.
@@ -249,11 +249,11 @@ extension AgentToolHost {
             let cut = title.count > AgentLimits.pageNameCharacters ? String(title.prefix(AgentLimits.pageNameCharacters)) + "\u{2026}" : title
             let named = title.isEmpty ? handle : "\u{201C}\(Self.quoted(cut))\u{201D}"
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .renameSharedTab, rules: ask.rules, isSensitive: ask.isSensitive,
-                                     offers: [.allowOnTab, .deny, .denyAndStop, .reply("")],
+                                     offers: [.allowOnTab, .deny, .reply("")],
                                      action: (name.isEmpty ? "Clear the suggested name of your tab \(named)" : "Rename your tab \(named)") + (site.map { " on \($0)" } ?? ""),
                                      tabID: id, tabHandle: handle, site: site, exactText: name.isEmpty ? nil : name, connectionID: connectionID,
                                      document: state.activity(of: id).pages, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
-            card.displayAction = AgentCardText.rename(named, clears: name.isEmpty, site: site)
+            card.displayAction = AgentCardText.rename(named, clears: name.isEmpty, site: AgentCardText.site(of: url))
             // The page count groups the card with the tab's other cards of its page, as theirs do (`stepCard`). The user's tab reports no pages, so the card is about its document, whose end withdraws it.
             card.documentID = tab.documentID
             card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(tab: tabAccess, allowedOnce: false, mode: $0)) }
@@ -270,7 +270,7 @@ extension AgentToolHost {
                 ended.site = site
                 return ended
             }
-            decided = .approved
+            decided = approvalDecision(card)
             state.handles.renamingSharedTabIDs.insert(id)
             // Stop All Agents, a revocation, or the client's leaving while the answer came ends the call before it renames.
             if Task.isCancelled { return Self.ended }
@@ -321,11 +321,14 @@ extension AgentToolHost {
             return state.record(.decided("Arch did not start the download in \(handle): this task was started with approvals denied."), tab: tabID)
         }
         let site = url.host?.lowercased()
+        guard !approvals.pending.contains(where: { $0.ownerID == ownerID && $0.tabID == tabID && $0.kind == .download }) else {
+            return state.record(.decided("Another download is already waiting in \(handle)."), tab: tabID)
+        }
         let name = url.lastPathComponent.isEmpty ? (url.host ?? "a file") : url.lastPathComponent
         var card = AgentApproval(ownerID: ownerID, clientName: client?.name ?? "", isOutsideClient: client?.isOutsideClient ?? true, kind: .download, rules: [.p6], isSensitive: false,
                                  offers: [.allowOnce, .allowDownloadsFromSite, .deny], action: "Download \u{201C}\(Self.quoted(name))\u{201D}\(site.map { " from \($0)" } ?? "") in \(handle)",
                                  tabID: tabID, tabHandle: handle, site: site, exactText: url.absoluteString, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
-        card.displayAction = AgentCardText.download(name, site: site, handle: handle)
+        card.displayAction = AgentCardText.download(name, site: AgentCardText.site(of: url), handle: handle)
         let kind = client?.kind ?? .outside
         card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.download, client: kind, mode: $0)) }
         let host = host
@@ -367,20 +370,23 @@ extension AgentToolHost {
         guard client?.deniesApprovals != true else {
             return state.record(.decided("Arch did not open the link from \(handle) in \(app): this task was started with approvals denied."), tab: tabID)
         }
+        guard !approvals.pending.contains(where: { card in
+            if case .externalApp = card.kind { return card.ownerID == ownerID && card.tabID == tabID }
+            return false
+        }) else {
+            return state.record(.decided("Another link to an app is already waiting in \(handle)."), tab: tabID)
+        }
         let site = host.tabs(withIDs: [tabID]).first?.url?.host?.lowercased()
         var card = AgentApproval(ownerID: ownerID, clientName: client?.name ?? "", isOutsideClient: client?.isOutsideClient ?? true, kind: .externalApp(app), rules: [.p11], isSensitive: true,
-                                 offers: [.allowOnce, .deny, .denyAndStop, .takeOver], action: "Open a link in \(app) from \(handle)\(site.map { " on \($0)" } ?? "")",
+                                 offers: [.allowOnce, .deny], action: "Open a link in \(app) from \(handle)\(site.map { " on \($0)" } ?? "")",
                                  tabID: tabID, tabHandle: handle, site: site, exactText: url.absoluteString, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
-        card.displayAction = AgentCardText.externalApp(app, handle: handle, site: site)
+        card.displayAction = AgentCardText.externalApp(app, handle: handle, site: AgentCardText.site(of: host.tabs(withIDs: [tabID]).first?.url))
         let kind = client?.kind ?? .outside
         card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.externalApp, client: kind, mode: $0)) }
         let host = host
-        let stopClient = stopClient
         approvals.open(card) { answer in
             switch answer {
             case .allowOnce: host.openExternally(url)
-            case .denyAndStop: stopClient?(ownerID)
-            case .takeOver: host.showTab(tabID)
             default: break
             }
             state.record(.decided("The user \(answer.allows ? "opened" : "did not open") the link from \(handle) in \(app)."), tab: tabID)
@@ -428,11 +434,11 @@ extension AgentToolHost {
             let answer = await request(card, for: client)
             chooser.didEnd = ended
             if var refused = answerOutcome(answer, card: card, handle: handle, client: client) {
-                // Deny, Deny and Stop, a reply, and the card's timeout give the page no file and open no panel.
+                // Deny and the card's timeout give the page no file and open no panel.
                 if !chooser.hasEnded, answer != .withdrawn {
                     chooser.deny()
                     state.fileChoosers[tabID] = nil
-                    let sentence = answer == .deny || answer == .denyAndStop ? "The user did not allow the files for the file chooser in \(handle), so the page received no file (P7)."
+                    let sentence = answer == .deny ? "The user did not allow the files for the file chooser in \(handle), so the page received no file (P7)."
                         : "The files for the file chooser in \(handle) went without the user's answer, so the page received no file (P7)."
                     state.record(.decided(sentence), tab: tabID)
                 }
@@ -441,6 +447,7 @@ extension AgentToolHost {
                     refused.result.structured = .object(structured)
                 }
                 refused.step = "Not allowed: Choose files in \(handle)"
+                refused.shownStep = localized("Choose files")
                 return refused
             }
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
@@ -460,7 +467,7 @@ extension AgentToolHost {
     private func fileChooserCard(_ chooser: AgentFileChooser, files: [URL], ask: AgentAsk, tabID: UUID, handle: String, client: AgentToolClient) -> AgentApproval {
         let request = chooser.request
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .fileChooser, rules: ask.rules, isSensitive: ask.isSensitive,
-                                 offers: [.allowOnce, .deny, .denyAndStop], action: "\(Self.chooserAction(request.mode, asker: chooser.asker)) (\(handle))", tabID: tabID, tabHandle: handle,
+                                 offers: [.allowOnce, .deny], action: "\(Self.chooserAction(request.mode, asker: chooser.asker)) (\(handle))", tabID: tabID, tabHandle: handle,
                                  site: (request.origin ?? request.pageOrigin)?.host?.lowercased(), exactText: files.map(\.path).joined(separator: "\n"),
                                  createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.displayAction = AgentCardText.chooser(request.mode, asker: chooser.asker, handle: handle)

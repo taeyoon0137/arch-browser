@@ -64,10 +64,13 @@ public struct AgentNetworkApplication: Equatable, Sendable {
     public var tabs: Int
     /// Of those, the tabs where the engine also blocks every load a block rule matches: Chromium's browser process, or WebKit's content rules.
     public var blockingTabs: Int
+    /// Of those, the WebKit tabs that share their page scripts with a tab the rule does not reach, where it runs only in the current page.
+    public var currentPageTabs: Int
 
-    public init(tabs: Int, blockingTabs: Int) {
+    public init(tabs: Int, blockingTabs: Int, currentPageTabs: Int = 0) {
         self.tabs = tabs
         self.blockingTabs = blockingTabs
+        self.currentPageTabs = currentPageTabs
     }
 }
 
@@ -107,16 +110,30 @@ extension AgentToolHost {
             }
             let sentence = id.map { "Remove the network rule \($0)" } ?? "Remove every network rule"
             let shown = id.map { localized("Remove the network rule \($0)") } ?? localized("Remove every network rule")
+            // The user knows a rule by the tab or site it runs in and the addresses it matches, not by its ID.
+            let removed = rules.filter { id == nil || $0.id == id }
+            let patterns = removed.map { Self.shownPattern($0.urlPattern) }.joined(separator: "\n")
+            var details: [AgentCardDetail] = []
+            for rule in removed {
+                let tab = rule.tabID.flatMap { host.tabs(withIDs: [$0]).first }
+                if let place = AgentCardDetail.tab(tab) ?? .site(rule.site), !details.contains(place) { details.append(place) }
+            }
             let decision: AgentActivityEntry.Decision?
-            switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
+            switch await approveAppChange(client, sentence: sentence, shown: shown, details: details, exactText: patterns.isEmpty ? nil : patterns, box: box) {
             case .refused(let outcome): return outcome
             case .allowed(let answer): decision = answer
             }
-            let kept = rules.filter { id != nil && $0.id != id }
+            let current = network.networkRules(of: client.id)
+            let kept = current.filter { rule in
+                !rules.contains { $0 == rule && (id == nil || $0.id == id) }
+            }
+            guard kept.count < current.count || rules.isEmpty else {
+                return Self.error("ruleNotFound", "The network rules changed. Call list_network_rules again.")
+            }
             _ = await network.setNetworkRules(kept, of: client.id, isActive: isActive(client))
             // The rules changed, so the result goes back even when the turn ended meanwhile.
-            return Outcome(result: AgentToolResult(status: .ok, text: id.map { "Removed the network rule \($0)." } ?? "Removed every network rule of this session.",
-                                                   structured: ["removed": .number(Double(rules.count - kept.count))]), step: sentence, shownStep: shown, decision: decision)
+            return Outcome(result: AgentToolResult(status: .ok, text: id.map { "Removed the network rule \($0)." } ?? "Removed \(current.count - kept.count) network rules of this session.",
+                                                   structured: ["removed": .number(Double(current.count - kept.count))]), step: sentence, shownStep: shown, decision: decision)
         default:
             break
         }
@@ -143,10 +160,12 @@ extension AgentToolHost {
         default:
             return Self.error("invalidArguments", "action takes observe, block, redirect, mock, or modify.")
         }
-        var tabID: UUID?, site: String?, handle: String?
+        var reviewedTab: AgentTabInfo?, site: String?, handle: String?
         if let given = arguments["tab"]?.stringValue {
             switch readableTab(given, client, state: state) {
-            case .value(let resolved): (tabID, handle) = (resolved.0.id, resolved.1)
+            case .value(let resolved):
+                reviewedTab = resolved.0
+                handle = resolved.1
             case .outcome(let failure): return failure
             }
         } else if let given = arguments["site"]?.stringValue, !given.isEmpty {
@@ -157,22 +176,41 @@ extension AgentToolHost {
         let personaIDs = client.privateSessionID.map { [$0] } ?? allowedPersonas(for: client).map(\.id)
         var spaceIDs: [UUID]?
         if client.session != nil, client.privateSessionID == nil, client.tabRange == .space { spaceIDs = [client.spaceID] } else { spaceIDs = client.grantScope?.spaceIDs.map { Array($0) } }
-        let number = (rules.compactMap { Int($0.id.dropFirst()) }.max() ?? 0) + 1
-        let rule = AgentNetworkRule(id: "n\(number)", ownerID: client.id, tabID: tabID, site: site, personaIDs: personaIDs, spaceIDs: spaceIDs,
-                                    urlPattern: pattern, methods: (Self.strings(arguments["methods"]) ?? []).map { $0.uppercased() }, action: action)
         let place = handle ?? site ?? ""
         let sentence = "\(actionName.capitalized) requests to \(pattern) in \(place)"
-        let shown = localized("Change requests to \(pattern) in \(place)")
+        let target = AgentCardText.tabName(reviewedTab) ?? place, addresses = Self.shownPattern(pattern)
+        let methods = (Self.strings(arguments["methods"]) ?? []).map { $0.uppercased() }
+        let shown = switch action {
+        case .observe: localized("Record requests to \(addresses) in \(target)")
+        case .block: localized("Block requests to \(addresses) in \(target)")
+        case .redirect: localized("Redirect requests to \(addresses) in \(target)")
+        case .mock: localized("Answer requests to \(addresses) in \(target) in the site's place")
+        case .modify: localized("Change requests to \(addresses) in \(target)")
+        }
+        let exactText = Self.cardText(action, methods: methods)
+        let note = action == .observe(bodies: true) ? localized("The record includes what the requests send and receive.") : nil
         let decision: AgentActivityEntry.Decision?
-        switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
+        switch await approveAppChange(client, sentence: sentence, shown: shown, exactText: exactText, note: note, box: box) {
         case .refused(let outcome): return outcome
         case .allowed(let answer): decision = answer
         }
-        let applied = await network.setNetworkRules(rules + [rule], of: client.id, isActive: isActive(client))
+        guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        // The rule belongs to the tab, whatever page it shows by now.
+        if let handle {
+            guard case .value = readableTab(handle, client, state: state) else { return Self.error("stale", "The reviewed tab changed. Call list_tabs again.") }
+        }
+        let current = network.networkRules(of: client.id)
+        let number = (current.compactMap { Int($0.id.dropFirst()) }.max() ?? 0) + 1
+        let rule = AgentNetworkRule(id: "n\(number)", ownerID: client.id, tabID: reviewedTab?.id, site: site, personaIDs: personaIDs, spaceIDs: spaceIDs,
+                                    urlPattern: pattern, methods: methods, action: action)
+        let applied = await network.setNetworkRules(current + [rule], of: client.id, isActive: isActive(client))
         // The rules changed, so the result goes back even when the turn ended meanwhile.
         var text = "Added the network rule \(rule.id): \(actionName) requests to \(pattern) in \(place). It runs in \(applied.tabs) open tab\(applied.tabs == 1 ? "" : "s") now, and in \(site == nil ? "the tab's" : "the site's") later pages, until the session ends or remove_network_rule removes it."
         text += " On Chromium it reaches every request of these tabs, navigations, images, and scripts included, from the start of each page, and the requests of their pages' service workers; on WebKit it reaches the requests page scripts send with fetch and XMLHttpRequest"
         text += action == .block ? (applied.blockingTabs > 0 ? ", and the engine blocks every load it matches in \(applied.blockingTabs == applied.tabs ? "these tabs" : "\(applied.blockingTabs) of these tabs")." : ", and WebKit could not take it as a blocking rule, so it does not block navigations, images, scripts, or other loads the page does not send with fetch or XMLHttpRequest (WebKit's content rules cannot tell methods apart).") : "."
+        if applied.currentPageTabs > 0 {
+            text += " In \(applied.currentPageTabs) of these tabs, which shares its page scripts with a tab it opened or was opened from, the rule runs only in the current page: add it again after the tab loads another page, or close the other tab."
+        }
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["rule": .string(rule.id), "tabs": .number(Double(applied.tabs)), "blockingTabs": .number(Double(applied.blockingTabs))]),
                        step: sentence, shownStep: shown, decision: decision)
     }
@@ -254,6 +292,22 @@ extension AgentToolHost {
         if let session = client.inAppSession { return { [weak session] in session.map { !$0.hasEnded } ?? false } }
         if let current = client.pluginIsCurrent { return current }
         return { true }
+    }
+
+    /// The addresses a rule matches as its card names them: words instead of a lone `*`.
+    private static func shownPattern(_ pattern: String) -> String { pattern.allSatisfy { $0 == "*" } ? localized("any address") : pattern }
+
+    /// What a rule's card shows under its sentence: the methods it is limited to, and what it sends or answers with.
+    private static func cardText(_ action: AgentNetworkRule.Action, methods: [String]) -> String? {
+        func lines(_ headers: [String: String]) -> [String] { headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" } }
+        let parts: [String] = switch action {
+        case .observe, .block: []
+        case .redirect(let target): [target]
+        case .mock(let status, let headers, let body): [String(status)] + lines(headers) + [body]
+        case .modify(let set, let remove, let body): lines(set) + remove.map { localized("Remove \($0)") } + [body ?? ""]
+        }
+        let text = ([methods.joined(separator: ", ")] + parts).filter { !$0.isEmpty }.joined(separator: "\n")
+        return text.isEmpty ? nil : text
     }
 
     /// Headers given as "Name: value" lines.

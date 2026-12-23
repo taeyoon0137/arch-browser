@@ -56,7 +56,7 @@ struct AgentTurn: Identifiable {
 }
 
 extension AgentTranscriptItem {
-    /// Whether a finished turn keeps the item in view rather than folding it (`AgentTurn.kept`): a reply, an error, or an `ask_user` step with its question.
+    /// Whether a finished turn keeps the item in view rather than folding it (`AgentTurn.kept`): a reply, an error, or a step with the user's own answer to it.
     var isKept: Bool {
         switch kind {
         case .reply, .error: return true
@@ -133,7 +133,7 @@ struct AgentActivityLine: View {
     }
 }
 
-/// An `ask_user` step as two short lines: the question, cut after two lines, and under it the user's answer, or why it has none in orange. It stands alone in the transcript and stays after the turn folds (`AgentTurn.kept`).
+/// An `ask_user` step, or a step the user answered with an instruction, as two short lines: the question or what the step asked to do, cut after two lines, and under it the user's answer, or why it has none in orange. It stands alone in the transcript and stays after the turn folds (`AgentTurn.kept`).
 struct AgentQuestionLine: View {
     let step: AgentStep
     let question: AgentStepQuestion

@@ -131,6 +131,8 @@ extension AgentAPISession: AgentSessionRunning {
 
     /// Unsent text shared by the windows showing this conversation, held only for the session's lifetime.
     @Published var messageDraft = ""
+    /// The card that was up when the user began the message in the field, which the message then answers.
+    @Published var draftReplyCardID: UUID?
     /// The files attached to the message field's draft, which Send adds to the message as paths (`AgentAttachedFiles.message`).
     @Published var messageAttachments: [AgentAttachment] = []
     @Published var messageMentionedTabs: [AgentTabInfo] = []
@@ -534,6 +536,17 @@ extension AgentAPISession: AgentSessionRunning {
     func sendDraft() throws {
         guard hasDraft, !hasEnded, runner != nil else { return }
         try send(AgentAttachedFiles.message(messageDraft, attaching: messageAttachments))
+        clearDraft()
+    }
+
+    /// Takes the message field's text and files as the user's instruction for a waiting card. Its addresses stay out of the scope, since it may name the very address it turns down.
+    func takeDraftAsReply() -> String {
+        let message = AgentAttachedFiles.message(messageDraft, attaching: messageAttachments).trimmingCharacters(in: .whitespacesAndNewlines)
+        clearDraft()
+        return message
+    }
+
+    private func clearDraft() {
         messageDraft = ""
         messageAttachments = []
         messageMentionedTabs = []

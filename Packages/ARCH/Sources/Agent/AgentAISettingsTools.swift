@@ -30,6 +30,8 @@ extension AgentToolHost {
 
         var sentence = ""
         var shown = ""
+        /// Where a saved provider's requests go, for the card's box.
+        var destination: String?
         var change: () async -> Result<(String, [String: AgentJSON]), AgentSettingRefusal>
         switch name {
         case "save_ai_provider":
@@ -73,6 +75,10 @@ extension AgentToolHost {
             let title = first.name.isEmpty ? first.id.rawValue : first.name
             sentence = isNew ? "Add the AI provider \u{201C}\(title)\u{201D}" : "Change the AI provider \u{201C}\(title)\u{201D}"
             shown = isNew ? localized("Add the AI provider \u{201C}\(title)\u{201D}") : localized("Change the AI provider \u{201C}\(title)\u{201D}")
+            destination = switch first.kind {
+            case .http(let http): http.baseURL.absoluteString
+            case .commandLine(let tool): ([tool.executable.path] + tool.arguments).joined(separator: " ")
+            }
             change = {
                 // After the card: the provider as it stands now, so that what the user changed meanwhile stays.
                 var current: AIProviderConfiguration?
@@ -102,7 +108,7 @@ extension AgentToolHost {
             return Self.notAvailable("This build of Arch does not run \(name) yet.")
         }
         let decision: AgentActivityEntry.Decision?
-        switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
+        switch await approveAppChange(client, sentence: sentence, shown: shown, exactText: destination, box: box) {
         case .refused(let outcome): return outcome
         case .allowed(let answer): decision = answer
         }
@@ -111,9 +117,7 @@ extension AgentToolHost {
         case .success(let (text, structured)):
             return Outcome(result: AgentToolResult(status: .ok, text: text, structured: .object(structured)), step: sentence, shownStep: shown, decision: decision)
         case .failure(let refusal):
-            var outcome = Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: \(refusal.reason)"), decision: decision)
-            outcome.ran = refusal.didChange
-            return outcome
+            return Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: \(refusal.reason)"), step: sentence, shownStep: shown, decision: decision)
         }
     }
 

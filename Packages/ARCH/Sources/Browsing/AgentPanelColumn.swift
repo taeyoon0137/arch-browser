@@ -56,6 +56,7 @@ struct AgentPanelColumn: View {
                               withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { windowModel.showsAgentConversations.toggle() }
                           }, currentTabID: { [windowModel] in windowModel.selectedTabID },
                           tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } },
+                          engineIcon: { AnyView(EngineLogo.mark($0)) },
                           handedPage: handedPage)
     }
 
@@ -297,7 +298,7 @@ private struct AgentPanelFrame: View {
                 .id(context.id)
             case .client(let ownerID):
                 AgentPanel(model: agents.panel, ownerID: ownerID, close: windowModel.hideAgentPanel, toggleConversations: actions.toggleConversations,
-                           handedPage: actions.handedPage, tabIcon: actions.tabIcon)
+                           handedPage: actions.handedPage, tabIcon: actions.tabIcon, engineIcon: actions.engineIcon)
                     .id(ownerID)
             case .session(let id):
                 if let session = agents.session(withID: id) {

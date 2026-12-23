@@ -37,8 +37,7 @@ public struct AgentSiteInstruction: Codable, Equatable, Identifiable, Sendable {
     /// Whether the pattern matches `url`.
     public func matches(_ url: URL) -> Bool {
         guard let expression else { return false }
-        let subject = self.subject(of: url)
-        return expression.firstMatch(in: subject, range: NSRange(subject.startIndex..., in: subject)) != nil
+        return subjects(of: url).contains { expression.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil }
     }
 
     private var expression: NSRegularExpression? {
@@ -48,19 +47,28 @@ public struct AgentSiteInstruction: Codable, Equatable, Identifiable, Sendable {
         case .regex:
             return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
         case .glob:
-            let body = NSRegularExpression.escapedPattern(for: pattern)
+            var glob = pattern
+            let start = pattern.range(of: "://")?.upperBound ?? pattern.startIndex
+            let end = pattern[start...].firstIndex(of: "/") ?? pattern.endIndex
+            let labels = pattern[start..<end].components(separatedBy: ".")
+            let host = labels.map { label in
+                label.utf8.allSatisfy { $0 < 128 } ? label : (URL(string: "https://" + label)?.host ?? label)
+            }.joined(separator: ".")
+            glob.replaceSubrange(start..<end, with: host)
+            let body = NSRegularExpression.escapedPattern(for: glob)
                 .replacingOccurrences(of: "\\*", with: ".*")
                 .replacingOccurrences(of: "\\?", with: ".")
             return try? NSRegularExpression(pattern: "^" + body + "$", options: [.caseInsensitive])
         }
     }
 
-    /// What the pattern is read against: for a glob, the host, the host and path, or the whole address, by its form; for a regular expression, the whole address.
-    private func subject(of url: URL) -> String {
+    /// What the pattern is read against: for a glob, the host, the host and path, or the whole address, by its form; for a regular expression, the whole address. A path that ends in a slash is read without it and with it, so that `example.com/docs` and `example.com/docs/*` both match `example.com/docs/`.
+    private func subjects(of url: URL) -> [String] {
         let pattern = pattern.trimmingCharacters(in: .whitespaces)
         let host = url.host?.lowercased() ?? ""
-        guard kind == .glob, !pattern.contains("://") else { return url.absoluteString }
-        return pattern.contains("/") ? host + url.path : host
+        guard kind == .glob, !pattern.contains("://") else { return [url.absoluteString] }
+        // `path` leaves out the slash at the end.
+        return pattern.contains("/") ? [host + url.path, host + url.path(percentEncoded: false)] : [host]
     }
 }
 

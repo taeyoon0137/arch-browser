@@ -45,7 +45,6 @@ struct AgentBufferedEvent {
 @MainActor final class AgentEventBuffer {
     private(set) var events: [AgentBufferedEvent] = []
     var watches = AgentHandleTable(prefix: "w")
-    var windows = AgentHandleTable(prefix: "win")
     /// The sequence of the last event the grant saw, or of the bus when it had none.
     private(set) var lastSequence: UInt64 = 0
     private(set) var hasEnded = false
@@ -113,6 +112,17 @@ struct AgentBufferedEvent {
     }
 }
 
+/// Keeps each reachable space paired with its owner while a filter is checked.
+struct AgentEventSpace: Equatable {
+    let persona: AgentPersonaInfo
+    let space: AgentSpaceInfo
+
+    func matches(_ name: String) -> Bool {
+        space.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+            || "\(persona.name) / \(space.name)".localizedCaseInsensitiveCompare(name) == .orderedSame
+    }
+}
+
 /// An `AgentEventFilter` resolved for one grant: the kinds, the spaces of its Persona, the sites, the engines, and the tab kinds. An empty set matches every value, the client's own agent tabs included, since the outside view shows no other agent's tabs.
 struct AgentEventMatch: Equatable {
     var kinds: Set<BrowserEventKind> = []
@@ -124,7 +134,7 @@ struct AgentEventMatch: Equatable {
     var tabKinds: Set<BrowserTabKind> = []
 
     /// The filter's names checked against the grant's Persona's spaces, or the sentence of the first name Arch does not know.
-    static func make(_ filter: AgentEventFilter, spaces: [AgentSpaceInfo]) -> Result<AgentEventMatch, AgentRPCError> {
+    static func make(_ filter: AgentEventFilter, spaces: [AgentEventSpace]) -> Result<AgentEventMatch, AgentRPCError> {
         var match = AgentEventMatch()
         for name in filter.kinds {
             guard let kind = BrowserEventKind(rawValue: name) else { return .failure(.invalidParams("Arch has no event kind named \(name).")) }
@@ -133,10 +143,11 @@ struct AgentEventMatch: Equatable {
         if !filter.spaces.isEmpty {
             var ids = Set<UUID>()
             for name in filter.spaces {
-                guard let space = spaces.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
-                    return .failure(.invalidParams("This client's Persona has no space named \(name)."))
+                let matches = spaces.filter { $0.matches(name) }
+                guard matches.count == 1, let match = matches.first else {
+                    return .failure(.invalidParams("This client has no unique space named \(name)."))
                 }
-                ids.insert(space.id)
+                ids.insert(match.space.id)
             }
             match.spaceIDs = ids
         }
@@ -204,7 +215,7 @@ struct AgentEventMatch: Equatable {
 
     func handle(ofSpace id: UUID) -> String { state.handles.spaces.handle(for: id) }
 
-    func handle(ofWindow id: UUID) -> String { buffer.windows.handle(for: id) }
+    func handle(ofWindow id: UUID) -> String { state.handles.windows.handle(for: id) }
 
     /// The event as this grant sees it, as JSON with ISO 8601 dates, or nil when it does not reach the grant, as another agent's tab's events do not.
     func view(of event: BrowserEvent) -> AgentJSON? {

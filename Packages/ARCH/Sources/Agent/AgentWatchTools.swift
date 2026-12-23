@@ -41,6 +41,7 @@ enum AgentWatchCondition: Equatable {
 
     /// What happened, when the page meets the condition; `previous` is the page at the check before, which `changes` compares.
     func fired(_ page: AgentWatchPage, previous: AgentWatchPage?) -> String? {
+        if let previous, fired(previous, previous: nil) != nil { return nil }
         switch self {
         case .text(let text):
             return page.contains(text) ? "the text \u{201C}\(text)\u{201D} appeared" : nil

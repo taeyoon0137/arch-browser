@@ -361,6 +361,7 @@ public enum AgentHarness {
             Options
               --json   Prints the result as one line of JSON instead of text.
               --help   Prints this text.
+              --       Treats all following arguments as values, even if they start with a dash.
 
             Exit codes
             \(codes.joined(separator: "\n"))

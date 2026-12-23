@@ -145,8 +145,8 @@ public enum AgentCommandLine {
         AgentCLICommandSpec(name: "agent run", arguments: "(<prompt>|-) [--tab t]... [--tier fast|standard|deep | --model provider/model] [--page] [--record none|activity|session] [--tools tool,...] [--timeout s] [--rounds n] [--dry-run]",
                             summary: "Runs one agent in Arch on your AI subscription or API key, on this client's agent tabs and the tabs you shared with it, or the --tab ones, and prints its reply. It never asks you: a step that would ask is refused. It needs a grant with Start Agent Tasks, counts toward the grant's agent runs a day, uses the Standard tier and keeps the activity unless told otherwise, and reads pages only with --page. - reads the prompt from standard input.", needsArch: true),
         AgentCLICommandSpec(name: "rename", arguments: "<tab> <name>", summary: "Suggests a sidebar name for one of this client's agent tabs, or for a tab you shared with it once you allow that in Arch (rename_tab). Your own names always win.", needsArch: true),
-        AgentCLICommandSpec(name: "hooks", arguments: "list | add --name n --event kind [--loads first|new|every] [--space name]... [--site pattern]... [--except-site pattern]... [--engine webkit|chromium] [--tab-kind kind]... [--delay ms] [--timeout s] --script file.js [--permission tabs.rename|agent]... [--agent options.json] [--record activity|session] | remove id",
-                            summary: "Lists the hooks this client added, proposes a JavaScript hook, or removes one this client added. With Always Allow a proposal takes effect at once; at the other levels it waits for your approval in Arch, which shows its script. A hook from a program reaches the tabs its filter covers, never their titles or pages, and pauses when the program's access ends.", needsArch: true),
+        AgentCLICommandSpec(name: "hooks", arguments: "list | add --name n --event kind [--loads first|new|every] [--space name]... [--site pattern]... [--except-site pattern]... [--engine webkit|chromium] [--tab-kind kind]... [--delay ms] [--timeout s] --script file.js [--permission tabs|tabs.rename|agent]... [--agent options.json] [--record none|activity|session] | remove id",
+                            summary: "Lists the hooks this client added, proposes a JavaScript hook, or removes one this client added. Read Only refuses changes. Ask Before Acting shows the script for approval. Act in Agent Tabs and Always Allow skip the proposal sheet. Arch may still require authentication. Use --space with a unique name or Persona / Space. The tabs permission includes titles and addresses. Agent options can request page access with tabAccess set to page. The hook pauses when access ends.", needsArch: true),
         AgentCLICommandSpec(name: "events", arguments: "[--kind k]... [--space name]... [--site pattern]... [--except-site pattern]... [--engine webkit|chromium] [--tab-kind open|pinned|favorite|small-window|agent]... [--after seq]",
                             summary: "Prints the browser events of this client's Persona as they happen, one line each, until interrupted: tabs that open, load, change address or title, are selected, or close, downloads this client's tabs finished, and space switches. Your own tabs show a watch ID and their site only, never titles or pages. --after first replays the events Arch keeps after that sequence. It needs a grant with Watch Browser Events.", needsArch: true),
     ]
@@ -169,7 +169,7 @@ public enum AgentCommandLine {
         return .cli(rest)
     }
 
-    /// Parses `arch-cli`'s arguments without the program name. `--json`, `--help`, and `-h` may appear anywhere; `help` means `--help`. An option of `optionCommands` belongs to the commands it lists and takes the next argument when it takes a value; `--dir` takes the next argument and belongs to `links`; `--target` and `--path` each take the next argument, may repeat, and belong to `skills`; `--space`, `--mode`, and `--model` each take the next argument and, with `--deny-approvals`, belong to `task`.
+    /// Parses `arch-cli`'s arguments without the program name. `--json`, `--help`, and `-h` may appear anywhere before "--"; `help` means `--help`. An option of `optionCommands` belongs to the commands it lists and takes the next argument when it takes a value; `--dir` takes the next argument and belongs to `links`; `--target` and `--path` each take the next argument, may repeat, and belong to `skills`; `--space`, `--mode`, and `--model` each take the next argument and, with `--deny-approvals`, belong to `task`.
     public static func parse(_ arguments: [String]) throws -> AgentCLIRequest {
         if let request = try parseProgramCommand(arguments) { return request }
         var json = false
@@ -180,8 +180,11 @@ public enum AgentCommandLine {
         var places: [AgentSkillInstaller.Place] = []
         var words: [String] = []
         var remaining = arguments[...]
-        while let argument = remaining.popFirst() {
+        optionsLoop: while let argument = remaining.popFirst() {
             switch argument {
+            case "--":
+                words.append(contentsOf: remaining)
+                break optionsLoop
             case "--json": json = true
             case "--help", "-h": help = true
             case "--dir":
@@ -198,8 +201,8 @@ public enum AgentCommandLine {
                 guard let value = remaining.popFirst() else { throw AgentUsageError(message: "--space needs a space's name.") }
                 taskOptions.space = value
             case "--mode":
-                guard let value = remaining.popFirst() else { throw AgentUsageError(message: "--mode needs read, ask, or act.") }
-                guard let mode = AgentAccessLevel(cliWord: value) else { throw AgentUsageError(message: "--mode takes read, ask, or act.") }
+                guard let value = remaining.popFirst() else { throw AgentUsageError(message: "--mode needs read, ask, act, or all.") }
+                guard let mode = AgentAccessLevel(cliWord: value) else { throw AgentUsageError(message: "--mode takes read, ask, act, or all.") }
                 taskOptions.mode = mode
             case "--model":
                 guard let value = remaining.popFirst() else { throw AgentUsageError(message: "--model needs a model's name.") }
@@ -443,7 +446,7 @@ public enum AgentCommandLine {
 // MARK: - Outside programs' commands
 
 extension AgentCommandLine {
-    /// The commands for outside programs' events, hooks, agent runs, and renames (`docs/hooks.md`, arch-cli events; arch-cli hooks; arch-cli agent run and rename), which take repeatable options of their own; nil for every other command. `--json`, `--help`, and `-h` may appear anywhere, as for the others.
+    /// The commands for outside programs' events, hooks, agent runs, and renames (`docs/hooks.md`, arch-cli events; arch-cli hooks; arch-cli agent run and rename), which take repeatable options of their own; nil for every other command. `--json`, `--help`, and `-h` may appear anywhere before "--", as for the others.
     static func parseProgramCommand(_ arguments: [String]) throws -> AgentCLIRequest? {
         guard let name = arguments.first(where: { !$0.hasPrefix("-") }), ["events", "hooks", "agent", "rename"].contains(name) else { return nil }
         var json = false
@@ -455,8 +458,11 @@ extension AgentCommandLine {
         let flagOptions = programFlagOptions[name] ?? []
         var flags: Set<String> = []
         var remaining = arguments[...]
-        while let argument = remaining.popFirst() {
+        optionsLoop: while let argument = remaining.popFirst() {
             switch argument {
+            case "--":
+                words.append(contentsOf: remaining)
+                break optionsLoop
             case "--json": json = true
             case "--help", "-h": help = true
             case _ where flagOptions.contains(argument): flags.insert(argument)

@@ -35,6 +35,7 @@ struct AgentOutsideCardLayer: View {
                 // The surface hugs the card: the card takes its own height, up to the room the pane leaves below the 12-point inset, where its content scrolls.
                 HuggingHeight(maximum: PromptLayout.maximumHeight(inPaneHeight: proxy.size.height - 8)) {
                     AgentOutsideCard(approval: card, service: agents, isOnPage: card.tabID.map(paneTabIDs.contains) ?? false,
+                                     tabIcon: { [session] id in session.allTabs.first { $0.id == id }.map { AnyView(TabIconView(tab: $0)) } }, engineIcon: { AnyView(EngineLogo.mark($0)) },
                                      showTab: { [windowModel] in windowModel.showAgentTab($0) })
                         .frame(width: PromptLayout.cardWidth(inPaneWidth: proxy.size.width))
                 }

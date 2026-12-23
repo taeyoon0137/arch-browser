@@ -20,7 +20,7 @@ extension AgentService {
         }
         let now = dependencies.now()
         var card = AgentApproval(ownerID: session.id, clientName: session.title, isOutsideClient: false, kind: .toolServerCall, isSensitive: false,
-                                 offers: [.allowOnce, .allowForSession, .deny, .denyAndStop],
+                                 offers: [.allowOnce, .allowForSession, .deny],
                                  action: "Use \(name) on \(permission.server)", exactText: permission.input,
                                  createdAt: now, deadline: now.addingTimeInterval(sessionQuestionWindow))
         card.displayAction = AgentCardText.toolServerCall(name: name, server: permission.server)
@@ -35,13 +35,11 @@ extension AgentService {
         case .allowOnce, .alwaysAllow, .notAsked:
             recordToolServerCall(permission, name: name, allowed: true, in: session)
             return .allow
-        case .denyAndStop:
-            recordToolServerCall(permission, name: name, allowed: false, in: session)
-            session.stop()
-            return .deny("The user denied this tool call and stopped the turn in Arch.")
         case .timedOut:
             recordToolServerCall(permission, name: name, allowed: false, in: session)
             return .deny("The user did not answer in time, so Arch did not run this tool.")
+        case .ended, .withdrawn:
+            return .deny("The turn stopped before Arch ran this tool.")
         case .refused(let sentence):
             recordToolServerCall(permission, name: name, allowed: false, in: session)
             return .deny(sentence)

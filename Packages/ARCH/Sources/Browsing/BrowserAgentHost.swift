@@ -223,12 +223,15 @@ import Foundation
 
     public func setCookies(_ cookies: [EngineCookie], for tabID: UUID, completion: @escaping () -> Void) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let runtime = session.runtime(of: tab) else { return completion() }
-        runtime.browser.setCookies(cookies, completion: completion)
+        if tab.isPrivate { return runtime.browser.setCookies(cookies, completion: completion) }
+        // The tab's own engine takes the write itself: a copy leaves out a cookie that matches what the stores last agreed on, even when the tab's page changed it since.
+        session.setCookies(cookies, in: tab.personaID, engine: runtime.kind) { _ in completion() }
     }
 
     public func removeCookies(for tabID: UUID, where shouldRemove: @escaping (EngineCookie) -> Bool, completion: @escaping () -> Void) {
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), let runtime = session.runtime(of: tab) else { return completion() }
-        runtime.browser.removeCookies(where: shouldRemove, completion: completion)
+        if tab.isPrivate { return runtime.browser.removeCookies(where: shouldRemove, completion: completion) }
+        session.removeCookies(in: tab.personaID, where: shouldRemove) { _ in completion() }
     }
 
     /// Gives a hidden tab a viewport and captures its page or viewport.
@@ -275,7 +278,7 @@ import Foundation
     func giveViewport(to tab: Tab) {
         let view = tab.webContents.view
         guard view.window == nil || AgentInputWindows.hosts(view), view.frame.width < 1 || view.frame.height < 1 else { return }
-        let size = session.sidebarTarget().nsWindow?.contentView?.bounds.size ?? NSSize(width: 1280, height: 800)
+        let size = session.lastMainWindow?.nsWindow?.contentView?.bounds.size ?? NSSize(width: 1280, height: 800)
         view.setFrameSize(NSSize(width: max(size.width, 800), height: max(size.height, 600)))
     }
 
@@ -306,6 +309,7 @@ import Foundation
 
     /// Shows a tab by the rule a step's tab button follows (`BrowserWindowModel.showAgentTab(_:)`): a small window's tab brings its small window forward, since the main window selecting it would close that window and leave the tab out of every list; any other tab is selected in the front main window, which comes forward. A tab that has closed shows nothing.
     public func showTab(_ tabID: UUID) {
+        let tabID = session.agentExtensionPopups.shownTabID(for: tabID)
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return }
         if tab.isPrivate {
             let window = session.windows.first { $0.privateSessionID == tab.privateSessionID && $0.privateTabs.contains { $0.id == tab.id } }

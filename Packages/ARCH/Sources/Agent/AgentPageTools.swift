@@ -6,12 +6,25 @@ import Foundation
 extension AgentToolHost {
     // MARK: Running the script
 
-    /// The page script's reply to an operation in the tab, decoded, or the outcome that ends the call: `timeout` when the page does not answer, as while it shows a dialog, and an error when the script fails or its reply does not read. With `userGesture`, the script runs with the user's gesture (`AgentBrowserHost.runPageScriptWithUserGesture`). With `frame`, it runs in that frame's document (`AgentPageDocument`).
-    func pageScript<Reply: Decodable>(_ operation: AgentPageOperation, in tab: AgentTabInfo, as type: Reply.Type, handle: String = "", userGesture: Bool = false, frame: String? = nil) async -> Resolved<Reply> {
+    /// The page script's reply to an operation in the tab, decoded, or the outcome that ends the call: `timeout` when the page does not answer, as while it shows a dialog, and an error when the script fails or its reply does not read. With `userGesture`, the script runs with the user's gesture (`AgentBrowserHost.runPageScriptWithUserGesture`). With `frame`, it runs in that frame's document (`AgentPageDocument`). With `acted`, input of the action already went to the page, so a question that holds the page came after it.
+    func pageScript<Reply: Decodable>(_ operation: AgentPageOperation, in tab: AgentTabInfo, as type: Reply.Type, handle: String = "", userGesture: Bool = false, frame: String? = nil, acted: Bool = false) async -> Resolved<Reply> {
         guard !Task.isCancelled else { return .outcome(Self.ended) }
         let activity = beginActing(on: tab.id)
         defer { acting?.finish(activity) }
         let host = host
+        /// The question that holds the page's scripts, if one waits.
+        func question() -> AgentWaitingDialog? {
+            host.waitingDialog(in: tab.id).flatMap { $0.kind.holdsPage ? $0 : nil }
+        }
+        /// The action ran, and the page asked a question.
+        func dialogShown() -> Outcome {
+            let name = handle.isEmpty ? "The tab" : handle
+            let kind = question().map { "a \($0.kind.rawValue) dialog" } ?? "a dialog"
+            return Outcome(result: AgentToolResult(status: .ok, code: "dialogShown", text: "Done. \(name) now shows \(kind), which holds the page until it is answered. Answer it with answer_dialog; the event below gives its text."))
+        }
+        if question() != nil {
+            return .outcome(acted ? dialogShown() : Self.error("dialogOpen", "Nothing ran. Answer the open dialog with answer_dialog first."))
+        }
         let wait = scriptWait
         let source = AgentPageScripts.source(for: operation)
         let pending = AgentOnce<Result<String?, any Error>>()
@@ -24,7 +37,7 @@ extension AgentToolHost {
         let dialogWatch = Task {
             while !Task.isCancelled {
                 try await Task.sleep(for: .milliseconds(100))
-                if host.waitingDialog(in: tab.id) != nil { pending.resume(with: .failure(PageQuestionShown())) }
+                if question() != nil { pending.resume(with: .failure(PageQuestionShown())) }
             }
         }
         defer { dialogWatch.cancel() }
@@ -48,9 +61,7 @@ extension AgentToolHost {
             return .outcome(Outcome(result: AgentToolResult(status: .timeout, code: "notResponding", text: "\(handle.isEmpty ? "The tab" : handle) shows a dialog or does not respond. If it shows a dialog, answer it with answer_dialog; otherwise call wait_for and try again.")))
         case .failure(let error as PageQuestionShown)?:
             _ = error
-            let name = handle.isEmpty ? "The tab" : handle
-            let kind = host.waitingDialog(in: tab.id).map { "a \($0.kind.rawValue) dialog" } ?? "a dialog"
-            return .outcome(Outcome(result: AgentToolResult(status: .ok, code: "dialogShown", text: "Done. \(name) now shows \(kind), which holds the page until it is answered. Answer it with answer_dialog; the event below gives its text.")))
+            return .outcome(dialogShown())
         case .failure?, .success(nil)?:
             return .outcome(Self.error("unreadable", "\(handle.isEmpty ? "The tab" : handle) has no document Arch can read, as while it shows an engine's error page."))
         case .success(let text?)?:
@@ -191,7 +202,10 @@ extension AgentToolHost {
         // A subtree in a frame comes from that frame's own document.
         var document = AgentPageDocument.main
         var local = target
-        if let target, let prior, let place = await place(of: target, record: prior, in: tab, handle: handle) { (document, local) = place }
+        if let target, let prior {
+            guard let place = await place(of: target, record: prior, in: tab, handle: handle) else { return Self.stale(handle) }
+            (document, local) = place
+        }
         var reply: AgentSnapshotReply
         switch await pageScript(.snapshot(full: full, ref: local, shared: access != .owned, reveal: reveal), in: tab, as: AgentSnapshotReply.self, handle: handle, frame: document.frame) {
         case .value(let value): reply = value
@@ -213,16 +227,22 @@ extension AgentToolHost {
             guard let ref = node.ref, let fingerprint = node.fingerprint else { continue }
             record.refs[ref] = AgentSnapshotRecord.Ref(fingerprint: fingerprint, href: node.href.flatMap(URL.init(string:)))
         }
+        // The first line of the in-memory diff baseline names the outline mode.
+        let mode = full ? "full" : "interactive"
         let previous = prior?.lines
         let number = (store.counts[tab.id] ?? 0) + 1
         store.counts[tab.id] = number
-        if target == nil { record.lines = lines }
+        if target == nil { record.lines = [mode] + lines }
 
         var shown = lines
         var note: String?
         if arguments["diff"] == .bool(true) {
-            if let previous {
-                let difference = lines.difference(from: previous)
+            if target != nil {
+                note = "A snapshot of a subtree shows its outline without a diff."
+            } else if let previous, previous.first != mode {
+                note = "The snapshot mode changed, so this snapshot shows the whole outline."
+            } else if let previous {
+                let difference = lines.difference(from: previous.dropFirst())
                 shown = difference.removals.map { if case .remove(_, let line, _) = $0 { return "- " + line } else { return "" } }
                     + difference.insertions.map { if case .insert(_, let line, _) = $0 { return "+ " + line } else { return "" } }
                 if shown.isEmpty { note = "Nothing changed since the last snapshot of \(handle)." }
@@ -247,7 +267,7 @@ extension AgentToolHost {
         let block = AgentUntrusted.wrap(([header] + kept).joined(separator: "\n"), url: url)
         var text = ["\(handle) \u{00B7} \(tab.engine.rawValue) \u{00B7} snapshot \(number)\(full ? " \u{00B7} full" : "")\(target.map { " \u{00B7} \($0.ref)" } ?? "")\(access.description)", block]
         var structured: [String: AgentJSON] = ["tab": .string(handle), "url": .string(AgentAddress.reduced(url).absoluteString), "snapshot": .number(Double(number)),
-                                               "mode": .string(full ? "full" : "interactive"), "refs": .number(Double(record.refs.count)), "outline": .string(block)]
+                                               "mode": .string(mode), "refs": .number(Double(record.refs.count)), "outline": .string(block)]
         if let note { text.append(note) }
         if kept.count < shown.count {
             text.append("The outline was cut at \(Self.number(characters)) characters after \(kept.count) of \(shown.count) lines. Ask for less with mode interactive or a ref, raise max_chars up to \(Self.number(AgentLimits.snapshotMaximumCharacters)), or read the text with read_text.")
@@ -258,8 +278,9 @@ extension AgentToolHost {
         var outcome = Outcome(result: AgentToolResult(status: .ok, text: text.joined(separator: "\n"), structured: .object(structured)), site: site,
                               step: "Read the outline of \(handle) on \(site ?? "a page")" + (warns ? ". This page contains text addressed to AI agents." : ""))
         // The panel names the tab by its title, or its site, never by the handle agents use.
-        let read = AgentCardText.tabTitle(tab).map { title in site.map { localized("Read the outline of \(title) on \($0)") } ?? localized("Read the outline of \(title)") }
-            ?? site.map { localized("Read the outline of \($0)") } ?? localized("Read the page outline")
+        let shownSite = AgentCardText.site(of: tab.url)
+        let read = AgentCardText.tabTitle(tab).map { title in shownSite.map { localized("Read the outline of \(title) on \($0)") } ?? localized("Read the outline of \(title)") }
+            ?? shownSite.map { localized("Read the outline of \($0)") } ?? localized("Read the page outline")
         outcome.shownStep = warns ? read + " \u{00B7} " + localized("This page contains text addressed to AI agents.") : read
         return outcome
     }
@@ -406,15 +427,31 @@ extension AgentToolHost {
                 return AgentRefTarget(area) == nil ? Self.error("invalidArguments", "area must be viewport, full, or a ref such as e5.") : Self.stale(handle)
             }
             // An agent tab scrolls the element into view; a tab the user shared stays where the user left it.
-            switch await pageScript(.element(target, scroll: !shared), in: tab, as: AgentElementReply.self, handle: handle) {
+            guard let (document, local) = await place(of: target, record: record, in: tab, handle: handle) else { return Self.stale(handle) }
+            switch await pageScript(.element(local, scroll: !shared), in: tab, as: AgentElementReply.self, handle: handle, frame: document.frame) {
             case .outcome(var failure):
                 failure.site = site
                 return failure
             case .value(let reply):
                 if reply.problem == "stale" || reply.problem == "notFound" { return Self.stale(handle) }
-                element = reply.facts?.box
-                if shared, let box = element, let viewport = reply.viewport, box.x + box.w <= 0 || box.y + box.h <= 0 || box.x >= viewport.w || box.y >= viewport.h {
-                    return Self.error("notInteractable", "\(area) in \(handle) is outside the viewport, and Arch does not scroll a tab the user shared for a screenshot. Take one of the viewport, or scroll there first, which asks the user.")
+                guard var bounds = reply.facts?.box else { return Self.stale(handle) }
+                func isOutside(_ viewport: AgentSize?) -> Bool {
+                    guard let viewport else { return false }
+                    return bounds.x + bounds.w <= 0 || bounds.y + bounds.h <= 0 || bounds.x >= viewport.w || bounds.y >= viewport.h
+                }
+                var outside = isOutside(reply.viewport)
+                if !document.path.isEmpty {
+                    guard let (origin, main) = await frameOrigin(of: document.path, in: tab, handle: handle, scroll: !shared) else { return Self.stale(handle) }
+                    bounds.x += origin.x
+                    bounds.y += origin.y
+                    // A frame taller than the window shows the element in its own viewport while the capture, of the main frame's, does not.
+                    outside = outside || isOutside(AgentSize(w: main.left + main.w, h: main.top + main.h))
+                }
+                element = bounds
+                if outside {
+                    return Self.error("notInteractable", "\(area) in \(handle) is outside the viewport" + (shared
+                        ? ", and Arch does not scroll a tab the user shared for a screenshot. Take one of the viewport, or scroll there first, which asks the user."
+                        : ". Take one of the viewport, or scroll there first."))
                 }
             }
         }
@@ -475,8 +512,9 @@ extension AgentToolHost {
         var result = AgentToolResult(status: .ok, text: text, structured: .object(structured))
         result.content.append(.image(shot.data, mimeType: "image/jpeg"))
         var outcome = Outcome(result: result, site: site, step: "Took a screenshot of \(handle) on \(site ?? "a page")")
-        outcome.shownStep = AgentCardText.tabTitle(tab).map { title in site.map { localized("Took a screenshot of \(title) on \($0)") } ?? localized("Took a screenshot of \(title)") }
-            ?? site.map { localized("Took a screenshot of \($0)") } ?? localized("Took a screenshot")
+        let shownSite = AgentCardText.site(of: tab.url)
+        outcome.shownStep = AgentCardText.tabTitle(tab).map { title in shownSite.map { localized("Took a screenshot of \(title) on \($0)") } ?? localized("Took a screenshot of \(title)") }
+            ?? shownSite.map { localized("Took a screenshot of \($0)") } ?? localized("Took a screenshot")
         return outcome
     }
 
@@ -585,7 +623,8 @@ extension AgentToolHost {
                 break
             }
             if let reply = answer {
-                if let problem = reply.problem, let failure = Self.unreachable(problem, cover: reply.cover, ref: target?.ref ?? "", handle: handle, tool: tool) {
+                if let problem = reply.problem, !(tool == "type" && reply.hasFocus == true),
+                   let failure = Self.unreachable(problem, cover: reply.cover, ref: target?.ref ?? "", handle: handle, tool: tool) {
                     var outcome = failure
                     outcome.site = site
                     return outcome
@@ -594,7 +633,7 @@ extension AgentToolHost {
             }
         }
         // A frame's boxes are in its own viewport; the card marks the element in the main frame's.
-        if !frameDocument.path.isEmpty, var box = facts?.box, let (origin, _) = await frameOrigin(of: frameDocument.path, in: tab, handle: handle) {
+        if !frameDocument.path.isEmpty, var box = facts?.box, let (origin, _) = await frameOrigin(of: frameDocument.path, in: tab, handle: handle, scroll: !shared) {
             box.x += origin.x
             box.y += origin.y
             facts?.box = box
@@ -613,7 +652,7 @@ extension AgentToolHost {
                 guard let box = reply.facts?.box else { return Self.stale(handle) }
                 var end = AgentPoint(x: box.x + box.w / 2, y: box.y + box.h / 2)
                 if !toDocument.path.isEmpty {
-                    guard let (origin, _) = await frameOrigin(of: toDocument.path, in: tab, handle: handle) else { return Self.stale(handle) }
+                    guard let (origin, _) = await frameOrigin(of: toDocument.path, in: tab, handle: handle, scroll: !shared) else { return Self.stale(handle) }
                     end = AgentPoint(x: end.x + origin.x, y: end.y + origin.y)
                 }
                 dragTo = end
@@ -635,9 +674,9 @@ extension AgentToolHost {
         // An in-app session's scope decides only what asks in Ask Before Acting (P13); an outside client has none.
         let siteInScope = client.kind != .inApp || (tab.url.flatMap { client.inAppSession?.scope.contains($0) } ?? false)
         let step = AgentInteraction(tool: tool, tab: access, siteInScope: siteInScope, element: facts, text: text, submits: submits, typedIntoForm: typedIntoForm, pageHost: tab.url?.host)
-        let allowances = AgentAllowances(page: state.pageAllowances[tab.id] == pages, site: site.map(state.siteAllowances.contains) ?? false)
+        let allowances = AgentAllowances(site: site.map(state.siteAllowances.contains) ?? false)
         let sentence = Self.actionSentence(tool, arguments: arguments, facts: facts, site: site, submits: submits && tool != "click")
-        let shownSentence = AgentCardText.action(tool, arguments: arguments, facts: facts, site: site, submits: submits && tool != "click")
+        let shownSentence = AgentCardText.action(tool, arguments: arguments, facts: facts, site: AgentCardText.place(of: tab), submits: submits && tool != "click")
         var decision: AgentActivityEntry.Decision = .auto
         // The document the policy decides for, which a reload at the same address replaces.
         let document = tab.documentID
@@ -666,7 +705,6 @@ extension AgentToolHost {
                 return outcome
             }
             decision = approvalDecision(card)
-            if answer == .allowOnPage { state.pageAllowances[tab.id] = pages }
             if answer == .allowOnSite, let site { state.siteAllowances.insert(site) }
             if Task.isCancelled { return Self.ended }
             // The page may have moved on, or the user taken the tab over, while the card waited: the step runs only on the page the user allowed it on.
@@ -797,7 +835,7 @@ extension AgentToolHost {
         let name = ref.isEmpty ? "The focused element" : ref
         switch problem {
         case "stale", "notFound": return stale(handle)
-        case "covered" where tool == "scroll": return nil
+        case "covered" where tool == "scroll" || tool == "press": return nil
         case "hidden", "offscreen", "detached":
             return tool == "scroll" && problem != "detached" ? nil : error("notInteractable", "\(name) in \(handle) is not visible on the page.")
         case "disabled": return tool == "scroll" ? nil : error("notInteractable", "\(name) in \(handle) is disabled.")
@@ -876,7 +914,12 @@ extension AgentToolHost {
                                  capture: capture, connectionID: connectionID, document: pages, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.documentID = tab.documentID
         card.displayAction = shown
-        if typing, !ask.isSensitive { card.exactTextNote = "Allow on This Page or Allow on \(site ?? "this site") lets the site receive whatever the agent types there without asking again." }
+        card.displaySite = AgentCardText.place(of: tab)
+        // Always Allow takes the place of the site's allowance on a card that offers both (`AgentApproval.answers`).
+        if typing, !ask.isSensitive, approvals.offersAlwaysAllow?(card) != true {
+            card.exactTextNote = "Allow on \(site ?? "this site") for This Session lets the site receive whatever the agent types there without asking again."
+            card.displayExactTextNote = localized("Allow on \(card.shownSite ?? localized("this site")) for This Session lets the site receive whatever the agent types there without asking again.")
+        }
         return card
     }
 
@@ -888,23 +931,15 @@ extension AgentToolHost {
         return AgentScreenshot.marked(cgImage, element: element, viewport: viewport)
     }
 
-    /// The result of a card that did not allow the step: denied, the user's reply, Take Over, timed out, withdrawn, or ended. Nil when the user allowed it.
+    /// The result of a card that did not allow the step: denied, the user's reply, timed out, withdrawn, or ended. Nil when the user allowed it.
     func answerOutcome(_ answer: AgentApprovalAnswer, card: AgentApproval, handle: String, client: AgentToolClient) -> Outcome? {
         let structured: AgentJSON = ["tab": .string(handle), "approval": .string(answer.title(site: card.site))]
         switch answer {
         // The mode no longer asks about the step, so it goes on as without a card.
-        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow, .notAsked: return nil
+        case .allowOnce, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow, .notAsked: return nil
         case .deny: return Outcome(result: AgentToolResult(status: .denied, text: "The user denied this step in Arch.", structured: structured), decision: .denied)
-        case .denyAndStop:
-            stopClient?(client.id)
-            return Outcome(result: AgentToolResult(status: .denied, text: "The user denied this step and stopped this client's work in Arch.", structured: structured), decision: .denied)
         case .reply(let text), .answer(let text):
             return Outcome(result: AgentToolResult(status: .denied, text: "The user did not allow this step and wrote instead: \(text)", structured: ["tab": .string(handle), "reply": .string(text)]), decision: .denied)
-        case .takeOver:
-            // On a session's card, Take Over pauses the session as the panel's Take Over does, so its agent waits until Hand Back.
-            client.inAppSession?.takeOver()
-            if let tabID = card.tabID { host.showTab(tabID) }
-            return Outcome(result: AgentToolResult(status: .denied, text: "The user chose to do this step in \(handle) in Arch. Wait, then take a new snapshot.", structured: structured), decision: .denied)
         case .timedOut: return Outcome(result: AgentToolResult(status: .timeout, code: "notAnswered", text: "The user did not answer in Arch in time, so the step did not run.", structured: structured), decision: .timedOut)
         case .withdrawn: return Self.stale(handle)
         case .ended(let reason): return Outcome(result: AgentToolResult(status: .denied, code: "ended", text: "\(reason) The step did not run.", structured: structured), decision: .denied)

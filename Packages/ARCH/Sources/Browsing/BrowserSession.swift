@@ -1110,6 +1110,7 @@ final class EngineRuntime {
             old.folderID = nil
             old.spaceID = spaceID
             removeEmptyAgentFolders()
+            agentNetwork.scheduleRefresh()
             window.currentSpaceID = spaceID
             scheduleSave()
             return
@@ -1725,7 +1726,7 @@ final class EngineRuntime {
     }
 
     /// A web contents of the Persona in `engine`, or in the default engine, that opens `url` or the new tab page and restores `state` when given. Its first document runs the app's page scripts, with the agents' target check for an agent tab, and those of the Persona's enabled plugins (`TabUnloading.pageScripts(withPluginScripts:inAgentTab:engineDefaults:)`), which Chromium receives only with the browser it creates. Arch's engine defaults go in as a user style sheet on an engine that applies them, and as a page script otherwise (`EngineDefaultStyles`).
-    func makeWebContents(url: URL?, engine: EngineKind?, state: Data?, in personaID: Persona.ID, agentTab: Bool = false) -> any EngineWebContents {
+    func makeWebContents(url: URL?, engine: EngineKind?, state: Data?, in personaID: Persona.ID, agentTab: Bool = false, replacing tab: Tab? = nil) -> any EngineWebContents {
         let requested = engine ?? defaultEngine
         // Internal pages open fresh from this copy of the app, with access to its resources.
         let internalPage = InternalPage(url: url)
@@ -1739,6 +1740,7 @@ final class EngineRuntime {
         let defaults = EngineDefaultStyles.parts(for: runtime.browser, in: userDefaults)
         let pluginScripts = plugins(in: personaID).contributions.pageScripts
         let pageScripts = TabUnloading.pageScripts(withPluginScripts: pluginScripts, inAgentTab: agentTab, engineDefaults: defaults.pageScript)
+            + (runtime.kind == .webKit ? tab.map { agentNetwork.initialScripts(for: $0) } ?? [] : [])
         let sheets = defaults.userStyleSheets
         let page = runtime.browser.createWebContents(EngineWebContentsConfiguration(initialURL: initialURL ?? Self.newTabURL, restorableState: runtime.kind == requested ? state : nil,
                                                                                     pageScripts: pageScripts, userStyleSheets: sheets))
@@ -2127,7 +2129,8 @@ final class EngineRuntime {
     /// Creates the page of a tab that has none, as a window does before it first shows the tab: a web contents of the tab's Persona at the address, in the engine, and with the page state that its stand-in keeps (`UnloadedWebContents`). A tab that has its page keeps it.
     func loadPage(of tab: Tab) {
         guard !tab.isLoaded else { return }
-        tab.loadPage { makeWebContents(url: $0, engine: $1, state: $2, in: tab.personaID, agentTab: tab.agentOwnerID != nil) }
+        tab.loadPage { makeWebContents(url: $0, engine: $1, state: $2, in: tab.personaID, agentTab: tab.agentOwnerID != nil, replacing: tab) }
+        if tab.isLoaded { agentNetwork.contentsChanged(tab) }
     }
 
     /// Selects a tab that no window shows. A space's tab goes to the front main window on its space, or else to the front main window of its Persona, which then shows the tab's space, so that a window of another Persona keeps its Persona / Space while one of the tab's Persona is open; only without either does it go to the sidebar target. A favorite's tab belongs to no space and leaves a window on its current space, so it goes to the front main window of its Persona, or else to the sidebar target moved to the Persona's preferred space, so that the window offers the tab's favorites and plugins.
@@ -2163,7 +2166,7 @@ final class EngineRuntime {
                 if tab.requestedEngineSwitch == kind { tab.requestedEngineSwitch = nil }
                 return
             }
-            let page = makeWebContents(url: tab.url, engine: kind, state: nil, in: tab.personaID, agentTab: tab.agentOwnerID != nil)
+            let page = makeWebContents(url: tab.url, engine: kind, state: nil, in: tab.personaID, agentTab: tab.agentOwnerID != nil, replacing: tab)
             replaceWebContents(of: tab, with: page)
             tab.preferredEngine = kind
             tab.requestedEngineSwitch = nil
@@ -2181,7 +2184,7 @@ final class EngineRuntime {
             guard tab.webContents === original, tab.engineKind != kind, self.allTabs.contains(where: { $0 === tab }) else { return }
             if tab.pendingSyncEngine == kind { tab.pendingSyncEngine = nil }
             let state = tab.preferredEngine == kind ? tab.restorableStateForPreferredEngine : nil
-            let replacement = self.makeWebContents(url: tab.url, engine: kind, state: state, in: tab.personaID, agentTab: tab.agentOwnerID != nil)
+            let replacement = self.makeWebContents(url: tab.url, engine: kind, state: state, in: tab.personaID, agentTab: tab.agentOwnerID != nil, replacing: tab)
             self.replaceWebContents(of: tab, with: replacement)
             tab.preferredEngine = kind
         }
@@ -2197,6 +2200,7 @@ final class EngineRuntime {
         let window = windows.first { $0.shownSelectedTab === tab }
         if window?.isFindBarVisible == true { window?.hideFindBar() }
         tab.replaceWebContents(with: replacement)
+        agentNetwork.contentsChanged(tab)
         window?.devToolsDock.track(tab)
         automaticPictureInPicture.contentsWillBeReplaced(old, with: replacement)
         retire(old, of: tab.personaID)
@@ -2442,6 +2446,7 @@ final class EngineRuntime {
     /// Closes a page of the Persona that no tab shows any more, through the runtime that created it. A page whose downloads would stop with it stays open on a blank page until they finish. A tab without its page has none to close.
     func retire(_ webContents: any EngineWebContents, of personaID: Persona.ID) {
         defer { automaticPictureInPicture.contentsDidRetire(webContents) }
+        agentNetwork.scheduleRefresh()
         AgentInputWindows.release(webContents.view)
         guard !(webContents is UnloadedWebContents), let runtime = privateRuntimes[personaID]?[webContents.engineKind] ?? personaEngines[personaID]?.runtimes[webContents.engineKind] else { return }
         if webContents.closingStopsDownloads {
@@ -2466,6 +2471,8 @@ final class EngineRuntime {
     /// Reopens the newest closed tab in its original space and folder, keeping its ID when available and its saved page when pinned, and selects it in the sidebar target. When its space is gone, it reopens in its Persona's preferred space, or in the sidebar target's current space once its Persona is gone too.
     /// The space of the tab that Reopen Closed Tab would reopen, for agents' `reopen_closed_tab`.
     var lastClosedTabSpaceID: UUID? { closedTabs.last?.spaceID }
+    /// Its page, for the card that asks about it.
+    var lastClosedPage: (title: String, url: URL?)? { closedTabs.last.map { ($0.title, $0.url) } }
     /// A preflight ID only when reopening will preserve it; a collision would create a different tab.
     var lastClosedTabID: UUID? {
         guard let id = closedTabs.last?.id, !allTabs.contains(where: { $0.id == id }), !savedFavoriteTabs.values.contains(where: { $0.id == id }) else { return nil }
@@ -2952,8 +2959,8 @@ final class EngineRuntime {
         }
     }
 
-    /// Stores cookies in a Persona, replacing those with the same name, domain, and path, as `importCookies` stores them: in its default engine, whose cookie copies carry them to its other engine. A private window's session stores them in each of its engines. Completes with false when no engine runs to store them.
-    func setCookies(_ cookies: [EngineCookie], in id: UUID, completion: @escaping (Bool) -> Void) {
+    /// Stores cookies in a Persona, replacing those with the same name, domain, and path, in `engine`, or as `importCookies` does in its default engine when nil, whose cookie copies carry them to its other engine. A private window's session stores them in each of its engines. Completes with false when no engine runs to store them.
+    func setCookies(_ cookies: [EngineCookie], in id: UUID, engine: EngineKind? = nil, completion: @escaping (Bool) -> Void) {
         guard !cookies.isEmpty else { return completion(true) }
         if let runtimes = privateRuntimes[id] {
             let group = DispatchGroup()
@@ -2963,10 +2970,16 @@ final class EngineRuntime {
             }
             return group.notify(queue: .main) { completion(!runtimes.isEmpty) }
         }
-        guard personas.contains(where: { $0.id == id }), let runtime = runtime(for: defaultEngine, in: id) else { return completion(false) }
+        guard personas.contains(where: { $0.id == id }), let runtime = runtime(for: engine ?? defaultEngine, in: id) else { return completion(false) }
         runtime.browser.setCookies(cookies) { [weak self] in
-            self?.personaEngines[id]?.cookieSync.scheduleCopy(from: runtime.kind)
-            completion(true)
+            guard let engines = self?.personaEngines[id], engines.runtimes[runtime.kind] === runtime else { return completion(false) }
+            // A tab in another engine may read the cookie as soon as this call returns.
+            let group = DispatchGroup()
+            for target in engines.runtimes.values where target !== runtime {
+                group.enter()
+                engines.cookieSync.copy(from: runtime, to: target) { group.leave() }
+            }
+            group.notify(queue: .main) { completion(true) }
         }
     }
 
@@ -2988,7 +3001,8 @@ final class EngineRuntime {
                 }
                 return group.notify(queue: .main) { completion(count) }
             }
-            self.engines(of: id).cookieSync.removeCookies(where: shouldRemove) { completion(count) }
+            guard let engines = self.personaEngines[id] else { return completion(0) }
+            engines.cookieSync.removeCookies(where: shouldRemove) { completion(count) }
         }
     }
 
@@ -3775,6 +3789,7 @@ extension BrowserSession {
             for (id, source) in movedFavoriteSources where source.spaceID == old {
                 movedFavoriteSources[id]?.spaceID = new
             }
+            agentNetwork.scheduleRefresh()
             changedSpaces[old] = new
         }
         let oldFolders = Dictionary(before.folders.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -3927,6 +3942,7 @@ extension BrowserSession {
         var addedTabs: [Tab] = []
         // The sidebar's rows follow the session, which a tab's own placement does not publish.
         var publishedPlacement = false
+        defer { if publishedPlacement { agentNetwork.scheduleRefresh() } }
         for incoming in state.pinnedTabs {
             guard spaces.contains(where: { $0.id == incoming.spaceID && $0.resolvedPersonaID == incoming.personaID }),
                   incoming.folderID.map(appliedFolders.contains) ?? true else { continue }

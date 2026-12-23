@@ -20,14 +20,17 @@ extension AgentToolHost {
         case .allow: return .value((tab, handle, nil))
         case .ask(let ask):
             let sentence = tool == "run_script" ? "Run a script in \(handle)" : "Change cookies for \(tab.url?.host ?? handle)"
-            var card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: nil,
-                                      exactText: arguments["script"]?.stringValue ?? arguments["name"]?.stringValue, typing: false)
+            let shown = tool == "run_script" ? localized("Run a script in \(AgentCardText.tabName(tab) ?? handle)") : localized("Change cookies for \(tab.url?.host ?? handle)")
+            // Each script and cookie change asks, so the card offers no answer for the site.
+            var card = await stepCard(sentence, ask: AgentAsk(rules: ask.rules, isSensitive: ask.isSensitive), tab: tab, handle: handle, client: client, state: state, element: nil,
+                                      exactText: arguments["script"]?.stringValue ?? arguments["name"]?.stringValue, typing: false, shown: shown)
             let kind = client.kind
             card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.interaction(step), client: kind, mode: $0)) }
             box.approvalID = card.id
             let answer = await request(card, for: client)
             if let ended = answerOutcome(answer, card: card, handle: handle, client: client) { return .outcome(ended) }
             guard !Task.isCancelled, client.isCurrent else { return .outcome(Self.ended) }
+            guard host.tabs(withIDs: [tab.id]).first?.showsSameDocument(as: tab) == true else { return .outcome(Self.stale(handle)) }
             return .value((tab, handle, approvalDecision(card)))
         case .refuse(let rule, let sentence):
             return .outcome(Outcome(result: rule.map { Self.refusal($0, sentence, handle: handle) } ?? AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: sentence, structured: ["tab": .string(handle), "rule": .string(AgentPolicy.readOnlyCode)])))
@@ -59,7 +62,7 @@ extension AgentToolHost {
             try { text = JSON.stringify(value === undefined ? null : value); } catch (error) { text = JSON.stringify(String(value)); }
             runs["\(id)"] = { done: true, ok: true, value: text ?? "null" };
           }, (error) => {
-            runs["\(id)"] = { done: true, ok: false, error: String((error && error.stack) || error) };
+            runs["\(id)"] = { done: true, ok: false, error: String((error && error.stack) || error).replace(/[\\uD800-\\uDFFF]/gu, "�") };
           });
           return "started";
         }
@@ -74,7 +77,8 @@ extension AgentToolHost {
         let poll = """
         (channel) => {
           const run = globalThis.__archAgentRuns?.["\(id)"];
-          if (!run || !run.done) return JSON.stringify({ done: false });
+          if (!run) return JSON.stringify({ done: true, missing: true });
+          if (!run.done) return JSON.stringify({ done: false });
           delete globalThis.__archAgentRuns["\(id)"];
           return JSON.stringify(run);
         }
@@ -82,10 +86,19 @@ extension AgentToolHost {
         let timeoutMilliseconds = arguments["timeout_ms"].flatMap(Self.integer) ?? AgentLimits.toolWaitSeconds * 1000
         let timeout = Double(timeoutMilliseconds) / 1000
         let deadline = Date().addingTimeInterval(timeout)
-        struct Run: Decodable { var done: Bool; var ok: Bool?; var value: String?; var error: String? }
+        struct Run: Decodable { var done: Bool; var missing: Bool?; var ok: Bool?; var value: String?; var error: String? }
+        func started(_ result: AgentToolResult) -> Outcome {
+            Outcome(result: result, site: site, step: "Run a script in \(handle)", shownStep: Self.scriptStep(tab, ran: false), decision: decision, ran: true)
+        }
+        let lost = AgentToolResult(status: .stale, code: "stale", text: "The script started in \(handle), but its document or result is gone.")
         while Date() < deadline {
-            guard !Task.isCancelled, client.isCurrent else { return Self.ended }
-            if case .success(let text?)? = await evaluate(poll, in: tab), let run = try? JSONDecoder().decode(Run.self, from: Data(text.utf8)), run.done {
+            guard !Task.isCancelled, client.isCurrent else { return started(Self.ended.result) }
+            guard host.tabs(withIDs: [tab.id]).first?.documentID == tab.documentID else { return started(lost) }
+            let answer = await evaluate(poll, in: tab)
+            guard !Task.isCancelled, client.isCurrent else { return started(Self.ended.result) }
+            guard host.tabs(withIDs: [tab.id]).first?.documentID == tab.documentID else { return started(lost) }
+            if case .success(let text?)? = answer, let run = try? JSONDecoder().decode(Run.self, from: Data(text.utf8)), run.done {
+                if run.missing == true { return started(lost) }
                 var structured: [String: AgentJSON] = ["tab": .string(handle), "ok": .bool(run.ok == true)]
                 let output = run.ok == true ? (run.value ?? "null") : (run.error ?? "Error")
                 let limited = Self.limited(output)
@@ -97,8 +110,8 @@ extension AgentToolHost {
             }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return Outcome(result: AgentToolResult(status: .timeout, code: "timeout", text: "The script in \(handle) did not settle within \(Self.number(timeoutMilliseconds)) milliseconds. It may still be running in the page.",
-                                               structured: ["tab": .string(handle)]), site: site, decision: decision)
+        return started(AgentToolResult(status: .timeout, code: "timeout", text: "The script in \(handle) did not settle within \(Self.number(timeoutMilliseconds)) milliseconds. It may still be running in the page.",
+                                               structured: ["tab": .string(handle)]))
     }
 
     /// read_cookies: the cookies of the tab's site and its parent domains in the tab's Persona and engine.
@@ -131,7 +144,8 @@ extension AgentToolHost {
         }
         guard let host = tab.url?.host?.lowercased() else { return Self.error("noSite", "\(handle) shows no site.") }
         guard let name = arguments["name"]?.stringValue, !name.isEmpty, let value = arguments["value"]?.stringValue else { return Self.error("invalidArguments", "set_cookie needs name and value.") }
-        let domain = arguments["domain"]?.stringValue?.lowercased() ?? host
+        var domain = arguments["domain"]?.stringValue?.lowercased() ?? host
+        if domain != host, !domain.hasPrefix(".") { domain = "." + domain }
         guard Self.cookie(EngineCookie(name: name, value: value, domain: domain), appliesTo: host) else {
             return Self.error("otherSite", "\(domain) is not \(host) or a parent domain of it.")
         }
@@ -140,6 +154,14 @@ extension AgentToolHost {
                                   isSecure: arguments["secure"] == .bool(true) || tab.url?.scheme == "https", isHTTPOnly: arguments["http_only"] == .bool(true))
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             self.host.setCookies([cookie], for: tab.id) { done.resume() }
+        }
+        let stored = await allCookies(of: tab)
+        guard stored.contains(where: {
+            $0.domain.lowercased() == cookie.domain && $0.name == cookie.name && $0.path == cookie.path &&
+                $0.value == cookie.value && $0.isSecure == cookie.isSecure && $0.isHTTPOnly == cookie.isHTTPOnly
+        }) else {
+            return Outcome(result: AgentToolResult(status: .error, code: "cookieNotStored", text: "Arch could not verify the cookie in \(handle)."),
+                           site: AgentActivityEntry.site(of: tab.url!), decision: decision, ran: true)
         }
         return Outcome(result: AgentToolResult(status: .ok, text: "Stored the cookie \(name) for \(domain) in \(handle)'s Persona.", structured: ["tab": .string(handle), "name": .string(name), "domain": .string(domain)]),
                        site: AgentActivityEntry.site(of: tab.url!), step: "Set a cookie in \(handle)", shownStep: AgentCardText.tabName(tab).map { localized("Set a cookie in \($0)") } ?? localized("Set a cookie"), decision: decision)
@@ -172,7 +194,7 @@ extension AgentToolHost {
     static func cookie(_ cookie: EngineCookie, appliesTo host: String) -> Bool {
         var domain = cookie.domain.lowercased()
         if domain.hasPrefix(".") { domain.removeFirst() }
-        return !domain.isEmpty && (host == domain || host.hasSuffix("." + domain))
+        return !domain.isEmpty && (host == domain || (cookie.domain.hasPrefix(".") && host.hasSuffix("." + domain)))
     }
 
     /// Text cut to fit a result.

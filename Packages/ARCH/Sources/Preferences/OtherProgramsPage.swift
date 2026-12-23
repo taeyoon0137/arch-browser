@@ -293,6 +293,8 @@ struct AgentActivityPage: View {
     private static let listedEntries = 300
 
     var body: some View {
+        let clients = Set(activity.entries.map(\.clientName))
+        let sites = Set(activity.entries.compactMap(\.site))
         let entries = activity.entries.reversed().filter { entry in
             (clientFilter == nil || entry.clientName == clientFilter) && (siteFilter == nil || entry.site == siteFilter)
         }
@@ -301,12 +303,12 @@ struct AgentActivityPage: View {
             SettingsGroup {
                 Picker(localized("Program"), selection: $clientFilter) {
                     Text("All", bundle: .module).tag(String?.none)
-                    ForEach(Array(Set(activity.entries.map(\.clientName))).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
+                    ForEach(clients.sorted(), id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 .settingsAnchor("agentActivity.program")
                 Picker(localized("Site"), selection: $siteFilter) {
                     Text("All", bundle: .module).tag(String?.none)
-                    ForEach(Array(Set(activity.entries.compactMap(\.site))).sorted(), id: \.self) { Text($0).tag(Optional($0)) }
+                    ForEach(sites.sorted(), id: \.self) { Text($0).tag(Optional($0)) }
                 }
                 .settingsAnchor("agentActivity.site")
             }
@@ -335,11 +337,21 @@ struct AgentActivityPage: View {
                         Text("Showing the latest \(listed.count) of \(entries.count).", bundle: .module).font(.callout).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button(localized("Clear Activity")) { activity.clear() }
+                    Button(localized("Clear Activity")) {
+                        clientFilter = nil
+                        siteFilter = nil
+                        activity.clear()
+                    }
                         .disabled(activity.entries.isEmpty)
                 }
                 .settingsAnchor("agentActivity.clear")
             }
+        }
+        .onChange(of: clients) {
+            if let clientFilter, !clients.contains(clientFilter) { self.clientFilter = nil }
+        }
+        .onChange(of: sites) {
+            if let siteFilter, !sites.contains(siteFilter) { self.siteFilter = nil }
         }
     }
 
@@ -368,7 +380,12 @@ struct AgentActivityPage: View {
         case .toolCall:
             var parts = [entry.tool ?? localized("unknown tool")]
             if let site = entry.site { parts.append(site) }
-            if let rule = entry.rule { parts.append(localized("refused by \(rule)")) } else if let outcome = entry.outcome { parts.append(outcome) }
+            // Only the numbered rules, such as P13, have names a person can look up.
+            if let rule = entry.rule {
+                parts.append(rule.wholeMatch(of: #/P\d+/#) == nil ? AgentResultStatus.refused.word : localized("refused by \(rule)"))
+            } else if let outcome = entry.outcome {
+                parts.append(AgentResultStatus(rawValue: outcome)?.word ?? outcome)
+            }
             return parts.joined(separator: " \u{00B7} ")
         case .granted: return entry.decision == .approvedWithTouchID ? localized("Allowed with Touch ID or password") : localized("Allowed")
         case .firstUse: return localized("First use since Arch started")
@@ -379,8 +396,20 @@ struct AgentActivityPage: View {
         case .refusedPeer: return localized("Connection refused: \(entry.outcome ?? "")")
         case .agentRun:
             var parts = [localized("Agent run")]
-            if let model = entry.model { parts.append(model) }
-            if let rule = entry.rule { parts.append(localized("refused: \(rule)")) } else if let outcome = entry.outcome { parts.append(outcome) }
+            // The connection's ID comes first, which says nothing to a person.
+            if let model = entry.model { parts.append(model.split(separator: "/", maxSplits: 1).last.map(String.init) ?? model) }
+            if let rule = entry.rule {
+                parts.append(localized("refused: \(rule)"))
+            } else if let outcome = entry.outcome {
+                switch AgentRunResult.Status(rawValue: outcome) {
+                case .completed: parts.append(localized("Completed"))
+                case .failed: parts.append(localized("Failed"))
+                case .timedOut: parts.append(localized("Ran out of time"))
+                case .cancelled: parts.append(localized("Stopped"))
+                case .refused: parts.append(AgentResultStatus.refused.word)
+                case nil: parts.append(outcome)
+                }
+            }
             return parts.joined(separator: " \u{00B7} ")
         }
     }

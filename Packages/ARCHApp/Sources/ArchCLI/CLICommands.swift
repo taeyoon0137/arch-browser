@@ -86,13 +86,13 @@ enum CLICommands {
         AgentBundleLayout.currentExecutable().flatMap(AgentBundleLayout.containing(helper:))
     }
 
-    /// One sentence on standard error, after what standard output holds so far, so that the two keep their order in a pipe.
+    /// One sentence on standard error, after what standard output holds so far, so that the two keep their order in a pipe. A closed standard error loses the sentence and ends nothing.
     static func printError(_ message: String) {
         fflush(stdout)
-        FileHandle.standardError.write(Data((message + "\n").utf8))
+        try? FileHandle.standardError.write(contentsOf: Data((message + "\n").utf8))
     }
 
-    /// Text from a page or a model without the controls a terminal acts on: C0 and C1 controls other than a line feed and a tab, and the bidirectional overrides and isolates. JSON output escapes them itself.
+    /// Text from a page or a model without the controls a terminal acts on: C0 and C1 controls other than a line feed and a tab, and the bidirectional overrides and isolates. JSON output, which programs read, escapes the C0 controls and passes on the others.
     static func terminalSafe(_ text: String) -> String {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { scalar in
             switch scalar.value {
@@ -183,9 +183,19 @@ enum CLICommands {
                 return result.status == .ok ? .internalError : AgentExitCode(status: result.status)
             }
             let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current, formatOptions: [.withYear, .withMonth, .withDay, .withTime]).replacingOccurrences(of: ":", with: "")
-            let file = URL(fileURLWithPath: output ?? "arch-screenshot-\(stamp).jpg")
+            let base = "arch-screenshot-\(stamp)"
+            var file = URL(fileURLWithPath: output ?? "\(base).jpg")
             do {
-                try image.write(to: file, options: output == nil ? .withoutOverwriting : .atomic)
+                var suffix = 1
+                while true {
+                    do {
+                        try image.write(to: file, options: output == nil ? .withoutOverwriting : .atomic)
+                        break
+                    } catch CocoaError.fileWriteFileExists where output == nil {
+                        file = URL(fileURLWithPath: "\(base)-\(suffix).jpg")
+                        suffix += 1
+                    }
+                }
             } catch {
                 printError("The screenshot could not be written to \(file.path): \(error.localizedDescription)")
                 return .internalError
@@ -358,6 +368,7 @@ enum CLICommands {
             }
             if json {
                 if printJSON(try AgentJSON(encoding: summary)) != .done { return .internalError }
+                fflush(stdout)
             } else {
                 printError("Session \(summary.id.uuidString) in \(summary.place), \(summary.mode.title). Approvals happen in Arch.")
             }
@@ -367,6 +378,7 @@ enum CLICommands {
                       let event = try? params?.decode(as: AgentTaskEvent.self), event.session == summary.id else { continue }
                 if json {
                     if printJSON(try AgentJSON(encoding: event)) != .done { return .internalError }
+                    fflush(stdout)
                 } else {
                     switch event.kind {
                     case .text:
@@ -375,6 +387,7 @@ enum CLICommands {
                         atLineStart = event.text.hasSuffix("\n")
                     case .step:
                         print((atLineStart ? "" : "\n") + "[Arch] \(terminalSafe(event.text))")
+                        fflush(stdout)
                         atLineStart = true
                     case .notice:
                         printError(terminalSafe(event.text))
@@ -405,7 +418,7 @@ enum CLICommands {
                     if json { return printJSON(try AgentJSON(encoding: list)) }
                     if list.sessions.isEmpty { print("This client has started no agent sessions.") }
                     for session in list.sessions {
-                        print("\(session.id.uuidString)  \(session.title)\n  \(session.state) \u{00B7} \(session.mode.title) \u{00B7} \(session.place)\(session.model.map { " \u{00B7} \($0)" } ?? "")")
+                        print("\(session.id.uuidString)  \(terminalSafe(session.title))\n  \(session.state) \u{00B7} \(session.mode.title) \u{00B7} \(session.place)\(session.model.map { " \u{00B7} \($0)" } ?? "")")
                     }
                 case .stop(let id):
                     let stopped = try connection.call(AgentControlMethod.taskStop, params: AgentJSON(encoding: AgentSessionReference(session: id)))["stopped"] == .bool(true)
@@ -505,6 +518,9 @@ enum CLICommands {
             return .toolError
         }
         print("\(client.title) now starts arch-mcp when it uses Arch's tools.")
+        if client == .codex {
+            print("For longer approval waits, add tool_timeout_sec = \(AgentMCPConfiguration.codexToolTimeoutSeconds) under [mcp_servers.arch] in Codex's config.toml.")
+        }
         return .done
     }
 

@@ -5,6 +5,7 @@
 // Leading-slash requests reach the model as ordinary task text, including requests to use a user skill.
 import AgentControl
 import AI
+import ARCHEngine
 import Controls
 import SwiftUI
 
@@ -29,8 +30,10 @@ public struct AgentPanelActions {
     public var toggleConversations: (() -> Void)?
     /// The window's currently selected tab, including after the panel opened.
     public var currentTabID: (() -> UUID?)?
-    /// A tab's icon as the sidebar draws it, for the "@" list; nil, or nil for a tab, shows the sidebar's globe.
+    /// A tab's icon as the sidebar draws it, for the "@" list and the cards; nil, or nil for a tab, shows the sidebar's globe.
     public var tabIcon: ((UUID) -> AnyView?)?
+    /// An engine's mark, for the cards.
+    public var engineIcon: ((EngineKind) -> AnyView?)?
     /// The live page of the tab with this ID while `hand_to_user` hands it to the user in this window's agent panel, drawn inside its hand-off card as an output block; nil, or nil for a tab, draws none.
     public var handedPage: ((UUID) -> AnyView?)?
 
@@ -38,8 +41,9 @@ public struct AgentPanelActions {
                 openAISettings: @escaping () -> Void, signIn: @escaping (AIProviderID) -> Void,
                 openModelSettings: ((AgentModelSettingsPage) -> Void)? = nil, showReadTab: ((UUID) -> Void)? = nil, newTask: (() -> Void)? = nil,
                 toggleConversations: (() -> Void)? = nil, currentTabID: (() -> UUID?)? = nil, tabIcon: ((UUID) -> AnyView?)? = nil,
-                handedPage: ((UUID) -> AnyView?)? = nil) {
+                engineIcon: ((EngineKind) -> AnyView?)? = nil, handedPage: ((UUID) -> AnyView?)? = nil) {
         self.handedPage = handedPage
+        self.engineIcon = engineIcon
         self.currentTabID = currentTabID
         self.tabIcon = tabIcon
         self.newTask = newTask

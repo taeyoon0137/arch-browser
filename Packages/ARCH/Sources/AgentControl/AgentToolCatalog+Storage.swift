@@ -31,10 +31,10 @@ extension AgentToolCatalog {
         AgentTool("copy_cookies", .interacts, [.waitsForUser], "Copies the cookies a site receives, its subdomains' and its parent domains' domain cookies included, from one Persona to another, or to another site, whose domain then takes the site's place in each cookie's domain; a parent domain's cookie becomes a domain cookie of the other site. Cookies the target holds with the same name, domain, and path are replaced.", [
             site(required: true, "The site whose cookies are copied, such as example.com."),
             AgentToolParameter("to_site", .string, "The site the cookies go to; the same site when absent."),
-            AgentToolParameter("from_persona", .string, "The Persona the cookies come from, among those the session's tab range reaches; the session's own when absent."),
-            AgentToolParameter("to_persona", .string, "The Persona the cookies go to, among those the session's tab range reaches; the session's own when absent."),
+            AgentToolParameter("from_persona", .string, "The Persona the cookies come from, by unique name or ID from list_personas. Defaults to the session's own store."),
+            AgentToolParameter("to_persona", .string, "The Persona the cookies go to, by unique name or ID from list_personas. Defaults to the session's own store."),
         ]),
-        AgentTool("export_cookies", .reads, [.waitsForUser], "Returns a Persona's cookies, for one site or all, as a JSON array of objects with name, value, domain, path, expires (ISO 8601 or null), secure, httpOnly, and sameSite, which import_cookies reads. With path, it also writes the JSON to that file, which the mode decides as a change.", [
+        AgentTool("export_cookies", .reads, [.waitsForUser, .mayWrite], "Returns a Persona's cookies, for one site or all, as a JSON array of objects with name, value, domain, path, expires (ISO 8601 or null), secure, httpOnly, and sameSite, which import_cookies reads. With path, it also writes the JSON to that file, which the mode decides as a change.", [
             site(required: false), AgentToolParameter("path", .string, "A file to write the JSON to; ~ stands for the home folder."), persona(),
         ]),
         AgentTool("import_cookies", .interacts, [.waitsForUser], "Stores cookies from JSON in a Persona: an array of objects with name, value, and domain, and optionally path, expires (ISO 8601 or seconds since 1970) or expirationDate (seconds), secure, httpOnly, and sameSite, as export_cookies and common cookie exports write them. Cookies with the same name, domain, and path are replaced. Give json or path.", [

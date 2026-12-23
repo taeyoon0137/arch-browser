@@ -126,13 +126,22 @@ extension AgentService {
                     outcome = await AgentToolHost.watchEvents(call.arguments, buffer: outsidePrograms.buffer(for: access.grant.id))
                 }
             } else {
-                let result = await outsideRun(call.arguments, for: access.grant, identity: access.grant.client, run: UUID(), plugin: access)
+                let runID = UUID()
+                let result = await outsideRun(call.arguments, for: access.grant, identity: access.grant.client, run: runID, plugin: access)
                 let fields = Self.json(of: result) { access.state.handles.tabs.handle(for: $0) }
-                outcome = AgentToolHost.Outcome(result: AgentToolResult(status: result.status == .refused ? .refused : result.status == .cancelled ? .denied : .ok,
+                let status: AgentResultStatus = switch result.status {
+                case .completed: .ok
+                case .failed: .error
+                case .timedOut: .timeout
+                case .cancelled: .denied
+                case .refused: .refused
+                }
+                outcome = AgentToolHost.Outcome(result: AgentToolResult(status: status,
                                                                        code: result.code, text: result.message ?? result.status.rawValue, structured: fields))
                 if access.isCurrent() { activity.record(AgentActivityEntry(date: dependencies.now(), event: .agentRun, grantID: access.grant.id,
                                                   clientName: access.grant.client.displayName, personaID: access.privateSessionID == nil ? access.record.personaID : nil,
-                                                  decision: result.status == .refused ? .refused : .auto, outcome: result.status.rawValue), persisted: access.privateSessionID == nil) }
+                                                  decision: result.status == .refused ? .refused : .auto, rule: result.status == .refused ? result.code : nil, outcome: result.status.rawValue,
+                                                  model: result.model.map { "\($0.provider.rawValue)/\($0.model)" }, runID: runID), persisted: access.privateSessionID == nil) }
             }
             box.finish(access.isCurrent() && !Task.isCancelled ? outcome : AgentToolHost.ended)
         }

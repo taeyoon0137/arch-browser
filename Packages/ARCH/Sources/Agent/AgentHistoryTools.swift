@@ -107,6 +107,16 @@ extension AgentToolHost {
             }
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
             if name == "delete_history_entry", let url = arguments["url"]?.stringValue.flatMap(URL.init(string:)) {
+                var offset = 0
+                while true {
+                    let entries = await history.historyEntries(inPersona: persona.id, matching: url.absoluteString, limit: 200, offset: offset)
+                    guard !Task.isCancelled, client.isCurrent, allowedPersonas(for: client).contains(where: { $0.id == persona.id }) else { return Self.ended }
+                    if entries.contains(where: { $0.url.absoluteString == url.absoluteString }) { break }
+                    guard entries.count == 200 else {
+                        return Outcome(result: AgentToolResult(status: .error, code: "notFound", text: "No history entry has that exact address."), step: sentence, shownStep: shown, decision: decision)
+                    }
+                    offset += entries.count
+                }
                 history.removeHistory(url, inPersona: persona.id)
             } else {
                 history.clearHistory(arguments["range"]?.stringValue ?? "", inPersona: persona.id)
@@ -153,7 +163,7 @@ extension AgentToolHost {
             guard !Task.isCancelled, client.isCurrent else { return Self.ended }
             if let entry, let action {
                 if let problem = history.controlDownload(entry.id, action) {
-                    return Outcome(result: AgentToolResult(status: .refused, code: "notChanged", text: "Arch could not do it: \(problem)"), decision: decision)
+                    return Outcome(result: AgentToolResult(status: .refused, code: "notChanged", text: "Arch could not do it: \(problem)"), step: sentence, shownStep: shown, decision: decision)
                 }
                 return Outcome(result: AgentToolResult(status: .ok, text: "Done: \(action.rawValue) on \u{201C}\(Self.oneLine(entry.name))\u{201D}."), step: sentence, shownStep: shown, decision: decision)
             }
@@ -170,7 +180,7 @@ extension AgentToolHost {
         let limit = arguments["limit"].flatMap(Self.integer) ?? 50
         let offset = arguments["offset"].flatMap(Self.integer) ?? 0
         let entries = await history.historyEntries(inPersona: persona.id, matching: query, limit: limit, offset: offset)
-        guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        guard !Task.isCancelled, client.isCurrent, allowedPersonas(for: client).contains(where: { $0.id == persona.id }) else { return Self.ended }
         let formatter = ISO8601DateFormatter()
         var lines: [String] = []
         var rows: [AgentJSON] = []
@@ -180,10 +190,19 @@ extension AgentToolHost {
             rows.append(["url": .string(entry.url.absoluteString), "title": .string(entry.title), "visits": .number(Double(entry.visitCount)), "lastVisit": .string(time)])
         }
         let matching = query.isEmpty ? "" : " matching \u{201C}\(query)\u{201D}"
-        var summary = entries.isEmpty ? "No history pages\(matching) in \u{201C}\(persona.name)\u{201D} from offset \(offset)."
-            : "History of \u{201C}\(persona.name)\u{201D}\(matching), pages \(offset) to \(offset + entries.count - 1), newest first."
-        if entries.count == limit { summary += " More may follow: call read_history with offset \(offset + limit)." }
-        let list = Self.fitted(summary, lines.isEmpty ? [] : [AgentUntrusted.wrap(lines.joined(separator: "\n"), url: nil)], rows, noun: "history page")
+        let wrapped = lines.map { AgentUntrusted.wrap($0, url: nil) }
+        let title = "History of \u{201C}\(persona.name)\u{201D}\(matching)"
+        func summary(_ count: Int, more: Bool) -> String {
+            guard !entries.isEmpty else { return "No history pages\(matching) in \u{201C}\(persona.name)\u{201D} from offset \(offset)." }
+            let text = "\(title), pages \(offset) to \(offset + count - 1), newest first."
+            return more ? text + " More may follow: call read_history with offset \(offset + count)." : text
+        }
+        // Reserve the continuation line before fitting rows so the final offset always fits.
+        let header = summary(entries.count, more: true)
+        var list = Self.fitted(header, wrapped, rows, noun: "history page")
+        let count = list.rows.count
+        guard count > 0 || entries.isEmpty else { return Self.error("resultTooLarge", "The history entry exceeds the result size.") }
+        list.text = summary(count, more: count < entries.count || entries.count == limit) + String(list.text.dropFirst(header.count))
         var structured: [String: AgentJSON] = ["persona": .string(persona.name), "offset": .number(Double(offset)), "pages": .array(list.rows)]
         if let limits = list.limits { structured["limits"] = limits }
         return Outcome(result: AgentToolResult(status: .ok, text: list.text, structured: .object(structured)))
@@ -211,7 +230,7 @@ extension AgentToolHost {
                          "persona": .string(persona), "actions": .array(download.actions.map(AgentJSON.string))])
         }
         let summary = downloads.count == 1 ? "1 download." : "\(downloads.count) downloads."
-        let list = Self.fitted(summary, [AgentUntrusted.wrap(lines.joined(separator: "\n"), url: nil)], rows, noun: "download")
+        let list = Self.fitted(summary, lines.map { AgentUntrusted.wrap($0, url: nil) }, rows, noun: "download")
         var structured: [String: AgentJSON] = ["downloads": .array(list.rows)]
         if let limits = list.limits { structured["limits"] = limits }
         return AgentToolResult(status: .ok, text: list.text, structured: .object(structured))

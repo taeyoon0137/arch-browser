@@ -56,8 +56,6 @@ import Foundation
     var connectionID: UUID?
     /// The call's request ID on its connection, which a client's `tools/cancel` names.
     var callID: Int?
-    /// Deny and Stop: the service disconnects the client, or stops the session's turn, by the owner's ID.
-    var stopClient: ((UUID) -> Void)?
     var acting: AgentActingState?
     /// Keeps the Mac awake for `set_keep_awake` (`AgentKeepAwake.swift`).
     var keepAwake: AgentKeepAwake?
@@ -95,7 +93,7 @@ import Foundation
         var decision: AgentActivityEntry.Decision?
         /// For `approvalPending`, the call that goes on, whose outcome the service records when it comes.
         var waitingCall: AgentCallBox?
-        /// Whether the call changed something, even when it then failed, such as a provider saved whose key the Keychain refused; such a result stays when the turn ends.
+        /// Whether the call did something, even when it then failed, such as a script that started before its page went away; such a result stays when the turn ends.
         var ran = false
         /// Runs once the caller has recorded the outcome, such as Relaunch, which quits Arch.
         var afterRecord: (@MainActor () -> Void)?
@@ -171,7 +169,7 @@ import Foundation
         return outcome
     }
 
-    /// The answer of a call that the client's work ending cancelled: Stop, Deny and Stop, Stop All Agents, a revocation, expiry, or its connection's close. Such a call runs no further step and opens no card.
+    /// The answer of a call that the client's work ending cancelled: Stop, Stop All Agents, a revocation, expiry, or its connection's close. Such a call runs no further step and opens no card.
     static var ended: Outcome {
         Outcome(result: AgentToolResult(status: .denied, code: "ended", text: "The client's work in Arch ended, so the step did not run."))
     }
@@ -254,7 +252,7 @@ import Foundation
         case "answer_sign_in": return await answerSignIn(arguments, client, state: state, box: box)
         case "answer_dialog": return await answerDialog(arguments, client, state: state, box: box)
         case "list_files": return listFiles(arguments)
-        case "read_file": return readFile(arguments)
+        case "read_file": return await readFile(arguments, client)
         case "write_file": return await writeFile(arguments, client, box: box)
         case "run_command": return await runCommand(arguments, client, box: box)
         case "install_plugin": return await installPlugin(arguments, client, box: box)
@@ -309,8 +307,15 @@ import Foundation
                 guard case .number(let number) = value, Int(exactly: number) != nil else { return "\(parameter.name) must be a whole number representable by this Mac." }
                 if let minimum = parameter.minimum, number < Double(minimum) { return "\(parameter.name) must be at least \(minimum)." }
                 if let maximum = parameter.maximum, number > Double(maximum) { return "\(parameter.name) must be at most \(maximum)." }
-            case .list:
+            case .list(let choices):
                 guard case .array(let items) = value, !items.isEmpty, items.allSatisfy({ $0.stringValue != nil }) else { return "\(parameter.name) must be a list of text." }
+                if let choices {
+                    for var item in items.compactMap(\.stringValue) {
+                        if parameter.name == "weekdays" { item = item.lowercased() }
+                        if parameter.name == "tab_kinds", item == "smallWindow" { item = "small-window" }
+                        guard choices.contains(item) else { return "\(parameter.name) must contain only \(choices.joined(separator: ", "))." }
+                    }
+                }
             }
             if let pattern = parameter.pattern, let text = value.stringValue, text.range(of: pattern, options: .regularExpression) == nil {
                 return "\(parameter.name) must look like t1."
@@ -384,7 +389,10 @@ import Foundation
         let persona = personaName(of: client)
         let summary = client.grantScope != nil ? "This grant allows \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
             : spaces.isEmpty ? "The \(persona) Persona has no spaces." : "The \(persona) Persona has \(spaces.count == 1 ? "1 space" : "\(spaces.count) spaces")."
-        return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["spaces": .array(rows)])
+        let list = Self.fitted(summary, lines, rows, noun: "space")
+        var structured: [String: AgentJSON] = ["spaces": .array(list.rows)]
+        if let limits = list.limits { structured["limits"] = limits }
+        return AgentToolResult(status: .ok, text: list.text, structured: .object(structured))
     }
 
     /// The client's agent tabs, or the tabs the user shared, in sidebar order.
@@ -588,7 +596,7 @@ import Foundation
         }
         var address: URL?
         if case .load(let url) = navigation { address = url }
-        var outcome = await finishLoad(of: tab.id, handle: handle, load: load, client, state: state, box: box, since: before, opened: false,
+        var outcome = await finishLoad(of: tab.id, handle: handle, load: load, client, state: state, box: box, since: before, originalDocument: tab.agentOwnerID == client.id ? nil : tab.documentID, opened: false,
                                        history: navigation == .back || navigation == .forward, address: address, decision: decision)
         if case .load(let url) = navigation { outcome.site = AgentActivityEntry.site(of: url) }
         return outcome
@@ -598,7 +606,7 @@ import Foundation
     static let askedHopsPerCall = 3
 
     /// Waits for the load a call started and answers with it, with the user's decision when a card asked. A sign-in the tab asks for meanwhile ends the wait at once, and the answer names the address that waits for it: `address`, the one the call loads, or else the tab's. A redirect hop of an in-app session's written address (`load`) that the scope stopped (`heldHops`) asks the user with the hop's full address; Allow adds it to the scope and loads it as a written address's navigation of its own, and any other answer ends the call without it. Once the call ends, a hop of its navigation that the scope stops is refused.
-    private func finishLoad(of tabID: UUID, handle: String, load: UUID?, _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox, since start: AgentTabActivity, opened: Bool,
+    private func finishLoad(of tabID: UUID, handle: String, load: UUID?, _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox, since start: AgentTabActivity, originalDocument: UUID? = nil, opened: Bool,
                             history: Bool = false, address: URL? = nil, decision: AgentActivityEntry.Decision? = nil) async -> Outcome {
         var before = start
         var asked = 0
@@ -608,11 +616,11 @@ import Foundation
         defer { if let load { state.stopAwaiting(load, in: tabID) } }
         while true {
             let activity = beginActing(on: tabID)
-            let loaded = await waitForLoad(of: tabID, load: load, client, state: state, since: before)
+            let loaded = await waitForLoad(of: tabID, load: load, client, state: state, since: before, originalDocument: originalDocument)
             acting?.finish(activity)
             if Task.isCancelled { return Self.ended }
             guard let current = load, let question = state.takeHeldHop(of: current, in: tabID) else {
-                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history, address: address)
+                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, originalDocument: originalDocument, didLoad: loaded, opened: opened, history: history, address: address)
                 outcome.decision = decision
                 return outcome
             }
@@ -624,7 +632,7 @@ import Foundation
             }
             asked += 1
             guard let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == client.id, isInScope(tab, client) else {
-                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, didLoad: loaded, opened: opened, history: history, address: address)
+                var outcome = loadOutcome(of: tabID, handle: handle, client, state: state, since: before, originalDocument: originalDocument, didLoad: loaded, opened: opened, history: history, address: address)
                 outcome.decision = decision
                 return outcome
             }
@@ -654,11 +662,8 @@ import Foundation
         let place = handle.map { "in \($0)" } ?? "in a new agent tab"
         // A hop asks only when it leaves the scope; its address may be one a page showed.
         let action = isHop ? "Follow a redirect \(place) to a site outside the session's scope" : "Open an address \(place)"
-        var offers = AgentApproval.offers(for: ask)
-        // Take Over needs a tab to show.
-        if tab == nil { offers.removeAll { $0 == .takeOver } }
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: ask.rules, isSensitive: ask.isSensitive,
-                                 offers: offers, action: action, tabID: tab?.id, tabHandle: handle, site: question.url.host?.lowercased(), exactText: question.url.absoluteString,
+                                 offers: AgentApproval.offers(for: ask), action: action, tabID: tab?.id, tabHandle: handle, site: question.url.host?.lowercased(), exactText: question.url.absoluteString,
                                  connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.displayAction = AgentCardText.address(handle: handle, isHop: isHop)
         card.exactTextNote = question.sentence
@@ -681,7 +686,7 @@ import Foundation
             return Outcome(result: AgentToolResult(status: .refused, code: AgentPolicy.readOnlyCode, text: "Read Only does not show \(address) in the user's window."))
         case .asks:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
-                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: "Show \(address) in the front window", tabID: nil, tabHandle: nil,
+                                     offers: [.allowOnce, .deny, .reply("")], action: "Show \(address) in the front window", tabID: nil, tabHandle: nil,
                                      site: nil, connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = localized("Show \(address) in the front window")
             card.modeDecides = AgentModeVerdict.standard
@@ -726,18 +731,22 @@ import Foundation
     }
 
     /// Waits until the tab's main frame finishes a document, the tab stops loading, it asks for an HTTP sign-in, which holds the load until someone answers, the scope stops a hop of `load`, or it closes or leaves the client, at most `loadWait`, and says whether one of them happened.
-    private func waitForLoad(of tabID: UUID, load: UUID?, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity) async -> Bool {
-        await Self.poll(for: loadWait) {
+    private func waitForLoad(of tabID: UUID, load: UUID?, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity, originalDocument: UUID?) async -> Bool {
+        var sawLoading = false
+        return await Self.poll(for: loadWait) {
             let activity = state.activity(of: tabID)
             let isHeld = load != nil && state.heldHops[tabID]?.loadID == load
             if activity.documents > before.documents || activity.stops > before.stops || activity.signIns > before.signIns || activity.isGone || isHeld { return true }
             guard let tab = host.tabs(withIDs: [tabID]).first else { return true }
-            return !client.isCurrent || !mayNavigate(tab, client, state: state) || !isInScope(tab, client) || (tab.agentOwnerID != client.id && !tab.isLoading)
+            if !mayNavigate(tab, client, state: state) || !isInScope(tab, client) { return true }
+            guard let originalDocument else { return false }
+            if tab.isLoading { sawLoading = true }
+            return !tab.isLoading && (sawLoading || tab.documentID != originalDocument)
         }
     }
 
     /// The result of a load the call waited for: refused when the tab left the client, that a sign-in holds the load at `address`, or else at the tab's address, when the tab asked for one, an error when no new document came, and otherwise the address and the title.
-    private func loadOutcome(of tabID: UUID, handle: String, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity, didLoad: Bool, opened: Bool, history: Bool = false,
+    private func loadOutcome(of tabID: UUID, handle: String, _ client: AgentToolClient, state: AgentGrantState, since before: AgentTabActivity, originalDocument: UUID?, didLoad: Bool, opened: Bool, history: Bool = false,
                              address pending: URL? = nil) -> Outcome {
         let activity = state.activity(of: tabID)
         guard let tab = host.tabs(withIDs: [tabID]).first else {
@@ -763,10 +772,10 @@ import Foundation
             structured["pendingUrl"] = .string(waiting)
             return Outcome(result: AgentToolResult(status: .ok, text: "\(opened ? "Opened \(handle) in the background. A sign-in waits there" : "A sign-in waits in \(handle)") before \(waiting) loads: it asks for a user name and password. \(answer)",
                                                    structured: .object(structured)), reportedTabID: tabID)
-        } else if !didLoad {
+        } else if !didLoad && (originalDocument == nil || tab.isLoading) {
             status = .ok
             text = "\(handle) is still loading \(address) after \(Self.seconds(loadWait)). Call wait_for with load to wait longer."
-        } else if activity.documents == before.documents, !tab.isLoading, !history {
+        } else if activity.documents == before.documents, originalDocument == nil || originalDocument == tab.documentID, !tab.isLoading, !history {
             status = .error
             text = "\(handle) did not load a new document; it shows \(address)."
         } else {
@@ -813,7 +822,7 @@ import Foundation
             return .value(nil)
         case .askBeforeActing, .actInAgentTabs:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .step, rules: [], isSensitive: false,
-                                     offers: [.allowOnce, .deny, .denyAndStop, .reply("")], action: sentence, tabID: tab.id, tabHandle: handle,
+                                     offers: [.allowOnce, .deny, .reply("")], action: sentence, tabID: tab.id, tabHandle: handle,
                                      site: tab.url?.host?.lowercased(), connectionID: connectionID, createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
             card.displayAction = shown
             // As above: Act in Agent Tabs runs it without asking unless it needs a tab the user has not given for acting.
@@ -1055,7 +1064,7 @@ import Foundation
             rows.append(["name": .string(name), "completedBytes": .number(Double(download.completedBytes)), "totalBytes": .number(Double(download.totalBytes)), "state": .string(download.state.rawValue)])
             lines.append("\(name)  \(size)  \(download.state.rawValue)")
         }
-        let summary = downloads.isEmpty ? "No downloads. A download from an agent tab starts only after the user allows it in Arch." : "\(downloads.count == 1 ? "1 download" : "\(downloads.count) downloads")."
+        let summary = downloads.isEmpty ? "No downloads." : "\(downloads.count == 1 ? "1 download" : "\(downloads.count) downloads")."
         let list = Self.fitted(summary, lines, rows, noun: "download")
         var structured: [String: AgentJSON] = ["downloads": .array(list.rows)]
         if let limits = list.limits { structured["limits"] = limits }
@@ -1508,6 +1517,7 @@ import Foundation
             case .outOfRange: "your tab range no longer reaches \(handle)"
             case .extensionOff: "its extension was turned off or removed"
             case .tabClosed: "\(handle), the tab its action ran on, closed"
+            case .actionRanAgain: "the user or another session ran its extension's action on \(handle) again"
             }
             line = "Arch closed the extension popup \(popup), since \(why)."
         case .decided(let sentence):
@@ -1661,7 +1671,7 @@ import Foundation
         }
         let action = tool == "navigate" ? "Navigate this tab" : tool == "close_tab" ? "Close this tab" : "Rename this tab"
         var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: false, kind: .step, isSensitive: false,
-                                 offers: [.allowOnce, .deny, .denyAndStop], action: NSLocalizedString(action, bundle: host.grantLocalizationBundle, comment: ""),
+                                 offers: [.allowOnce, .deny], action: NSLocalizedString(action, bundle: host.grantLocalizationBundle, comment: ""),
                                  tabID: tab.id, site: tab.url?.host, exactText: arguments["url"]?.stringValue ?? arguments["action"]?.stringValue ?? arguments["name"]?.stringValue,
                                  createdAt: now(), deadline: now().addingTimeInterval(approvalWindow))
         card.documentID = tab.documentID
@@ -1942,7 +1952,10 @@ extension AgentToolHost {
             : client.grantScope != nil ? "This grant allows \(count)."
             : client.tabRange == .allPersonas ? "This session reaches every Persona: \(personas.count == 1 ? "1 Persona" : "\(personas.count) Personas") with \(count)."
             : spaces.isEmpty ? "The \(persona) Persona has no spaces." : "The \(persona) Persona has \(count)."
-        return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["spaces": .array(rows)])
+        let list = Self.fitted(summary, lines, rows, noun: "space")
+        var structured: [String: AgentJSON] = ["spaces": .array(list.rows)]
+        if let limits = list.limits { structured["limits"] = limits }
+        return AgentToolResult(status: .ok, text: list.text, structured: .object(structured))
     }
 
     /// The session's agent tabs, or the tabs the user shared, in sidebar order.
@@ -1957,7 +1970,7 @@ extension AgentToolHost {
             var row: [String: AgentJSON] = ["handle": .string(handle), "viewed": .bool(tab.id == viewedID)]
             var line = handle + (tab.id == viewedID ? "  viewed by the user" : "")
             let reduced = tab.url.map(AgentAddress.reduced)
-            let title = AgentUntrusted.wrap(Self.reducedName(tab.title, url: tab.url), url: tab.url)
+            let title = Self.pageName(tab.title, url: tab.url)
             row["title"] = .string(title)
             if shared {
                 row["host"] = tab.url?.host.map(AgentJSON.string) ?? .null
@@ -1978,7 +1991,10 @@ extension AgentToolHost {
         case 1: summary = "1 \(kind) tab."
         default: summary = "\(tabs.count) \(kind) tabs."
         }
-        return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["scope": .string(kind), "tabs": .array(rows)])
+        let list = Self.fitted(summary, lines, rows, noun: "tab")
+        var structured: [String: AgentJSON] = ["scope": .string(kind), "tabs": .array(list.rows)]
+        if let limits = list.limits { structured["limits"] = limits }
+        return AgentToolResult(status: .ok, text: list.text, structured: .object(structured))
     }
 
     /// Every tab the session's tab range or the grant reaches, the user's and the agent's, with a handle each; the user's tabs become readable to the client without sharing.
@@ -1996,7 +2012,7 @@ extension AgentToolHost {
             if isUsers { handles.listedUserTabIDs.insert(tab.id) }
             var row: [String: AgentJSON] = ["handle": .string(handle), "owner": .string(isUsers ? "user" : "agent"), "viewed": .bool(tab.id == viewedID)]
             var line = "\(handle)  \(isUsers ? "user" : "agent")\(tab.id == viewedID ? "  viewed by the user" : "")"
-            let title = AgentUntrusted.wrap(Self.reducedName(tab.title, url: tab.url), url: tab.url)
+            let title = Self.pageName(tab.title, url: tab.url)
             let address = tab.url.map { AgentAddress.reduced($0).absoluteString }
             row["title"] = .string(title)
             row["url"] = address.map(AgentJSON.string) ?? .null
@@ -2008,7 +2024,10 @@ extension AgentToolHost {
         let range = client.privateSessionID == nil ? persona : "its private window and \(client.tabRange == .space ? "its space" : persona)"
         let reach = client.session == nil ? "the grant's Personas and spaces" : "the session's tab range (\(range))"
         let summary = "\(tabs.count) tabs in \(reach). Read any of them with snapshot, read_text, screenshot, read_cookies, or wait_for; \(client.level == .alwaysAllow ? "act in any of them without asking" : "to act in one of the user's tabs, call request_tab with access act")."
-        return AgentToolResult(status: .ok, text: ([summary] + lines).joined(separator: "\n"), structured: ["scope": "all", "tabs": .array(rows)])
+        let list = Self.fitted(summary, lines, rows, noun: "tab")
+        var structured: [String: AgentJSON] = ["scope": "all", "tabs": .array(list.rows)]
+        if let limits = list.limits { structured["limits"] = limits }
+        return AgentToolResult(status: .ok, text: list.text, structured: .object(structured))
     }
 
 }

@@ -223,6 +223,15 @@ enum EngineLogo {
     }
 
     static let logoHeight = SiteSettingsMetrics.scaled(14)
+
+    /// An engine's mark beside its name in 12-point text, as an agent's card shows it.
+    @MainActor @ViewBuilder static func mark(_ engine: EngineKind) -> some View {
+        if let logo = image(engine) {
+            Image(nsImage: logo).resizable().aspectRatio(contentMode: .fit).frame(height: 12)
+        } else if let symbol = symbol(engine) {
+            Image(systemName: symbol).font(.system(size: 12, weight: .medium))
+        }
+    }
 }
 
 /// A setting's row: a filled circle with its symbol on the leading side, in neutral roles only: a light circle with a dark symbol while the setting is on, as a selected tab, and the hover fill with the secondary color while it is off, then the setting's name in the task title's type over its current choice in secondary body text. The whole row is the control: it opens a menu of `menu`, usually an inline picker that checks the choice, with any note on the choices, and takes the row hover fill under the pointer. `help` shows as its tooltip and is VoiceOver's hint; VoiceOver reads the name and the choice as one element. Engine and Engine for New Tabs show the engine's mark in the circle in place of a symbol (`EngineLogo`).

@@ -8,16 +8,37 @@ import Foundation
     static let titleLimit = 60
 
     /// A tab's title in quotes, cut at `titleLimit` characters, or nil when it has none. Sentences the user reads name a tab by it, never by the handle agents use.
-    static func tabTitle(_ tab: AgentTabInfo?) -> String? {
-        guard let title = tab?.title.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+    static func tabTitle(_ tab: AgentTabInfo?) -> String? { tab.flatMap { quotedTitle($0.title) } }
+
+    /// A title in quotes, cut at `titleLimit` characters, or nil when it is empty.
+    static func quotedTitle(_ title: String) -> String? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return nil }
         let cut = title.count > titleLimit ? String(title.prefix(titleLimit - 1)) + "\u{2026}" : title
         return "\u{201C}\(AgentToolHost.quoted(cut))\u{201D}"
     }
 
+    /// A tab as a card's detail names it (`AgentCardDetail`): its title on one line, without the quotes a sentence needs, or its site when it has no title.
+    static func rowName(title: String, url: URL?) -> String? {
+        let title = AgentToolHost.oneLine(title).trimmingCharacters(in: .whitespaces)
+        return title.isEmpty ? site(of: url) : title
+    }
+
+    static func rowName(_ tab: AgentTabInfo?) -> String? { tab.flatMap { rowName(title: $0.title, url: $0.url) } }
+
     /// A tab as a sentence names it: its title in quotes, or its host when it has no title; nil when it has neither.
     static func tabName(_ tab: AgentTabInfo?) -> String? {
-        tabTitle(tab) ?? tab?.url?.host?.lowercased()
+        tabTitle(tab) ?? site(of: tab?.url)
     }
+
+    /// Whether the address is a page of an extension, which has only the extension's identifier where a site has its host.
+    static func isExtensionPage(_ url: URL?) -> Bool { url?.scheme?.lowercased().hasSuffix("-extension") == true }
+
+    /// A page's site as sentences name it; nil for an extension's page.
+    static func site(of url: URL?) -> String? { isExtensionPage(url) ? nil : url.flatMap(AgentActivityEntry.site(of:)) }
+
+    /// Where a step happens: the page's site, or an extension's page by its title.
+    static func place(of tab: AgentTabInfo) -> String? { isExtensionPage(tab.url) ? tabTitle(tab) : site(of: tab.url) }
 
     /// A card's sentence with each mention of the tab's handle, such as `t3`, replaced by the tab's name; unchanged when the tab has no name. A mention is the handle on its own: a Korean particle may follow it, but not a letter or digit of a longer word or a file name's extension, and quoted page text such as a file name keeps it.
     static func naming(_ text: String, handle: String?, tab: AgentTabInfo?) -> String {
@@ -39,7 +60,17 @@ import Foundation
     /// An element as the card names it: its name in quotes whose closing quote inside is doubled, its role, or the page.
     static func element(_ facts: AgentElementFacts?) -> String {
         guard let facts else { return localized("the page") }
-        return facts.name.isEmpty ? facts.role : "\u{201C}\(AgentToolHost.quoted(facts.name))\u{201D}"
+        if facts.name.isEmpty {
+            switch facts.role.lowercased() {
+            case "button": return localized("button")
+            case "link", "a": return localized("link")
+            case "textbox", "textarea": return localized("text field")
+            case "checkbox": return localized("checkbox")
+            case "combobox", "select": return localized("menu")
+            default: return localized("control")
+            }
+        }
+        return "\u{201C}\(AgentToolHost.quoted(facts.name))\u{201D}"
     }
 
     /// A page step: click, type, press, select, scroll, or hover, with its site and whether it submits the form.
@@ -200,4 +231,34 @@ import Foundation
         let place = spaces.isEmpty ? localized("your spaces") : spaces.joined(separator: ", ")
         return readOnly ? localized("See the tabs, folders, and pinned tabs of your sidebar in \(place)") : localized("See and organize your tabs, folders, spaces, and pinned tabs in \(place)")
     }
+}
+
+/// The details that an icon names, so that a card shows several of them on one line.
+@MainActor extension AgentCardDetail {
+    static func tab(_ tab: AgentTabInfo?) -> AgentCardDetail? {
+        tab.flatMap { .tab(title: $0.title, url: $0.url, id: $0.id) }
+    }
+
+    /// A page by its title or site, with the icon of the open tab that has it.
+    static func tab(title: String, url: URL?, id: UUID? = nil) -> AgentCardDetail? {
+        AgentCardDetail(localized("Tab"), AgentCardText.rowName(title: title, url: url), icon: .tab(id))
+    }
+
+    static func space(_ name: String?) -> AgentCardDetail? { AgentCardDetail(localized("Space"), name, icon: .symbol("square.on.square")) }
+
+    static func window(_ name: String?) -> AgentCardDetail? { AgentCardDetail(localized("Window"), name, icon: .symbol("macwindow")) }
+
+    static func folder(_ name: String?) -> AgentCardDetail? { AgentCardDetail(localized("Folder"), name, icon: .symbol("folder")) }
+
+    static func site(_ host: String?) -> AgentCardDetail? { AgentCardDetail(localized("Site"), host, icon: .symbol("globe")) }
+
+    static func engine(_ engine: EngineKind) -> AgentCardDetail? {
+        AgentCardDetail(localized("Engine"), engine == .webKit ? "WebKit" : "Chromium", icon: .engine(engine))
+    }
+
+    /// Where the step puts what the card names before it.
+    static func destination(_ place: String?) -> AgentCardDetail? { AgentCardDetail(localized("Move To"), place, icon: .symbol("arrow.right")) }
+
+    /// What the step sets.
+    static func newValue(_ value: String?) -> AgentCardDetail? { AgentCardDetail(localized("New Value"), value, icon: .symbol("arrow.right")) }
 }

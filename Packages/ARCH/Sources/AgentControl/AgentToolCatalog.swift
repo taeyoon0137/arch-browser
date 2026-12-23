@@ -103,8 +103,10 @@ public struct AgentTool: Sendable {
         public static let allowedInReadOnly = Traits(rawValue: 1 << 1)
         /// Needs the history scope of a grant or the in-app setting (`search_history`).
         public static let needsHistoryScope = Traits(rawValue: 1 << 2)
-        /// Removes something the agent had (`close_tab`), which the MCP annotations mark as destructive.
+        /// May remove or replace data.
         public static let destructive = Traits(rawValue: 1 << 3)
+        /// A read-class tool that can also make a change.
+        static let mayWrite = Traits(rawValue: 1 << 4)
     }
 
     /// 1 to 64 characters from `a-z`, `0-9`, and `_`, valid for MCP, `AITool`, and both CLIs.
@@ -138,10 +140,10 @@ public struct AgentTool: Sendable {
         return .object(schema)
     }
 
-    /// MCP's tool annotations: `readOnlyHint` for class R, `openWorldHint` for N and I, and `destructiveHint` for `close_tab`, each written out, since MCP's defaults for a missing hint are the opposite for the last two. Arch does not rely on a client honoring them.
+    /// MCP hints describe possible effects independently of Arch's access rules. Arch does not rely on a client honoring them.
     public var annotations: AgentJSON {
         [
-            "readOnlyHint": .bool(toolClass == .reads),
+            "readOnlyHint": .bool(toolClass == .reads && !traits.contains(.mayWrite)),
             "destructiveHint": .bool(traits.contains(.destructive)),
             "openWorldHint": .bool(toolClass == .navigates || toolClass == .interacts),
         ]
@@ -326,19 +328,19 @@ public enum AgentToolCatalog {
             AgentToolParameter("path", .string, required: true, "A file's path; ~ stands for the home folder."),
             AgentToolParameter("offset", .integer, "The character to start from; 0 by default.", minimum: 0),
         ]),
-        AgentTool("write_file", .interacts, [], "Writes text to a file on this Mac, replacing it or, with append, adding to its end, and creates the folders on its path. Act in Agent Tabs and Always Allow write without asking, Ask Before Acting asks the user, and Read Only does not offer it.", [
+        AgentTool("write_file", .interacts, [.destructive], "Writes text to a file on this Mac, replacing it or, with append, adding to its end, and creates the folders on its path. Act in Agent Tabs and Always Allow write without asking, Ask Before Acting asks the user, and Read Only does not offer it.", [
             AgentToolParameter("path", .string, required: true, "A file's path; ~ stands for the home folder. A file for the user goes in ~/Downloads unless the user names another folder."),
             AgentToolParameter("text", .string, required: true, "The text to write, as UTF-8."),
             AgentToolParameter("append", .boolean, "Add the text to the end of the file instead of replacing it."),
         ]),
-        AgentTool("run_command", .interacts, [], "Runs a shell command on this Mac with zsh, in folder or the home folder, and returns its exit status and its output, standard output and errors together. Act in Agent Tabs and Always Allow run it without asking, Ask Before Acting asks the user with the command shown, and Read Only does not offer it. Standard input is empty; a command that waits for input or runs past timeout_seconds is stopped.", [
+        AgentTool("run_command", .interacts, [.destructive], "Runs a shell command on this Mac with zsh, in folder or the home folder, and returns its exit status and its output, standard output and errors together. Act in Agent Tabs and Always Allow run it without asking, Ask Before Acting asks the user with the command shown, and Read Only does not offer it. Standard input is empty; a command that waits for input or runs past timeout_seconds is stopped.", [
             AgentToolParameter("command", .string, required: true, "The command line, as zsh reads it, such as: ls -la ~/Downloads | head"),
             AgentToolParameter("folder", .string, "The folder the command starts in; ~ stands for the home folder, the default."),
             AgentToolParameter("timeout_seconds", .integer, "Positive seconds chosen for this command; \(AgentLimits.commandDefaultSeconds) by default.", minimum: 1),
         ]),
         AgentTool("install_plugin", .interacts, [], "Installs and enables a plugin you wrote with write_file in this session's Persona: a folder with manifest.json for a web extension (manifest_version 3), or with plugin.json for an Arch script plugin, whose keys are id (reverse DNS, such as org.example.reading-time), name, version, apiVersion 1, summary, background (a JavaScript file in the folder), and optionally permissions, sites, events, and contributes with commands, menus, sidebarItems, settings, and pageScripts. Arch checks the package as it checks one the user installs and grants what the package asks for; installing the same id again updates it. Act in Agent Tabs and Always Allow install without asking, Ask Before Acting asks the user, and Read Only does not offer it. A refusal names the field Arch does not accept.", [
             AgentToolParameter("path", .string, required: true, "The plugin's folder; ~ stands for the home folder."),
-            AgentToolParameter("persona", .string, "The Persona to install it in, by name, among those the session's tab range reaches; the session's own when left out."),
+            AgentToolParameter("persona", .string, "The Persona to install it in, by unique name or ID from list_personas, among those the session's tab range reaches; the session's own when left out."),
         ]),
         AgentTool("watch_tab", .reads, [], "Watches a tab you may read and wakes you when its page changes as you name: a text appears or disappears, its address comes to contain a text, or its text changes at all. Arch checks the page each time it changes, as the page and the browser report it, not at intervals. While you work, the result of your next call carries the event; once your turn has ended, Arch starts a new turn that says which watch fired. A watch ends when it fires, unless repeat is true, and when its tab closes or the session ends.", [
             tab(),
@@ -445,7 +447,7 @@ public enum AgentToolCatalog {
         ]),
         AgentTool("create_space", .interacts, [.waitsForUser], "Makes a space, last in its group, in the session's Persona or another Persona its tab range reaches, and returns its handle.", [
             AgentToolParameter("name", .string, required: true, "The space's name, at most 60 characters."),
-            AgentToolParameter("persona", .string, "The Persona's name; the session's own when left out."),
+            AgentToolParameter("persona", .string, "The Persona's unique name or ID from list_personas. Defaults to the session's own."),
         ]),
         AgentTool("rename_space", .interacts, [.waitsForUser], "Renames one of the user's spaces.", [
             AgentToolParameter("space", .string, required: true, "A space handle from list_spaces."),
@@ -503,24 +505,27 @@ public enum AgentToolCatalog {
         AgentToolParameter("timeout_ms", .integer, "How long to wait for a first event, in milliseconds; \(number(AgentLimits.toolWaitSeconds * 1000)) by default, or 0 to poll without waiting.", minimum: 0),
     ])
 
-    /// Proposes a hook as `arch-cli hooks add` does (`docs/hooks.md`, Hooks from outside programs): for an outside program, the hook takes effect at once with Always Allow, and otherwise after the user allows it on the proposal sheet with the script; for a session started in Arch, the session's mode decides. Offered to in-app sessions and to outside clients.
-    public static let proposeHook = AgentTool("propose_hook", .reads, [.waitsForUser], """
-        Proposes a browser hook that runs a JavaScript script on an event, as the user asked; call it only when the user's own message asks for a hook. In a session started in Arch, the session's mode decides as for other steps: Read Only refuses it, Ask Before Acting asks on a card with the script, and the other modes add it at once. From an outside program, Always Allow adds it at once, and at the other levels Arch shows the proposal with its script to the user, who allows it. The result says whether it was added, declined, or refused.         The script calls arch.events.on(event, async (event) => { … }) once when it loads; the run ends when the listener's promise settles. event.tab is the event's tab ({id, spaceId, kind, engine, isPinned, isSelected}, never its title or address) and event.hook.agent the agent options.         With the permission tabs.rename, await arch.tabs.rename(event.tab.id, name) suggests the tab's name. With the permission agent and agent_options, await arch.agent.run({ ...event.hook.agent, tabs: [event.tab.id] }) runs an agent on the tabs the hook reaches with the tools its options name. A session started in Arch may also ask for tabs, agent tabs, page access, and record none; an outside program's agent runs see titles and addresses only and keep at least their activity.         A hook reaches the tabs its filter covers; its script has no network or storage.
+    /// Proposes a hook under the session's mode or the outside program's grant.
+    public static let proposeHook = AgentTool("propose_hook", .reads, [.waitsForUser, .mayWrite], """
+        Proposes a JavaScript hook only when the user asks for one. Read Only refuses it. Ask Before Acting shows the script on a session card or an outside program's proposal sheet. Act in Agent Tabs and Always Allow skip that prompt. Arch may still require authentication for an outside program. The result says whether the hook was added, declined, or refused.
+        Register arch.events.on(event, async (event) => { … }) once when the script loads. The run ends when the listener's promise settles. The filter limits which tabs the hook reaches. The script has no network or storage.
+        event.tab includes id, spaceId, kind, engine, isPinned and isSelected. The tabs permission adds titles and addresses. With tabs.rename, await arch.tabs.rename(event.tab.id, name) suggests a name.
+        With agent and agent_options, await arch.agent.run({ ...event.hook.agent, tabs: [event.tab.id] }) runs an agent with the requested tools. Page tools require "tabAccess": "page" in agent_options. The default is "title".
         """, [
         AgentToolParameter("name", .string, required: true, "The hook's name in the user's language."),
         AgentToolParameter("event", .choice(AgentEventFilter.kinds), required: true, "The event that runs the hook."),
         AgentToolParameter("loads", .choice(AgentHookAdd.loads), "For pageLoaded: the first load after the tab opens, a new address (the default), or every load."),
-        AgentToolParameter("spaces", .list(nil), "Space names, or Persona / Space names; the whole Persona when absent."),
+        AgentToolParameter("spaces", .list(nil), "Unique space names or Persona / Space. Omitting spaces uses the session's tab range or the program's grant."),
         AgentToolParameter("sites", .list(nil), "Site patterns such as example.com or *.example.com; all sites when absent."),
         AgentToolParameter("except_sites", .list(nil), "Site patterns the hook skips."),
         AgentToolParameter("engines", .list(["webkit", "chromium"]), "The engines whose tabs run the hook; both when absent."),
-        AgentToolParameter("tab_kinds", .list(nil), "Tab kinds, such as pinned or unpinned; all of the user's tabs when absent."),
+        AgentToolParameter("tab_kinds", .list(AgentEventFilter.tabKinds), "Tab kinds, such as pinned or open; all of the user's tabs when absent."),
         AgentToolParameter("delay_ms", .integer, "The wait after the event in milliseconds, 0 or more.", minimum: 0),
         AgentToolParameter("timeout_s", .integer, "The run's time limit in seconds, 1 or more.", minimum: 1),
         AgentToolParameter("script", .string, required: true, "The JavaScript script."),
-        AgentToolParameter("permissions", .list(AgentHookAdd.permissions + ["tabs"]), "tabs.rename, agent, and, in a session started in Arch, tabs, which gives the script the titles and addresses of the tabs it reaches."),
+        AgentToolParameter("permissions", .list(AgentHookAdd.permissions), "tabs gives the script tab titles and addresses, tabs.rename suggests names, and agent enables agent runs."),
         AgentToolParameter("agent_options", .string, #"With the agent permission: JSON as arch.agent.run takes it, such as {"prompt": "…", "model": {"tier": "fast"}, "tools": ["rename_tab"], "limits": {"timeout": 30, "rounds": 2, "toolCalls": 5}}. model is {"tier": "fast"|"standard"|"deep"}."#),
-        AgentToolParameter("record", .choice(AgentHookAdd.records + ["none"]), "activity, the default, logs each run; session also keeps the agent's conversation; none, in a session started in Arch, keeps usage totals only."),
+        AgentToolParameter("record", .choice(AgentHookAdd.records), "activity logs each run by default. session also keeps the conversation. none keeps usage totals only."),
     ])
 
     /// The read-only tab request offered to an outside client's task session.

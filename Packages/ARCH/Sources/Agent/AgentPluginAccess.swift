@@ -124,7 +124,7 @@ extension AgentService {
             }
         }
         guard let record = pluginGrant(pluginID: pluginID, personaID: personaID) else {
-            return AgentToolResult(status: .refused, code: "notGranted", text: "Give this plugin browser access in Settings > Plugins before calling agent tools.")
+            return AgentToolResult(status: .refused, code: "notGranted", text: "Give this plugin browser access in Settings \u{25B8} Extensions before calling agent tools.")
         }
         let access: AgentPluginAccess
         if let current = pluginAccesses[accessID], current.record.id == record.id {
@@ -193,7 +193,9 @@ extension AgentService {
         activity.forget(grants: [accessID])
         if let record, record.choice.duration == .once {
             oncePluginAccesses[record.id] = nil
-            endPluginGrant(record.key, event: .expired)
+            if pluginGrant(pluginID: record.pluginID, personaID: record.personaID)?.id == record.id {
+                endPluginGrant(record.key, event: .expired)
+            }
         }
     }
 }

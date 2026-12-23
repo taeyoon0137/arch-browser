@@ -193,7 +193,7 @@ extension AgentService {
         toolHost().host.tabs(withIDs: [watch.tabID]).first.map(AgentTabWatch.name(of:)) ?? watch.tabName
     }
 
-    /// Checks the tab each time its page may have changed (`AgentPageSignal`), until the watch fires and does not repeat, the user ends it, or the session or grant ends. A repeating watch that fired checks again no sooner than its interval later. A change while the user holds the session waits for Hand Back, and a check that fails for a moment is tried again an interval later, or sooner at the page's next change.
+    /// Checks the tab each time its page may have changed (`AgentPageSignal`), until the watch fires and does not repeat, the user ends it, or the session or grant ends. A repeating watch that fired goes on checking, and fires again no sooner than its interval later. A change while the user holds the session waits for Hand Back, and a check that fails for a moment is tried again an interval later, or sooner at the page's next change.
     private func startWatching(_ watch: AgentTabWatch, of owner: AgentWatchOwner, from first: AgentWatchPage) {
         let ownerID = owner.id
         let pause = Duration.seconds(watch.interval)
@@ -229,6 +229,7 @@ extension AgentService {
         watchTasks[Self.watchKey(watch.id, ownerID)] = Task { [weak self, weak owningSession] in
             defer { signal.end() }
             var previous = first
+            var restEnds = ContinuousClock.now
             for await _ in signal.wakes {
                 await signal.settleBeforeCheck()
                 guard !Task.isCancelled, let self, self.tabWatches[ownerID]?.contains(where: { $0.id == watch.id }) == true else { return }
@@ -265,12 +266,15 @@ extension AgentService {
                 case .value(let page):
                     guard !Task.isCancelled else { return }
                     if let what = watch.condition.fired(page, previous: previous) {
+                        // A repeating watch fires at most once an interval, so what it finds sooner is checked again when the interval ends.
+                        let rest = restEnds - .now
+                        guard rest <= .zero else {
+                            signal.wake(after: rest)
+                            continue
+                        }
                         self.fire(watch, what: what, ends: !watch.repeats, of: current, state: state)
                         if !watch.repeats { return }
-                        previous = page
-                        // A repeating watch fires at most once an interval; the changes meanwhile wake one check after it.
-                        try? await Task.sleep(for: pause)
-                        continue
+                        restEnds = .now + pause
                     }
                     previous = page
                 }

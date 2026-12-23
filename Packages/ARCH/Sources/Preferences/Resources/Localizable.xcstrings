@@ -9131,16 +9131,6 @@
         }
       }
     },
-    "Nothing from these sites goes to any provider." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 사이트의 내용은 어떤 제공자에게도 보내지 않습니다."
-          }
-        }
-      }
-    },
     "One argument per row; write an option and its model as one, such as --model=%@." : {
       "localizations" : {
         "ko" : {
@@ -11177,6 +11167,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "하루 자동 요청: %lld"
+          }
+        }
+      }
+    },
+    "Automatic Requests per Day" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "하루 자동 요청"
           }
         }
       }

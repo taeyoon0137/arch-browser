@@ -2,10 +2,11 @@
 // They cover steps a rule or mode asks about, `request_approval`, `ask_user`, `hand_to_user`, and `request_tab`.
 // They also cover an outside client's first rename of a shared tab (P19), downloads, external links, and file choosers that agent pages start.
 // Each card ends when the user answers, time runs out, its page moves on, or the client's work ends. No answer means denial.
-// Several cards for a client can wait together, grouped by page. Allow on This Page, Allow on <site>, and Allow for This Tab also answer other cards that offer the same choice.
+// Several cards for a client can wait together, grouped by page. Allow on <site>, Allow Downloads, and Allow for This Tab also answer other cards that offer the same choice.
 // A sensitive allowance for an outside client requires Touch ID or the login password only while the user's Ask for Touch ID When Allowing Programs setting is on, and never when its grant is in Always Allow.
 import AgentControl
 import AppKit
+import ARCHEngine
 import Foundation
 
 /// What a card is about.
@@ -39,7 +40,6 @@ public enum AgentApprovalKind: Equatable, Sendable {
 /// How a card ended.
 public enum AgentApprovalAnswer: Equatable, Sendable {
     case allowOnce
-    case allowOnPage
     case allowOnSite
     case allowDownloadsFromSite
     /// P19's allowance: the client renames this shared tab from now on without asking.
@@ -49,11 +49,8 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     /// The card's Always Allow: the session switches to Always Allow, this card and the session's other waiting permission cards are allowed as narrowly as each offers, and later ones answer themselves. The call never receives it; it receives that narrowest allowance (`AgentApprovals.answer(_:with:in:)`).
     case alwaysAllow
     case deny
-    case denyAndStop
     /// An instruction in place of yes or no.
     case reply(String)
-    /// The user does the step in the tab.
-    case takeOver
     /// `ask_user`'s answer.
     case answer(String)
     /// `hand_to_user`'s Done or Cancel, with what the user wrote.
@@ -75,8 +72,17 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     /// Whether the answer lets the step go ahead.
     public var allows: Bool {
         switch self {
-        case .allowOnce, .allowOnPage, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow: return true
+        case .allowOnce, .allowOnSite, .allowDownloadsFromSite, .allowOnTab, .allowForSession, .alwaysAllow: return true
         default: return false
+        }
+    }
+
+    /// The symbol before the answer's title on a card: a check in a filled circle for Always Allow, one in an open circle for another allowance that lasts, a check for one step, and a cross for a refusal.
+    var rowSymbol: String {
+        switch self {
+        case .alwaysAllow: return "checkmark.circle.fill"
+        case .allowOnce: return "checkmark"
+        default: return allows ? "checkmark.circle" : "xmark"
         }
     }
 
@@ -84,16 +90,13 @@ public enum AgentApprovalAnswer: Equatable, Sendable {
     public func title(site: String?) -> String {
         switch self {
         case .allowOnce: return localized("Allow Once")
-        case .allowOnPage: return localized("Allow on This Page")
         case .allowOnSite: return site.map { localized("Allow on \($0) for This Session") } ?? localized("Allow on This Site for This Session")
         case .allowDownloadsFromSite: return localized("Allow Downloads from This Site for This Session")
         case .allowOnTab: return localized("Allow for This Tab")
         case .allowForSession: return localized("Allow for This Session")
         case .alwaysAllow: return localized("Always Allow")
         case .deny: return localized("Deny")
-        case .denyAndStop: return localized("Deny and Stop")
-        case .reply: return localized("Reply\u{2026}")
-        case .takeOver: return localized("Take Over")
+        case .reply: return localized("Send Reply")
         case .answer: return localized("Answer")
         case .done: return localized("Done")
         case .cancel: return localized("Cancel")
@@ -137,6 +140,33 @@ public enum AgentModeVerdict: Equatable, Sendable {
     }
 }
 
+/// A row under a card's first line: the name of something the step acts on or changes, such as Tab, and its value.
+public struct AgentCardDetail: Equatable, Sendable {
+    public enum Icon: Equatable, Sendable {
+        /// The tab's icon as the sidebar draws it, or its globe.
+        case tab(UUID?)
+        case engine(EngineKind)
+        case symbol(String)
+    }
+
+    /// What the value is, which the card spells out only without an icon that says it.
+    public var name: String
+    public var value: String
+    public var icon: Icon?
+
+    public init(_ name: String, _ value: String, icon: Icon? = nil) {
+        self.name = name
+        self.value = value
+        self.icon = icon
+    }
+
+    /// Nil without a value, so that a list of details leaves out what the step does not have.
+    init?(_ name: String, _ value: String?, icon: Icon? = nil) {
+        guard let value, !value.isEmpty else { return nil }
+        self.init(name, value, icon: icon)
+    }
+}
+
 /// One card. Its first lines are facts the host computed; the agent's own words follow under "The agent says:".
 public struct AgentApproval: Identifiable {
     public let id: UUID
@@ -148,7 +178,7 @@ public struct AgentApproval: Identifiable {
     /// The rules that ask, none when the mode alone asks.
     public var rules: [AgentRule]
     public var isSensitive: Bool
-    /// The buttons, in order. A sensitive card offers only Allow Once, Deny, Deny and Stop, Reply, and Take Over.
+    /// The answers the card takes. A sensitive card's only allowances are Allow Once and Always Allow.
     public var offers: [AgentApprovalAnswer]
     /// The step in a sentence, as "Click “Place order” on shop.example".
     public var action: String
@@ -156,12 +186,18 @@ public struct AgentApproval: Identifiable {
     public var displayAction: String?
     /// What the card leads with.
     public var shownAction: String { displayAction ?? localized(String.LocalizationValue(action)) }
+    /// What the sentence leaves out, which the card shows under it: the tab, the place, or the new value, in the language Arch runs in.
+    public var details: [AgentCardDetail] = []
     public var tabID: UUID?
     /// The tab's document the card is about: a new document there withdraws it, as when a shared tab reloads at the same address.
     var documentID: UUID?
     /// The tab's handle for the agent, as t3.
     public var tabHandle: String?
     public var site: String?
+    /// What the card calls the site when that is not its host, as for an extension's page; nil shows `site`.
+    public var displaySite: String?
+    /// The site as the card and its buttons name it.
+    public var shownSite: String? { displaySite ?? site }
     /// The exact text or address that would be sent.
     public var exactText: String?
     /// Arch's note under the exact text, as what an allowance for the page or site lets the site receive.
@@ -225,6 +261,16 @@ public struct AgentApproval: Identifiable {
         [AgentApprovalAnswer.allowOnce, .allowOnTab, .allowForSession, .allowDownloadsFromSite].first(where: offers.contains)
     }
 
+    /// The answers a permission card lists, top down: the widest allowance it offers, the narrowest, and Deny.
+    var answers: [AgentApprovalAnswer] {
+        let narrowest = narrowestAllowance
+        let widest = offers.contains(.alwaysAllow) ? .alwaysAllow : offers.last(where: \.allows)
+        return [widest, widest == narrowest ? nil : narrowest, .deny].compactMap { $0 }
+    }
+
+    /// Whether the user can answer with an instruction instead: in the message field under the card, or in the card's own field where the card stands alone.
+    var takesReply: Bool { offers.contains(.reply("")) }
+
     /// Whether the card only asks for permission, so that Always Allow may answer it: not a question, a handoff, or a tab to pick. A file chooser's card asks whether the page gets the files the agent named.
     var onlyAsksPermission: Bool {
         switch kind {
@@ -233,13 +279,9 @@ public struct AgentApproval: Identifiable {
         }
     }
 
-    /// The buttons of a step card: a sensitive one's, or with the allowances the policy offers.
+    /// The answers a step card takes, with the allowance for the site that the policy offers.
     static func offers(for ask: AgentAsk) -> [AgentApprovalAnswer] {
-        if ask.isSensitive { return [.allowOnce, .deny, .denyAndStop, .reply(""), .takeOver] }
-        var offers: [AgentApprovalAnswer] = [.allowOnce]
-        if ask.offersPage { offers.append(.allowOnPage) }
-        if ask.offersSite { offers.append(.allowOnSite) }
-        return offers + [.deny, .denyAndStop, .reply("")]
+        (ask.offersSite ? [.allowOnce, .allowOnSite] : [.allowOnce]) + [.deny, .reply("")]
     }
 }
 
@@ -258,6 +300,8 @@ public struct AgentApproval: Identifiable {
     var authenticator: any AgentAuthenticating = AgentDeviceOwnerAuthentication()
     /// Whether the owner's cards ask for no Touch ID: the service's answer, true while Ask for Touch ID When Allowing Programs is off or when the owner's grant, or the session an outside client started, is in Always Allow.
     var skipsAuthentication: ((UUID) -> Bool)?
+    /// The facts of a card's tab, from the service, for `sentence(of:)`.
+    var tab: ((UUID) -> AgentTabInfo?)?
     /// Only the service's authenticated plugin grants may answer an approval without a card.
     var pluginAnswer: ((AgentApproval) -> AgentApprovalAnswer?)?
     var pluginApprovalIsCurrent: ((AgentApproval) -> Bool)?
@@ -362,9 +406,10 @@ public struct AgentApproval: Identifiable {
 
     func draftAnswer(to id: UUID) -> String { questionDrafts[id] ?? "" }
 
-    /// Saves text only for a pending question card.
+    /// Saves text only for a pending card that takes an answer or an instruction in words.
     func setDraftAnswer(_ text: String, to id: UUID) {
-        guard case .question? = cards[id]?.kind, isPending(id) else { return }
+        guard let card = cards[id], isPending(id) else { return }
+        if case .question = card.kind {} else if !card.takesReply { return }
         questionDrafts[id] = text.isEmpty ? nil : text
     }
 
@@ -394,7 +439,12 @@ public struct AgentApproval: Identifiable {
         approval.needsAuthentication(for: answer) && skipsAuthentication?(approval.ownerID) != true
     }
 
-    /// The user's answer from a card, in the window that shows the card. Allow on a sensitive card of an outside client counts only after Touch ID or the login password while Ask for Touch ID When Allowing Programs is on and its grant is not in Always Allow; a failure leaves the card waiting. Allow on This Page, on <site>, Allow Downloads, and Allow for This Tab also answer the other waiting cards of that page, site, or tab that offer the same. Says whether the answer counted.
+    /// What the agent folder's row and the Touch ID prompt say for a card: its sentence with the tab's name in place of the handle agents use, as on the card.
+    public func sentence(of approval: AgentApproval) -> String {
+        AgentCardText.naming(approval.shownAction, handle: approval.tabHandle, tab: approval.tabID.flatMap { tab?($0) })
+    }
+
+    /// The user's answer from a card, in the window that shows the card. Allow on a sensitive card of an outside client counts only after Touch ID or the login password while Ask for Touch ID When Allowing Programs is on and its grant is not in Always Allow; a failure leaves the card waiting. Allow on <site>, Allow Downloads, and Allow for This Tab also answer the other waiting cards of that site or tab that offer the same. Says whether the answer counted.
     @discardableResult
     public func answer(_ id: UUID, with answer: AgentApprovalAnswer, in window: NSWindow? = nil) async -> Bool {
         guard let approval = cards[id], isPending(id) else { return false }
@@ -404,7 +454,7 @@ public struct AgentApproval: Identifiable {
         }
         if asksForAuthentication(approval, for: answer) {
             // The sentence's page names stand in quotes whose closing quote inside is doubled (`AgentToolHost.actionSentence`), so a name cannot end the quote and add words of its own.
-            guard await authenticator.authenticate(reason: localized("allow \(approval.clientName) to \(approval.shownAction.prefix(1).lowercased() + approval.shownAction.dropFirst())")) else { return false }
+            guard await authenticator.authenticate(reason: localized("allow \(approval.clientName) to \(sentence(of: approval).prefix(1).lowercased() + sentence(of: approval).dropFirst())")) else { return false }
             guard isPending(id) else { return false }
         }
         guard pluginApprovalIsCurrent?(approval) != false else {
@@ -425,7 +475,6 @@ public struct AgentApproval: Identifiable {
         let grouped = pending.filter { other in
             guard other.ownerID == approval.ownerID, other.offers.contains(answer) else { return false }
             switch answer {
-            case .allowOnPage: return other.tabID != nil && other.tabID == approval.tabID && other.document == approval.document
             case .allowOnSite, .allowDownloadsFromSite: return other.site != nil && other.site == approval.site
             case .allowOnTab: return other.tabID != nil && other.tabID == approval.tabID
             default: return false
@@ -433,6 +482,11 @@ public struct AgentApproval: Identifiable {
         }
         for other in grouped { finish(other.id, answer) }
         return true
+    }
+
+    /// Answers a waiting card with the user's own words, which the message field under it sends.
+    func reply(_ text: String, to id: UUID) {
+        finish(id, .reply(text))
     }
 
     /// Withdraws the cards about a tab's earlier document, or every card about the tab when it closed or left the client: their calls fail as stale.

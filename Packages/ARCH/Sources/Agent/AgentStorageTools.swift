@@ -66,7 +66,8 @@ extension AgentToolHost {
             }
             let sentence = "Write \(cookies.count) cookies to \(url.path)"
             let decision: AgentActivityEntry.Decision?
-            switch await approveAppChange(client, sentence: sentence, shown: localized("Write \(cookies.count) cookies to \(url.path)"), box: box) {
+            let shown = localized("Write \(cookies.count) cookies to \(url.path)")
+            switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
             case .refused(let outcome): return outcome
             case .allowed(let answer): decision = answer
             }
@@ -78,7 +79,7 @@ extension AgentToolHost {
             structured["path"] = .string(url.path)
             structured["json"] = nil
             return Outcome(result: AgentToolResult(status: .ok, text: "Wrote \(cookies.count) cookies of \(site ?? "every site") in the Persona \u{201C}\(persona.name)\u{201D} to \(url.path).", structured: .object(structured)),
-                           step: sentence, decision: decision)
+                           step: sentence, shownStep: shown, decision: decision)
         case "set_persona_cookie":
             guard let cookieName = arguments["name"]?.stringValue, !cookieName.isEmpty, let value = arguments["value"]?.stringValue,
                   let domain = arguments["domain"]?.stringValue?.lowercased(), !domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).isEmpty else {
@@ -265,17 +266,14 @@ extension AgentToolHost {
         return Outcome(result: result, site: site, step: sentence, shownStep: shown, decision: decision)
     }
 
-    /// The Persona a name picks among those the client's tab range reaches, or the client's own; a private window's session has only its private session.
+    /// The Persona a name picks among those the client's tab range reaches, or the client's own. A private window defaults to its isolated store.
     func storagePersona(_ named: String?, _ client: AgentToolClient) -> Resolved<(id: UUID, name: String)> {
         guard let named, !named.isEmpty else {
             if let privateID = client.privateSessionID { return .value((privateID, "private window")) }
             return .value((client.personaID, host.personas.first { $0.id == client.personaID }?.name ?? ""))
         }
-        // A private window's session reaches the Personas its tab range names: its own Persona, or every Persona with All Personas.
-        let reachable = client.privateSessionID == nil ? allowedPersonas(for: client)
-            : client.tabRange == .allPersonas ? host.personas : host.personas.filter { $0.id == client.personaID }
-        guard let match = reachable.first(where: { $0.name.localizedCaseInsensitiveCompare(named) == .orderedSame }) else {
-            return .outcome(Self.error("personaNotFound", "No Persona named \u{201C}\(named)\u{201D} is in this session's reach. Call list_spaces for the Personas."))
+        guard let match = Self.uniquePersona(named, in: allowedPersonas(for: client)) else {
+            return .outcome(Self.personaNotReached(.string(named)))
         }
         return .value((match.id, match.name))
     }
@@ -309,6 +307,11 @@ extension AgentToolHost {
 
     /// Runs an async function body in the tab's page, in the agents' script world, and waits up to `scriptWait` for the JSON of what it returns.
     func pageRun(_ body: String, in tab: AgentTabInfo, _ client: AgentToolClient) async -> Result<String, PageProblem> {
+        // Storage belongs to the origin, which another page of it or a reload shares.
+        guard !Task.isCancelled, client.isCurrent, let current = host.tabs(withIDs: [tab.id]).first,
+              current.url.flatMap(Self.origin(of:)) == tab.url.flatMap(Self.origin(of:)), current.agentOwnerID == tab.agentOwnerID, isInScope(current, client) else {
+            return .failure(PageProblem(reason: "the reviewed tab changed"))
+        }
         let world = Self.scriptWorld
         let id = UUID().uuidString
         let start = """
@@ -402,7 +405,7 @@ extension AgentToolHost {
             }
             var expires: Date?
             if let date = item["expires"] as? String { expires = Self.date(date) }
-            if let seconds = (item["expires"] as? Double) ?? (item["expirationDate"] as? Double) { expires = Date(timeIntervalSince1970: seconds) }
+            if let seconds = (item["expires"] as? Double) ?? (item["expirationDate"] as? Double), seconds >= 0 { expires = Date(timeIntervalSince1970: seconds) }
             if item["session"] as? Bool == true { expires = nil }
             cookies.append(EngineCookie(name: name, value: value, domain: domain.lowercased(), path: (item["path"] as? String) ?? "/", expires: expires,
                                         isSecure: item["secure"] as? Bool ?? false, isHTTPOnly: (item["httpOnly"] as? Bool) ?? (item["http_only"] as? Bool) ?? false,
@@ -433,8 +436,8 @@ extension AgentToolHost {
     /// The host a site argument names: a host, or the host of an address.
     static func host(of site: String) -> String {
         let trimmed = site.trimmingCharacters(in: .whitespaces).lowercased()
-        if trimmed.contains("://"), let host = URL(string: trimmed)?.host { return host }
-        return trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let address = trimmed.contains("://") ? trimmed : "https://" + trimmed
+        return (URL(string: address)?.host ?? trimmed).trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
     /// Whether the site receives the cookie, as Clear Site Data counts it: a cookie of the host or a subdomain, or a domain cookie of a parent domain.

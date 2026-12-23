@@ -2,6 +2,7 @@
 // The browser draws it over the page area: on the page of the tab it names while a window shows that tab, else over the window the card opened in.
 // It is the panel's own card, with the host's facts, the secret warning, the agent's words, and the same answers and pointer checks.
 import AgentControl
+import ARCHEngine
 import SwiftUI
 
 extension AgentService {
@@ -22,23 +23,27 @@ public struct AgentOutsideCard: View {
     @ObservedObject var approvals: AgentApprovals
     let panel: AgentPanelModel
     let isOnPage: Bool
+    let tabIcon: (UUID) -> AnyView?
+    let engineIcon: (EngineKind) -> AnyView?
     let showTab: (UUID) -> Void
 
     /// The card's corner radius, which the browser's surface around it follows.
     public static let cornerRadius = AgentPanelMetrics.boxRadius
 
     /// `isOnPage`: the card stands on the page of the tab it names, which a hand-off card's headline then speaks of.
-    public init(approval: AgentApproval, service: AgentService, isOnPage: Bool, showTab: @escaping (UUID) -> Void) {
+    public init(approval: AgentApproval, service: AgentService, isOnPage: Bool, tabIcon: @escaping (UUID) -> AnyView?, engineIcon: @escaping (EngineKind) -> AnyView?, showTab: @escaping (UUID) -> Void) {
         self.approval = approval
         approvals = service.approvals
         panel = service.panel
         self.isOnPage = isOnPage
+        self.tabIcon = tabIcon
+        self.engineIcon = engineIcon
         self.showTab = showTab
     }
 
     public var body: some View {
         // A question card over a window may take the keyboard focus as it appears; a card on a page leaves the focus in the page, where the user acts.
-        AgentApprovalCard(approval: approval, approvals: approvals, tab: { [panel] in panel.tab($0) }, mayTakeFocus: !isOnPage, isOnPage: isOnPage) {
+        AgentApprovalCard(approval: approval, approvals: approvals, tab: { [panel] in panel.tab($0) }, tabIcon: tabIcon, engineIcon: engineIcon, mayTakeFocus: !isOnPage, isOnPage: isOnPage) {
             if let tabID = approval.tabID { showTab(tabID) }
         }
     }

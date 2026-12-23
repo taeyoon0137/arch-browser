@@ -17,6 +17,8 @@ extension AgentToolHost {
         let program = grant.client.displayName
         var sentence: String
         var shown: String
+        /// What the change sets. No icon says which access a value is for, so the card names each.
+        var details: [AgentCardDetail?] = []
         var change: () async -> Result<(String, [String: AgentJSON]), AgentSettingRefusal>
         var afterRecord: (@MainActor () -> Void)?
         switch name {
@@ -43,11 +45,26 @@ extension AgentToolHost {
             }
             sentence = "Change the access of \u{201C}\(program)\u{201D}"
             shown = localized("Change the access of \u{201C}\(program)\u{201D}")
+            if level != grant.level { details.append(AgentCardDetail(localized("Permission Mode"), level.localizedTitle)) }
+            for (title, was, isOn) in [(localized("Search history"), grant.scopes.searchHistory, scopes.searchHistory), (localized("Start agent tasks"), grant.scopes.startTasks, scopes.startTasks),
+                                       (localized("Watch browser events"), grant.scopes.watchEvents, scopes.watchEvents)] where was != isOn {
+                details.append(AgentCardDetail(title, isOn ? localized("On") : localized("Off")))
+            }
+            if let runs, runs != grant.runsPerDay { details.append(AgentCardDetail(localized("Agent Runs per Day"), runs.formatted())) }
             change = {
-                if level != grant.level || scopes != grant.scopes { service.setAccess(level, scopes: scopes, for: grant.id) }
+                guard let current = service.grants.first(where: { $0.id == grant.id }) else { return .failure(AgentSettingRefusal("The grant ended.")) }
+                let requestedLevel = arguments["access"] == nil ? current.level : level
+                var scopes = current.scopes
+                if case .bool(let value)? = arguments["search_history"] { scopes.searchHistory = value }
+                if case .bool(let value)? = arguments["start_tasks"] { scopes.startTasks = value }
+                if case .bool(let value)? = arguments["watch_events"] { scopes.watchEvents = value }
+                if let refusal = self.beyondOwnGrant(client, level: requestedLevel, scopes: scopes, runs: runs, of: current, service: service) {
+                    return .failure(AgentSettingRefusal(refusal))
+                }
+                if requestedLevel != current.level || scopes != current.scopes { service.setAccess(requestedLevel, scopes: scopes, for: grant.id) }
                 if let runs { service.setRunsPerDay(runs, for: grant.id) }
                 guard let now = service.grants.first(where: { $0.id == grant.id }) else { return .failure(AgentSettingRefusal("The grant ended.")) }
-                guard now.level == level, now.scopes == scopes, runs.map({ min(max($0, AgentGrant.runsPerDayRange.lowerBound), AgentGrant.runsPerDayRange.upperBound) == now.runsPerDay }) ?? true else {
+                guard now.level == requestedLevel, now.scopes == scopes, runs.map({ min(max($0, AgentGrant.runsPerDayRange.lowerBound), AgentGrant.runsPerDayRange.upperBound) == now.runsPerDay }) ?? true else {
                     return .failure(AgentSettingRefusal("Arch cannot change its agent settings now."))
                 }
                 return .success(("\(program) now has \(Self.grantSummary(now)).", grantRow(now, connected: service.connectedGrantIDs)))
@@ -69,8 +86,17 @@ extension AgentToolHost {
             }
             sentence = "Change where \u{201C}\(program)\u{201D} can browse"
             shown = localized("Change where \u{201C}\(program)\u{201D} can browse")
+            if personaIDs == nil, spaceIDs == nil {
+                details = [.space(localized("All Personas"))]
+            } else {
+                let places = host.personas.filter { personaIDs?.contains($0.id) ?? true }.flatMap { persona in
+                    (spaceIDs.map { ids in host.spaces(in: persona.id).filter { ids.contains($0.id) }.map(\.name) } ?? [localized("All Spaces")]).map { "\(persona.name) / \($0)" }
+                }
+                details = places.map { .space($0) }
+            }
             change = {
-                guard await service.setScope(personaIDs: personaIDs, spaceIDs: spaceIDs, for: grant.id, authenticating: false),
+                guard service.grants.contains(where: { $0.id == grant.id && $0.scope == grant.scope }),
+                      await service.setScope(personaIDs: personaIDs, spaceIDs: spaceIDs, for: grant.id, authenticating: false),
                       let now = service.grants.first(where: { $0.id == grant.id }) else {
                     return .failure(AgentSettingRefusal("The selection leaves the program no space, or Arch cannot change its agent settings now."))
                 }
@@ -94,13 +120,13 @@ extension AgentToolHost {
             return Self.notAvailable("This build of Arch does not run \(name) yet.")
         }
         let decision: AgentActivityEntry.Decision?
-        switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
+        switch await approveAppChange(client, sentence: sentence, shown: shown, details: details, box: box) {
         case .refused(let outcome): return outcome
         case .allowed(let answer): decision = answer
         }
         // The grant may have ended or left the reach while the card asked.
         guard service.grants.contains(where: { $0.id == grant.id && grantIsInReach($0, client) }) else {
-            return Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: the grant ended or left this session's reach."), decision: decision)
+            return Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: the grant ended or left this session's reach."), step: sentence, shownStep: shown, decision: decision)
         }
         // A change that ran answers with its result, even when the turn ended or the call was cancelled meanwhile.
         let result = await change()
@@ -110,7 +136,7 @@ extension AgentToolHost {
             outcome.afterRecord = afterRecord
             return outcome
         case .failure(let refusal):
-            return Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: \(refusal.reason)"), decision: decision)
+            return Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: \(refusal.reason)"), step: sentence, shownStep: shown, decision: decision)
         }
     }
 
@@ -154,8 +180,8 @@ extension AgentToolHost {
         }
         var ids: Set<UUID> = []
         for name in names {
-            guard let persona = reach.first(where: { $0.id.uuidString.caseInsensitiveCompare(name) == .orderedSame || $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
-                return .failure(AgentSettingRefusal("No Persona \u{201C}\(name)\u{201D} is in this session's tab range. Call list_spaces for the Personas."))
+            guard let persona = Self.uniquePersona(name, in: reach) else {
+                return .failure(AgentSettingRefusal("No unique Persona \u{201C}\(name)\u{201D} is in this session's tab range. Use an ID from list_personas."))
             }
             ids.insert(persona.id)
         }
@@ -174,16 +200,14 @@ extension AgentToolHost {
             }
             return .success(nil)
         }
-        let candidates = personas.flatMap { persona in host.spaces(in: persona.id).filter { reach.contains($0.id) }.map { (persona.name, $0) } }
+        let candidates = personas.flatMap { persona in host.spaces(in: persona.id).filter { reach.contains($0.id) }.map { AgentEventSpace(persona: persona, space: $0) } }
         var ids: Set<UUID> = []
         for name in names {
-            guard let match = candidates.first(where: { persona, space in
-                space.id.uuidString.caseInsensitiveCompare(name) == .orderedSame || "\(persona) / \(space.name)".localizedCaseInsensitiveCompare(name) == .orderedSame
-                    || space.name.localizedCaseInsensitiveCompare(name) == .orderedSame
-            }) else {
-                return .failure(AgentSettingRefusal("No space \u{201C}\(name)\u{201D} of the grant's Personas is in this session's tab range. Call list_spaces for the spaces."))
+            let matches = candidates.filter { $0.space.id == UUID(uuidString: name) || $0.matches(name) }
+            guard matches.count == 1, let match = matches.first else {
+                return .failure(AgentSettingRefusal("No unique space \u{201C}\(name)\u{201D} of the grant's Personas is in this session's tab range. Call list_spaces for the spaces."))
             }
-            ids.insert(match.1.id)
+            ids.insert(match.space.id)
         }
         return .success(ids)
     }

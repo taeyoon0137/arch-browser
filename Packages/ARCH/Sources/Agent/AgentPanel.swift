@@ -323,11 +323,16 @@ public struct AgentSessionPanel: View {
 
     private var pendingCards: [AgentApproval] { approvals.pending.filter { $0.ownerID == session.id } }
 
+    /// The card that the message field answers: the one on screen, when it takes an instruction in place of yes or no. A message begun before the card came stays a message.
+    private var replyCard: AgentApproval? {
+        pendingCards.first.flatMap { $0.takesReply && (!session.hasDraft || session.draftReplyCardID == $0.id) ? $0 : nil }
+    }
+
     /// The decision to make now, the oldest waiting card, pinned above the message field. The card keeps its buttons in view and scrolls its own facts; the next card follows once it is answered.
     private func pendingDecision(_ card: AgentApproval) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             AgentApprovalCard(approval: card, approvals: approvals, tab: { service.host.tabs(withIDs: [$0]).first }, mode: session.mode,
-                              handedPage: handedPage(for: card), tabIcon: card.tabID.flatMap { actions.tabIcon?($0) }, mayTakeFocus: true) {
+                              handedPage: handedPage(for: card), tabIcon: actions.tabIcon, engineIcon: actions.engineIcon, mayTakeFocus: true, hasMessageField: true) {
                 if let tabID = card.tabID { actions.showTab(tabID) }
             }
             // A card for each request, so each answer resets its own fields.
@@ -338,7 +343,8 @@ public struct AgentSessionPanel: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, AgentPanelMetrics.inset)
+        // The message field below stands on the same lines.
+        .padding(.horizontal, 16)
         .padding(.vertical, 10)
     }
 
@@ -589,7 +595,8 @@ public struct AgentSessionPanel: View {
                 AgentDraftAttachments(attachments: $session.messageAttachments, isEnabled: !session.hasEnded)
                 AgentMentionInput(text: $session.messageDraft, selectedTabs: $session.messageMentionedTabs,
                     draft: session.messageMentionDraft, tabs: service.mentionCandidates(for: session), currentTabID: actions.currentTabID?(), isFocused: $isMessageFocused,
-                    placeholder: session.isTurnRunning ? localized("Queue a message (\u{2318}\u{21A9} sends now)") : localized("Message the agent (\u{21E7}\u{21A9} new line)"),
+                    placeholder: replyCard != nil ? localized("Tell the agent what to do instead")
+                        : session.isTurnRunning ? localized("Queue a message (\u{2318}\u{21A9} sends now)") : localized("Message the agent (\u{21E7}\u{21A9} new line)"),
                     onSubmit: send, onSubmitNow: sendNow, onEmptyArrow: { direction in
                         guard direction < 0, session.messageDraft.isEmpty, session.messageAttachments.isEmpty,
                               let last = session.transcript.lastUserMessage else { return false }
@@ -600,6 +607,7 @@ public struct AgentSessionPanel: View {
                     })
                     .disabled(session.hasEnded)
                     .onAppear { isMessageFocused = !session.hasEnded }
+                    .onChange(of: session.hasDraft) { _, hasDraft in session.draftReplyCardID = hasDraft ? pendingCards.first?.id : nil }
                     // Set again on the next pass, so that a field whose state still said focused takes the keyboard back as well.
                     .onChange(of: focusRequest) { _, _ in
                         guard !session.hasEnded else { return }
@@ -627,7 +635,8 @@ public struct AgentSessionPanel: View {
                             .accessibilityLabel(localized("Stop"))
                     } else {
                         let hasDraft = session.hasDraft && !session.hasEnded
-                        if session.isTurnRunning {
+                        let replies = replyCard != nil
+                        if session.isTurnRunning, !replies {
                             // While a turn runs, Return and the round button queue the message; Send Now, in words, stops the turn and sends it.
                             Button(localized("Send Now"), action: sendNow)
                                 .buttonStyle(.arch(.secondary, size: .small))
@@ -635,8 +644,8 @@ public struct AgentSessionPanel: View {
                                 .help(localized("Stop the running turn and send now (\u{2318}\u{21A9})"))
                         }
                         AgentRoundButton(symbol: "arrow.up", isEnabled: hasDraft, action: send)
-                            .help(session.isTurnRunning ? localized("Add to Queue (\u{21A9})") : localized("Send (\u{21A9}) \u{00B7} New Line (\u{21E7}\u{21A9})"))
-                            .accessibilityLabel(session.isTurnRunning ? localized("Add to Queue") : localized("Send"))
+                            .help(replies ? localized("Send Reply (\u{21A9})") : session.isTurnRunning ? localized("Add to Queue (\u{21A9})") : localized("Send (\u{21A9}) \u{00B7} New Line (\u{21E7}\u{21A9})"))
+                            .accessibilityLabel(replies ? localized("Send Reply") : session.isTurnRunning ? localized("Add to Queue") : localized("Send"))
                     }
                 }
             }
@@ -665,7 +674,7 @@ public struct AgentSessionPanel: View {
         if session.queuedMessages.count == queued + 1 { session.sendQueuedMessageNow(at: queued) }
     }
 
-    /// A refused message or a changed mention stays in the field with its draft references.
+    /// While a card that takes an instruction waits, the message answers it in place of yes or no. A refused message or a changed mention stays in the field with its draft references.
     private func send() {
         guard !session.hasEnded, session.hasDraft else { return }
         if !session.messageMentionedTabs.isEmpty, !service.shareMentions(session.messageMentionedTabs, with: session) {
@@ -673,6 +682,11 @@ public struct AgentSessionPanel: View {
             return
         }
         session.viewedTabID = actions.currentTabID
+        if let card = replyCard, approvals.isPending(card.id) {
+            approvals.reply(session.takeDraftAsReply(), to: card.id)
+            problem = nil
+            return
+        }
         do {
             try session.sendDraft()
             problem = nil

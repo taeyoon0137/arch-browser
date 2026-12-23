@@ -75,12 +75,9 @@ public struct AgentSettingChoice: Equatable, Sendable {
 /// Why Arch did not change a setting or an item, as one sentence.
 public struct AgentSettingRefusal: Error, Equatable, Sendable {
     public var reason: String
-    /// Whether part of the change was made before it failed, such as a provider saved whose key the Keychain refused.
-    public var didChange: Bool
 
-    public init(_ reason: String, didChange: Bool = false) {
+    public init(_ reason: String) {
         self.reason = reason
-        self.didChange = didChange
     }
 }
 
@@ -134,7 +131,7 @@ public struct AgentSitePermissionInfo: Equatable, Sendable {
     }
 }
 
-/// A site rule, as Settings ▸ Websites ▸ Site Rules lists it.
+/// A site rule, as Settings ▸ Tabs & Appearance ▸ Where Sites Open lists it.
 public struct AgentSiteRuleInfo: Equatable, Sendable {
     public var id: UUID
     /// The site as the list shows it: a host, `*.` and a host, and a path.
@@ -235,11 +232,17 @@ public struct AgentSettingsAction: Equatable, Sendable {
     func keyboardShortcuts() -> [AgentShortcutInfo]
     /// Gives the command a shortcut written as `cmd+shift+t`, or none with nil, as recording one in Settings ▸ Keyboard Shortcuts does.
     func setKeyboardShortcut(_ commandID: String, shortcut: String?) -> Result<String, AgentSettingRefusal>
+    /// A shortcut written that way, with the symbols menus show; nil when it is not a shortcut.
+    func shownShortcut(_ written: String) -> String?
     /// Restore Default, as Settings ▸ Keyboard Shortcuts does.
     func resetKeyboardShortcut(_ commandID: String) -> Result<String, AgentSettingRefusal>
 
     /// Arch's data folder.
     var dataFolder: URL { get }
+}
+
+extension AgentSettingsHost {
+    public func shownShortcut(_ written: String) -> String? { nil }
 }
 
 /// An item Arch keeps in the login keychain, as `list_keychain_items` reports it.
@@ -288,12 +291,9 @@ extension AgentToolHost {
         if Self.aiSettingsToolNames.contains(name) { return await aiSettingsTool(name, arguments, client, box: box) }
         guard let settings else { return Self.notAvailable("This build of Arch cannot reach its settings.") }
         let reachable = allowedPersonas(for: client)
-        // The client's own Persona, or, when its range does not reach that one, as for a private window's session, the first Persona the range reaches.
-        var personaID = reachable.contains(where: { $0.id == client.personaID }) ? client.personaID : reachable.first?.id ?? client.personaID
+        var personaID = privateOrigin(of: client)?.personaID ?? client.personaID
         if let named = arguments["persona"]?.stringValue, !named.isEmpty {
-            guard let match = reachable.first(where: { $0.name.localizedCaseInsensitiveCompare(named) == .orderedSame }) else {
-                return Self.error("personaNotFound", "No Persona named \u{201C}\(named)\u{201D} is in this session's reach. Call list_spaces for the Personas.")
-            }
+            guard let match = Self.uniquePersona(named, in: reachable) else { return Self.personaNotReached(arguments["persona"]) }
             personaID = match.id
         }
         let personaIDs = Set(reachable.map(\.id))
@@ -324,6 +324,9 @@ extension AgentToolHost {
         // Changes: the step's sentence, checked before the card asks.
         var sentence = ""
         var shown = ""
+        /// What the card shows under the sentence: the Persona the change goes to and a value Arch names, and in its box the text the agent wrote.
+        var details: [AgentCardDetail?] = []
+        var written: String?
         var change: () async -> Result<(String, [String: AgentJSON]), AgentSettingRefusal>
         var afterRecord: (@MainActor () -> Void)?
         switch name {
@@ -340,6 +343,15 @@ extension AgentToolHost {
             }
             sentence = "Change the setting \u{201C}\(setting.title)\u{201D}"
             shown = localized("Change the setting \u{201C}\(setting.title)\u{201D}")
+            if setting.isPerPersona { details = [.space(placeNames(ofPersona: personaID))] }
+            switch value {
+            case .bool(let isOn): details.append(.newValue(isOn ? localized("On") : localized("Off")))
+            case .number(let number): details.append(.newValue(number.formatted()))
+            case .reset: details.append(.newValue(localized("Default")))
+            case .list(let items): written = items.joined(separator: "\n")
+            case .text(let text):
+                if let choice = setting.choices().first(where: { $0.value == text }) { details.append(.newValue(choice.title)) } else { written = text }
+            }
             change = {
                 do {
                     try await setting.write(value, personaID)
@@ -379,6 +391,7 @@ extension AgentToolHost {
             guard reachesPersona else { return Outcome(result: outOfRange) }
             let decision = name == "set_site_permission" ? arguments["decision"]?.stringValue : nil
             let permissionName = sitePermissionName(permission)
+            details = [.space(placeNames(ofPersona: personaID))]
             if let decision {
                 sentence = "Set \(permission) to \(decision) for \(origin)"
                 shown = switch decision {
@@ -405,11 +418,23 @@ extension AgentToolHost {
                 ruleID = id
             }
             let wanted = arguments["space"]?.stringValue ?? ""
-            guard let space = allowedSpaces(for: client).first(where: { $0.id.uuidString == wanted || $0.name.localizedCaseInsensitiveCompare(wanted) == .orderedSame }) else {
+            let spaces = allowedSpaces(for: client)
+            let id = state.handles.spaces.id(for: wanted) ?? UUID(uuidString: wanted)
+            var matches = spaces.filter { $0.id == id }
+            if matches.isEmpty, id == nil {
+                matches = spaces.filter { space in
+                    guard let persona = reachable.first(where: { host.spaces(in: $0.id).contains { $0.id == space.id } }) else { return false }
+                    return "\(persona.name) / \(space.name)".localizedCaseInsensitiveCompare(wanted) == .orderedSame
+                }
+                if matches.isEmpty { matches = spaces.filter { $0.name.localizedCaseInsensitiveCompare(wanted) == .orderedSame } }
+            }
+            guard matches.count <= 1 else { return Self.error("invalidArguments", "Several spaces match. Use a handle from list_spaces.") }
+            guard let space = matches.first else {
                 return Outcome(result: Self.refusal(.p17, "No space \u{201C}\(wanted)\u{201D} is in this session's tab range. Call list_spaces for the spaces."))
             }
             sentence = "Open \(site) in the space \u{201C}\(space.name)\u{201D}"
-            shown = localized("Open \(site) in the space \u{201C}\(space.name)\u{201D}")
+            shown = localized("Open \(site) in the space \u{201C}\(placeName(of: space))\u{201D}")
+            if window == "newWindow" { details = [.window(localized("New window"))] }
             change = {
                 settings.saveSiteRule(id: ruleID, site: site, spaceID: space.id, window: window).map { id in
                     ("Links to \(site) now open in the space \u{201C}\(space.name)\u{201D}\(window == "newWindow" ? " in a new window" : "").", ["rule": .string(id.uuidString)])
@@ -436,6 +461,7 @@ extension AgentToolHost {
             let url = arguments["url"]?.stringValue ?? ""
             sentence = "Save the site search \u{201C}\(keyword)\u{201D}"
             shown = localized("Save the site search \u{201C}\(keyword)\u{201D}")
+            written = [title == keyword ? "" : title, url].filter { !$0.isEmpty }.joined(separator: "\n")
             change = {
                 settings.saveSiteSearch(id: shortcutID, keyword: keyword, name: title, url: url).map { id in
                     ("Typing \(keyword) and a query in the address field now searches \(title).", ["shortcut": .string(id.uuidString)])
@@ -462,15 +488,24 @@ extension AgentToolHost {
             } else {
                 sentence = "Change the shortcut of \u{201C}\(command.title)\u{201D}"
                 shown = localized("Change the shortcut of \u{201C}\(command.title)\u{201D}")
+                details = [.newValue(shortcut.map { settings.shownShortcut($0) ?? $0 } ?? localized("No shortcut"))]
                 change = { settings.setKeyboardShortcut(command.id, shortcut: shortcut).map { ($0, ["command": .string(command.id)]) } }
             }
         default:
             return Self.notAvailable("This build of Arch does not run \(name) yet.")
         }
+        if written?.isEmpty == true {
+            written = nil
+            details.append(.newValue(localized("None")))
+        }
         let decision: AgentActivityEntry.Decision?
-        switch await approveAppChange(client, sentence: sentence, shown: shown, box: box) {
+        switch await approveAppChange(client, sentence: sentence, shown: shown, details: details, exactText: written, box: box) {
         case .refused(let outcome): return outcome
         case .allowed(let answer): decision = answer
+        }
+        if reachesPersona, !allowedPersonas(for: client).contains(where: { $0.id == personaID }) { return Self.ended }
+        if name == "run_settings_action", !settings.settingsActions().contains(where: { $0.id == arguments["action"]?.stringValue && $0.isOffered }) {
+            return Self.notAvailable("Settings does not offer this action now.")
         }
         // The change ran, so its result goes back even when the turn ended meanwhile.
         let result = await change()
@@ -480,9 +515,7 @@ extension AgentToolHost {
             outcome.afterRecord = afterRecord
             return outcome
         case .failure(let refusal):
-            var outcome = Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: \(refusal.reason)"), decision: decision)
-            outcome.ran = refusal.didChange
-            return outcome
+            return Outcome(result: AgentToolResult(status: .refused, code: "settingRefused", text: "Arch could not do it: \(refusal.reason)"), step: sentence, shownStep: shown, decision: decision)
         }
     }
 
@@ -613,7 +646,7 @@ extension AgentToolHost {
         ("session.json", "The windows, Personas, spaces, sidebars, and tabs."),
         ("history.sqlite", "Browsing history."),
         ("permissions.json", "Each Persona's remembered answers to sites' permission requests (Settings ▸ Websites)."),
-        ("site-rules.json", "Site rules (Settings ▸ Websites ▸ Site Rules)."),
+        ("site-rules.json", "Site rules (Settings ▸ Tabs & Appearance ▸ Where Sites Open)."),
         ("site-search.json", "Site search shortcuts (Settings ▸ Search ▸ Site Search Shortcuts)."),
         ("ai.json", "AI providers, routes and model tiers, sites where AI is off, and limits; keys are in the Keychain."),
         ("ai-usage.json", "AI usage totals by month, feature, provider, and model."),
@@ -695,9 +728,7 @@ extension AgentToolHost {
             return Outcome(result: AgentToolResult(status: .ok, text: isDelete ? "Deleted \(item.name) from the Keychain." : "Saved \(item.name) in the Keychain.", structured: ["item": .string(item.id)]),
                            step: sentence, shownStep: shown, decision: decision)
         case .failure(let refusal):
-            var outcome = Outcome(result: AgentToolResult(status: .refused, code: "keychainRefused", text: "Arch could not do it: \(refusal.reason)"), decision: decision)
-            outcome.ran = refusal.didChange
-            return outcome
+            return Outcome(result: AgentToolResult(status: .refused, code: "keychainRefused", text: "Arch could not do it: \(refusal.reason)"), decision: decision)
         }
     }
 }

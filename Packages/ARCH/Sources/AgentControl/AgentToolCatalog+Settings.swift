@@ -23,7 +23,7 @@ extension AgentToolCatalog {
         ]),
         AgentTool("set_site_permission", .interacts, [.waitsForUser], "Sets a site's answer for one permission in a Persona, as its row in Settings ▸ Websites ▸ Website Permissions does; for popups, allow lets the site open every pop-up window, deny blocks them all, even those the user's click opens, and forgetting the answer makes the site ask: a window the user's click opens opens, and any other waits until the user opens it.", [
             AgentToolParameter("site", .string, required: true, "The site's origin, such as https://example.com."),
-            AgentToolParameter("permission", .choice(sitePermissionNames), required: true, "The permission."),
+            AgentToolParameter("permission", .choice(sitePermissionNames.filter { $0 != "screenCapture" }), required: true, "The permission."),
             AgentToolParameter("decision", .choice(["allow", "deny"]), required: true, "allow or deny."),
             persona(),
         ]),
