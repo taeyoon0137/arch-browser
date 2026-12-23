@@ -91,6 +91,16 @@
         }
       }
     },
+    "Screenshot Mode" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "스크린샷 모드"
+          }
+        }
+      }
+    },
     "Show Fixes" : {
       "localizations" : {
         "ko" : {

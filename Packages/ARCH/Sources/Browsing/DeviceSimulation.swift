@@ -162,6 +162,10 @@ public final class DeviceSimulationSettings: ObservableObject {
     @Published var zoom: Double {
         didSet { defaults.set(zoom, forKey: Self.zoomKey) }
     }
+    /// Screenshot Mode: whether the device's status bar shows 9:41, a full battery and full signals in place of this Mac's (`DeviceStatus.screenshot`).
+    @Published var showsScreenshotStatus: Bool {
+        didSet { defaults.set(showsScreenshotStatus, forKey: Self.screenshotKey) }
+    }
     let templates: [DeviceTemplate]
     let styles: [DeviceBrowserStyle]
 
@@ -181,6 +185,7 @@ public final class DeviceSimulationSettings: ObservableObject {
     private static let layoutKey = "ARCHDeviceSimulationLayout"
     private static let styleKey = "ARCHDeviceSimulationStyle"
     private static let zoomKey = "ARCHDeviceSimulationZoom"
+    private static let screenshotKey = "ARCHDeviceSimulationScreenshotMode"
 
     init(defaults: UserDefaults, templates: [DeviceTemplate], styles: [DeviceBrowserStyle] = []) {
         self.defaults = defaults
@@ -195,6 +200,7 @@ public final class DeviceSimulationSettings: ObservableObject {
         layoutID = defaults.string(forKey: Self.layoutKey) ?? "compact"
         styleID = defaults.string(forKey: Self.styleKey) ?? styles.last?.id ?? ""
         zoom = defaults.object(forKey: Self.zoomKey) as? Double ?? 0
+        showsScreenshotStatus = defaults.bool(forKey: Self.screenshotKey)
     }
 
     /// The chosen device, or the first one when the chosen one is gone.
