@@ -7,16 +7,31 @@ import SwiftUI
 
 /// One device's values as a page reads them in the device's browser: its viewport, pixel ratio, user agent, touch, and safe area, for each orientation measured. A template file holds a list of them (`DeviceTemplates`).
 public struct DeviceTemplate: Codable, Equatable, Identifiable {
-    public struct Size: Codable, Equatable {
+    public struct Size: Codable, Equatable, Sendable {
         public var width: Double
         public var height: Double
     }
 
-    public struct Rect: Codable, Equatable {
+    public struct Rect: Codable, Equatable, Sendable {
         public var x: Double
         public var y: Double
         public var width: Double
         public var height: Double
+    }
+
+    /// A mark's center on the screen and its size in points: the type size of the time and of the Wi-Fi symbol, the diameter of one of the signal's dots, the battery's width with its cap.
+    public struct Mark: Codable, Equatable, Sendable {
+        public var x: Double
+        public var y: Double
+        public var size: Double
+    }
+
+    public struct StatusMarks: Codable, Equatable, Sendable {
+        public var time: Mark
+        /// Nil for a phone whose row shows no signal here.
+        public var signal: Mark?
+        public var wifi: Mark
+        public var battery: Mark
     }
 
     public struct Insets: Codable, Equatable {
@@ -72,6 +87,10 @@ public struct DeviceTemplate: Codable, Equatable, Identifiable {
     public var leftCornerRadius: Double?
     /// A foldable's unfolded screen's corners, in the unfolded mode and in both halves.
     public var innerCornerRadius: Double?
+    /// The camera's cutout on the upright screen (a foldable's folded one), in points; nil for a device without one. The preview draws it while no frame image does.
+    public var camera: Rect?
+    /// Where a phone's status row shows its marks on the upright screen; nil for one not measured, which takes iPhone 17's from the nearer side.
+    public var statusMarks: StatusMarks?
     public var portrait: Orientation
     /// Nil until the device was measured on its side.
     public var landscape: Orientation?
@@ -230,6 +249,12 @@ public final class DeviceSimulationSettings: ObservableObject {
     /// The chosen device the way it is held.
     var orientation: DeviceTemplate.Orientation? {
         showsLandscape ? orientations?.landscape : orientations?.portrait
+    }
+
+    /// The camera's cutout to draw on the screen, in the upright screen's points: nil on a foldable's unfolded screen, whose own was not measured.
+    var camera: DeviceTemplate.Rect? {
+        if let id = shownMode?.id, id != "folded" { return nil }
+        return template?.camera
     }
 
     /// The corner radii of the screen as it shows, in the screen's own points, turned with the device: a device on its side turned clockwise has its portrait left corners on top, one turned counterclockwise has them at the bottom. A template without radii takes the page frame's.

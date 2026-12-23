@@ -6,7 +6,7 @@ Part of [Working on Arch](../../AGENTS.md), which holds the rules for every task
 
 Use `ARCH*` for packages, `ARCHKit` for the core layer and `Arch` for the app. Localize user-facing text in its owning module following [localization](../localization.md). Do not create graphic assets or approximate a missing logo. Use an approved asset or leave a clearly identified placeholder pending the user's input.
 
-Keep other browser product names out of code and documents except the README introduction, the DMG tribute, the import source definitions, interface and documentation including their plan and feature rows, and the Web Store constants in `Packages/ARCH/Sources/Extensions/WebStore.swift` and [Web Store documentation](../web-store.md). Tests use the constants.
+Keep other browser product names out of code and documents except the README introduction, the DMG tribute, the import source definitions, interface and documentation including their plan and feature rows, the name of the device's own browser in Device Preview's iPad status bar, and the Web Store constants in `Packages/ARCH/Sources/Extensions/WebStore.swift` and [Web Store documentation](../web-store.md). Tests use the constants.
 
 ## Changesets and versions
 

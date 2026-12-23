@@ -182,6 +182,14 @@ public struct EngineDevicePage: Equatable, Sendable {
     /// The colors the page shows along its top and bottom edges, as CSS `rgb()` or `rgba()` text: the background of the element there or of one it nests in, else the page's own background.
     public var topColor: String?
     public var bottomColor: String?
+    /// The colors of bars the page keeps fixed along its top and bottom edges, which the device's browser extends to the screen's edge, or nil without one.
+    public var topBarColor: String?
+    public var bottomBarColor: String?
+    /// The same for bars fixed along its left and right edges, such as a page's own sidebar.
+    public var leftBarColor: String?
+    public var rightBarColor: String?
+    /// The page's own background, which shows beyond its content.
+    public var backgroundColor: String?
     /// How far the page has scrolled down, in CSS pixels, and whether the scroll followed the user's own input rather than a script.
     public var scrollY: Double
     public var scrolledByUser: Bool
@@ -190,9 +198,14 @@ public struct EngineDevicePage: Equatable, Sendable {
     /// Counts the documents the main frame committed since the emulation began: a report from another document than the last one starts over.
     public var document: Int
 
-    public init(topColor: String? = nil, bottomColor: String? = nil, scrollY: Double = 0, scrolledByUser: Bool = false, coversViewport: Bool = false, document: Int = 0) {
+    public init(topColor: String? = nil, bottomColor: String? = nil, topBarColor: String? = nil, bottomBarColor: String? = nil, leftBarColor: String? = nil, rightBarColor: String? = nil, backgroundColor: String? = nil, scrollY: Double = 0, scrolledByUser: Bool = false, coversViewport: Bool = false, document: Int = 0) {
         self.topColor = topColor
         self.bottomColor = bottomColor
+        self.topBarColor = topBarColor
+        self.bottomBarColor = bottomBarColor
+        self.leftBarColor = leftBarColor
+        self.rightBarColor = rightBarColor
+        self.backgroundColor = backgroundColor
         self.scrollY = scrollY
         self.scrolledByUser = scrolledByUser
         self.coversViewport = coversViewport
