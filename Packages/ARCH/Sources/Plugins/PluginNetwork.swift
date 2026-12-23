@@ -88,6 +88,7 @@ final class PluginNetworkFetch: @unchecked Sendable {
     private let lock = NSLock()
     private var isCancelled = false
     private var exchange: Exchange?
+    private var resolution: CheckedContinuation<[NWEndpoint.Host], any Error>?
     /// The most redirects the request follows, or nil for no limit.
     let redirectLimit: Int?
 
@@ -104,7 +105,7 @@ final class PluginNetworkFetch: @unchecked Sendable {
             var hops = 0
             while true {
                 guard let url = request.url, let host = Self.checkedHost(of: url, hosts: hosts) else { throw PluginError.hostRefused }
-                let addresses = try await Self.resolve(url, hosts: hosts)
+                let addresses = try await resolve(host, deadline: deadline)
                 let secure = url.scheme?.lowercased() == "https"
                 let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? (secure ? 443 : 80)))!
                 let response = try await send(Self.message(for: request), to: host, at: addresses, port: port, secure: secure, expectsBody: request.httpMethod != "HEAD", deadline: deadline)
@@ -123,6 +124,7 @@ final class PluginNetworkFetch: @unchecked Sendable {
                 isCancelled = true
                 return self.exchange
             }
+            finishResolution(.failure(PluginError.stopped))
             exchange?.fail(PluginError.stopped)
         }
     }
@@ -175,14 +177,35 @@ final class PluginNetworkFetch: @unchecked Sendable {
         }
     }
 
-    /// Resolves an HTTP(S) destination covered by a granted host, including local names and IP addresses.
-    static func resolve(_ url: URL, hosts: [PluginNetworkHost]) async throws -> [NWEndpoint.Host] {
-        guard let host = checkedHost(of: url, hosts: hosts) else { throw PluginError.hostRefused }
-        return try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Result { try addresses(of: host) })
+    /// getaddrinfo can outlive the fetch. Only the first result, cancellation or deadline resumes the caller.
+    private func resolve(_ host: String, deadline: Date?) async throws -> [NWEndpoint.Host] {
+        try await withCheckedThrowingContinuation { continuation in
+            let cancelled = lock.withLock {
+                if !isCancelled { resolution = continuation }
+                return isCancelled
+            }
+            guard !cancelled else { return continuation.resume(throwing: PluginError.stopped) }
+            let queue = DispatchQueue.global(qos: .userInitiated)
+            if let deadline {
+                let remaining = deadline.timeIntervalSinceNow
+                guard remaining > 0 else { return finishResolution(.failure(PluginError.timedOut)) }
+                queue.asyncAfter(deadline: .now() + remaining) { [weak self] in
+                    self?.finishResolution(.failure(PluginError.timedOut))
+                }
+            }
+            queue.async { [weak self] in
+                let result = Result { try Self.addresses(of: host) }
+                self?.finishResolution(result)
             }
         }
+    }
+
+    private func finishResolution(_ result: Result<[NWEndpoint.Host], any Error>) {
+        let continuation = lock.withLock {
+            defer { resolution = nil }
+            return resolution
+        }
+        continuation?.resume(with: result)
     }
 
     /// The normalized HTTP(S) host covered by the grant, with a valid TCP port when one is given.
@@ -250,14 +273,14 @@ final class PluginNetworkFetch: @unchecked Sendable {
         return Data((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8) + body
     }
 
-    /// The next redirect within the host grant. 303, and 301 or 302 after a POST, continue with GET and no body; another origin drops credentials.
+    /// The next redirect within the host grant. HEAD stays HEAD on 303. Other 303 responses and 301 or 302 after POST continue with GET and no body. Another origin drops credentials.
     static func redirect(of request: URLRequest, by response: PluginHTTPResponse, hosts: [PluginNetworkHost]) throws -> URLRequest? {
         guard [301, 302, 303, 307, 308].contains(response.status), let location = response.header("location") else { return nil }
         guard let current = request.url, let url = URL(string: location, relativeTo: current)?.absoluteURL,
               let host = checkedHost(of: url, hosts: hosts) else { throw PluginError.redirectRefused }
         var next = request
         next.url = url
-        if response.status == 303 || (response.status == 301 || response.status == 302) && request.httpMethod == "POST" {
+        if (response.status == 303 && request.httpMethod != "HEAD") || (response.status == 301 || response.status == 302) && request.httpMethod == "POST" {
             next.httpMethod = "GET"
             next.httpBody = nil
             next.setValue(nil, forHTTPHeaderField: "Content-Type")
@@ -283,6 +306,9 @@ final class PluginNetworkFetch: @unchecked Sendable {
         private let deadline: Date?
         private let expectsBody: Bool
         private var buffer = Data()
+        private var chunkHead: PluginHTTPResponse?
+        private var chunkOffset = 0
+        private var decoded = Data()
         private var isReady = false
         private var continuation: CheckedContinuation<PluginHTTPResponse, any Error>?
         private var pendingFailure: (any Error)?
@@ -355,7 +381,8 @@ final class PluginNetworkFetch: @unchecked Sendable {
                 guard let self, continuation != nil else { return }
                 if let data { buffer.append(data) }
                 do {
-                    if let response = try PluginHTTPResponse.parse(buffer, ended: isComplete || error != nil, expectsBody: expectsBody) { return finish(.success(response)) }
+                    if let response = try PluginHTTPResponse.parse(buffer, ended: isComplete || error != nil, expectsBody: expectsBody,
+                                                                   chunkHead: &chunkHead, offset: &chunkOffset, decoded: &decoded) { return finish(.success(response)) }
                 } catch {
                     return finish(.failure(error))
                 }
@@ -399,7 +426,10 @@ struct PluginHTTPResponse: Equatable {
     }
 
     /// The response once `data` holds all of it, or nil while more may come. `ended` says the connection has closed, after which a response that is not whole is invalid. Interim 1xx responses are skipped. Throws `PluginError.invalidResponse` for a malformed head, framing, or a compressed body. No size caps the head or the body.
-    static func parse(_ data: Data, ended: Bool, expectsBody: Bool = true) throws -> PluginHTTPResponse? {
+    static func parse(_ data: Data, ended: Bool, expectsBody: Bool, chunkHead: inout PluginHTTPResponse?, offset: inout Int, decoded: inout Data) throws -> PluginHTTPResponse? {
+        if let chunkHead {
+            return try chunkHead.chunks(of: data, ended: ended, offset: &offset, body: &decoded)
+        }
         let separator = Data("\r\n\r\n".utf8)
         guard let end = data.range(of: separator) else {
             if ended { throw PluginError.invalidResponse }
@@ -420,7 +450,7 @@ struct PluginHTTPResponse: Equatable {
         let rest = data[end.upperBound...]
         if (100...199).contains(status) {
             guard status != 101 else { throw PluginError.invalidResponse }
-            return try parse(Data(rest), ended: ended, expectsBody: expectsBody)
+            return try parse(rest, ended: ended, expectsBody: expectsBody, chunkHead: &chunkHead, offset: &offset, decoded: &decoded)
         }
         let response = PluginHTTPResponse(status: status, headers: headers, body: Data())
         if !expectsBody { return response }
@@ -430,7 +460,9 @@ struct PluginHTTPResponse: Equatable {
             body = Data()
         } else if let transfer = response.header("transfer-encoding") {
             guard transfer.lowercased() == "chunked", response.header("content-length") == nil else { throw PluginError.invalidResponse }
-            body = try chunks(of: Data(rest), ended: ended)
+            chunkHead = response
+            offset = rest.startIndex
+            return try response.chunks(of: data, ended: ended, offset: &offset, body: &decoded)
         } else if response.header("content-length") != nil {
             let values = Set(headers.filter { $0.name.lowercased() == "content-length" }.flatMap { $0.value.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } })
             guard values.count == 1, let value = values.first, !value.isEmpty, value.allSatisfy(\.isASCII), value.allSatisfy(\.isNumber), let count = Int(value) else {
@@ -446,10 +478,9 @@ struct PluginHTTPResponse: Equatable {
     }
 
     /// The body of a chunked message once its last chunk and trailers have arrived, or nil before then.
-    private static func chunks(of data: Data, ended: Bool) throws -> Data? {
+    private func chunks(of data: Data, ended: Bool, offset: inout Int, body: inout Data) throws -> PluginHTTPResponse? {
         let lineEnd = Data("\r\n".utf8)
-        var body = Data()
-        var index = data.startIndex
+        var index = offset
         while true {
             guard let sizeEnd = data[index...].range(of: lineEnd) else {
                 if ended { throw PluginError.invalidResponse }
@@ -470,7 +501,7 @@ struct PluginHTTPResponse: Equatable {
                     }
                     let isEmpty = trailerEnd.lowerBound == index
                     index = trailerEnd.upperBound
-                    if isEmpty { return body }
+                    if isEmpty { return PluginHTTPResponse(status: status, headers: headers, body: body) }
                 }
             }
             guard data.endIndex - index >= 2, size <= data.endIndex - index - 2 else {
@@ -481,6 +512,7 @@ struct PluginHTTPResponse: Equatable {
             index += size
             guard data[index..<(index + 2)] == lineEnd else { throw PluginError.invalidResponse }
             index += 2
+            offset = index
         }
     }
 }

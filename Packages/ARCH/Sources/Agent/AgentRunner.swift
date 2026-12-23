@@ -517,11 +517,13 @@ public final class AgentRunner: ObservableObject {
               let id = context.state.handles.tabs.id(for: handle), let tab = host.tabs(withIDs: [id]).first else {
             return response("invalidArguments", error: true)
         }
-        guard context.scope.contains(tab, host: host), context.scope.documents[id] == tab.documentID,
+        guard context.scope.contains(tab, host: host), tab.agentOwnerID == context.scope.ownerID || context.scope.documents[id] == tab.documentID,
               let document = tab.url else { return response("stale", error: true) }
         guard let name = args["name"]?.stringValue else { return response("invalidArguments", error: true) }
         let tools = toolHost?() ?? AgentToolHost(host: host)
         let access = tools.access(to: tab, client, state: context.state)
+        let firstLine = name.prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+        let suggested = String(firstLine.prefix(60)).trimmingCharacters(in: .whitespaces)
         let decision = AgentPolicy.renameDecision(tab: access,
                                                   allowedOnce: context.state.handles.renamingSharedTabIDs.contains(id), mode: client.level)
         switch decision {
@@ -530,17 +532,18 @@ public final class AgentRunner: ObservableObject {
         case .ask(let ask) where !run.request.options.dryRun:
             var card = AgentApproval(ownerID: client.id, clientName: client.name, isOutsideClient: client.isOutsideClient, kind: .renameSharedTab,
                                      rules: ask.rules, isSensitive: ask.isSensitive, offers: [.allowOnTab, .deny],
-                                     action: "Rename the run's tab \(handle)", tabID: id, tabHandle: handle,
+                                     action: "Rename the run's tab \(handle)", tabID: id, tabHandle: handle, exactText: suggested.isEmpty ? nil : suggested,
                                      createdAt: tools.now(), deadline: tools.now().addingTimeInterval(tools.approvalWindow))
+            card.displayAction = AgentCardText.rename(handle, clears: suggested.isEmpty, site: AgentCardText.site(of: document))
             card.modeDecides = { AgentModeVerdict(AgentPolicy.renameDecision(tab: access, allowedOnce: false, mode: $0)) }
             let answer = await tools.request(card, for: client)
             if let ended = tools.answerOutcome(answer, card: card, handle: handle, client: client) { return ended.result }
-            guard run.isLive, let current = host.tabs(withIDs: [id]).first, context.scope.contains(current, host: host), current.documentID == tab.documentID else { return response("stale", error: true) }
+            guard !Task.isCancelled, run.isLive, client.isCurrent, let current = host.tabs(withIDs: [id]).first,
+                  context.scope.contains(current, host: host), current.documentID == tab.documentID, Self.sameDocument(current.url, document),
+                  current.spaceID == tab.spaceID, current.agentOwnerID == tab.agentOwnerID else { return response("stale", error: true) }
             context.state.handles.renamingSharedTabIDs.insert(id)
         default: break
         }
-        let firstLine = name.prefix { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
-        let suggested = String(firstLine.prefix(60)).trimmingCharacters(in: .whitespaces)
         let changed: Bool
         if context.scope.openedTabIDs.contains(id), let naming = host as? AgentTabNaming {
             changed = naming.suggestName(suggested.isEmpty ? nil : suggested, forTab: id, showing: document, byGrant: client.id, applying: !run.request.options.dryRun)

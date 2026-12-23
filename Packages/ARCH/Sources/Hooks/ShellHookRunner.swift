@@ -17,6 +17,8 @@ import Plugins
 /// A sentence about a shell script or its interpreter, for the trust sheet and a run's failure.
 public struct HookShellScriptProblem: LocalizedError, Equatable, Sendable {
     public var sentence: String
+    /// The interpreter that Arch found but could not read, which does not show that it changed.
+    var unreadInterpreter: String?
 
     public init(_ sentence: String) {
         self.sentence = sentence
@@ -134,7 +136,11 @@ public enum HookShellScript {
             named = found
         }
         guard isProgram(named), let resolved = realPath(of: named), isProgram(resolved) else { return .failure(HookShellScriptProblem(localized("\(named) is not a program Arch can run."))) }
-        guard let digest = digest(ofFileAt: resolved) else { return .failure(HookShellScriptProblem(localized("Arch cannot read \(resolved)."))) }
+        guard let digest = digest(ofFileAt: resolved) else {
+            var problem = HookShellScriptProblem(localized("Arch cannot read \(resolved)."))
+            problem.unreadInterpreter = resolved
+            return .failure(problem)
+        }
         let folders = [(named as NSString).deletingLastPathComponent, (resolved as NSString).deletingLastPathComponent]
         var writable: [String] = []
         for folder in folders where access(folder, W_OK) == 0 && !writable.contains(folder) { writable.append(folder) }
@@ -148,11 +154,14 @@ public enum HookShellScript {
         return resolve(line, searchPath: searchPath)
     }
 
-    /// Before a run: the path the first line names the recorded interpreter by, before links resolve, which the run passes as the interpreter's first argument as the system's `#!` handling would, or why the line no longer resolves to it, by path and digest.
+    /// Before a run: the path the first line names the recorded interpreter by, before links resolve, which the run passes as the interpreter's first argument as the system's `#!` handling would, or why the line no longer resolves to it, by path and digest. When Arch could not read the recorded interpreter, the problem says that instead.
     static func checkInterpreter(_ recorded: HookInterpreter, script: Data, searchPath: String) -> Result<String, HookShellScriptProblem> {
         guard let line = interpreterLine(of: script) else { return .failure(HookShellScriptProblem(firstLineSentence)) }
-        guard case .success(let resolution) = resolve(line, searchPath: searchPath), resolution.interpreter == recorded else { return .failure(HookShellScriptProblem(changedSentence)) }
-        return .success(resolution.named)
+        switch resolve(line, searchPath: searchPath) {
+        case .success(let resolution) where resolution.interpreter == recorded: return .success(resolution.named)
+        case .failure(let problem) where problem.unreadInterpreter == recorded.path: return .failure(problem)
+        default: return .failure(HookShellScriptProblem(changedSentence))
+        }
     }
 
     /// The lines of `new` that `old` does not hold in the same order, by index, and how many lines of `old` are gone, for Update from File.
@@ -178,7 +187,7 @@ public enum HookShellScript {
     public static func agentGrant(_ grant: AgentRunGrant, readsPages: Bool) -> AgentRunGrant {
         guard !readsPages else { return grant }
         var limited = grant
-        limited.tools.subtract(["read_text", "snapshot"])
+        limited.tools.subtract(AgentRunGrant.pageTools)
         limited.tabAccess = .title
         return limited
     }
@@ -205,7 +214,9 @@ public enum HookShellScript {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
         var hash = SHA256()
-        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty { hash.update(data: chunk) }
+        do {
+            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty { hash.update(data: chunk) }
+        } catch { return nil }
         let digest = "sha256:" + hash.finalize().map { String(format: "%02x", $0) }.joined()
         // A file that changed while it was read is read again next time.
         if FileIdentity(path: path) == before { digestCache.withLock { $0[path] = (before, digest) } }
@@ -302,7 +313,8 @@ public final class ShellHookRunner: HookScriptRunning {
         let named: String
         switch checked {
         case .success(let name): named = name
-        case .failure(let problem): return .failed(code: "scriptChanged", message: problem.sentence)
+        // Only a changed interpreter pauses the hook; one that Arch could not read is read again at the next run.
+        case .failure(let problem): return .failed(code: problem.unreadInterpreter == nil ? "scriptChanged" : "notStarted", message: problem.sentence)
         }
 
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Arch-Hook-\(invocation.run.uuidString)", isDirectory: true)

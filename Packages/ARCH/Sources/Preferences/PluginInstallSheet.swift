@@ -739,19 +739,21 @@ private struct WarningLabel: View {
 /// A package's own icon beside its name, the largest that a web extension's `manifest.json` lists under `icons`, or a puzzle piece on a box tile, as the review and Settings ▸ Extensions show it.
 struct PackageIcon: View {
     let root: URL?
+    var installedAt: Date?
     var size: CGFloat = 48
 
     init(package: PluginPackage) {
         root = package.rootURL
     }
 
-    init(root: URL?, size: CGFloat) {
+    init(root: URL?, installedAt: Date?, size: CGFloat) {
+        self.installedAt = installedAt
         self.root = root
         self.size = size
     }
 
     var body: some View {
-        if let image = root.flatMap(Self.image(in:)) {
+        if let image = root.flatMap({ Self.image(in: $0, installedAt: installedAt) }) {
             Image(nsImage: image)
                 .resizable()
                 .scaledToFit()
@@ -767,12 +769,12 @@ struct PackageIcon: View {
     }
 
     /// Icons read once per package folder, so a list redraw reads no files.
-    @MainActor private static var cache: [String: NSImage?] = [:]
+    @MainActor private static var cache: [String: (installedAt: Date?, image: NSImage?)] = [:]
 
-    @MainActor private static func image(in root: URL) -> NSImage? {
-        if let cached = cache[root.path] { return cached }
+    @MainActor private static func image(in root: URL, installedAt: Date?) -> NSImage? {
+        if let cached = cache[root.path], cached.installedAt == installedAt { return cached.image }
         let image = readImage(in: root)
-        cache[root.path] = image
+        cache[root.path] = (installedAt, image)
         return image
     }
 

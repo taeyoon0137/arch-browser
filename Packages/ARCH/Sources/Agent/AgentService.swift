@@ -3300,7 +3300,7 @@ extension AgentService {
         if grant.level == .alwaysAllow || (plugin?.record.choice.level == .actInAllTabs && plugin?.record.choice.approvals == .automatic) {
             request.renamingSharedTabs = request.sharedTabs
         }
-        if options.tools.contains(AgentToolCatalog.renameTab.name), AgentModeVerdict.standard(grant.level) != .refuses,
+        if !options.dryRun, options.tools.contains(AgentToolCatalog.renameTab.name), AgentModeVerdict.standard(grant.level) != .refuses,
            plugin?.record.choice.approvals == .ask || (grant.level == .askBeforeActing && !request.sharedTabs.isSubset(of: request.renamingSharedTabs)) {
             let now = dependencies.now()
             var card = AgentApproval(ownerID: grant.id, clientName: identity.displayName, isOutsideClient: true, kind: .step,

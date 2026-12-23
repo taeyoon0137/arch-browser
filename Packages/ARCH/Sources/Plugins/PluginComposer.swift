@@ -44,7 +44,7 @@ public final class PluginComposer {
             messages += [AIMessage(role: .assistant, parts: [.text(currentReply)]), AIMessage(role: .user, parts: [.text(request)])]
         }
         var problem = ""
-        for _ in 0..<Self.attemptLimit {
+        for attempt in 1...Self.attemptLimit {
             let reply: AIReply
             do {
                 reply = try await service.reply(AIRequest(feature: .pluginComposer, instructions: Self.instructions, messages: messages,
@@ -59,7 +59,7 @@ public final class PluginComposer {
             }
             let composition = PluginComposition(requests: requests + [request], model: service.settings.title(of: reply.model))
             do {
-                let package = try await plugins.stage(try files(of: reply.text), writtenBy: composition)
+                let package = try await plugins.stage(try files(of: reply.text, forReview: attempt == Self.attemptLimit), writtenBy: composition)
                 guard !Task.isCancelled else {
                     plugins.discard(package)
                     throw AIError.cancelled
@@ -77,10 +77,10 @@ public final class PluginComposer {
     }
 
     /// The package's files that a reply describes, with `plugin.json` written from its manifest and the identifier and plugin API version that Arch gives. Throws `PluginError.invalidPackage` for malformed files or a background script that cannot run; staging applies the ordinary package rules.
-    private func files(of reply: String) throws -> [String: String] {
+    private func files(of reply: String, forReview: Bool) throws -> [String: String] {
         guard case let .object(fields)? = try? JSONDecoder().decode(PluginValue.self, from: Data(reply.utf8)),
               case var .object(manifest)? = fields["manifest"], case let .object(written)? = fields["files"] else {
-            throw PluginError.invalidPackage("The reply must be a JSON object with a manifest object and a files object.")
+            throw PluginError.invalidPackage(forReview ? localized("The reply must be a JSON object with a manifest object and a files object.") : "The reply must be a JSON object with a manifest object and a files object.")
         }
         manifest["id"] = .string(pluginID.rawValue)
         manifest["apiVersion"] = .number(Double(PluginManifest.apiVersion))
@@ -89,10 +89,15 @@ public final class PluginComposer {
         var files = ["plugin.json": String(decoding: try encoder.encode(PluginValue.object(manifest)), as: UTF8.self)]
         let context = JSContext()
         for (name, value) in written.sorted(by: { $0.key < $1.key }) {
-            guard name != "plugin.json" else { throw PluginError.invalidPackage("files must not replace plugin.json; use the manifest object.") }
-            guard case let .string(source) = value else { throw PluginError.invalidPackage("files.\(name) must be text.") }
+            if !forReview, !PluginPackage.isPackagePath(name) {
+                throw PluginError.invalidPackage("“\(name)” is not a path inside the package.")
+            }
+            guard name != "plugin.json" else {
+                throw PluginError.invalidPackage(forReview ? localized("files must not replace plugin.json; use the manifest object.") : "files must not replace plugin.json; use the manifest object.")
+            }
+            guard case let .string(source) = value else { throw PluginError.invalidPackage(forReview ? localized("files.\(name) must be text.") : "files.\(name) must be text.") }
             if manifest["background"] == .string(name), let error = ScriptPlugin.syntaxError(in: source, context: context) {
-                throw PluginError.invalidPackage("\(name) does not parse as a script: \(error).")
+                throw PluginError.invalidPackage(forReview ? localized("\(name) does not parse as a script: \(error).") : "\(name) does not parse as a script: \(error).")
             }
             files[name] = source
         }

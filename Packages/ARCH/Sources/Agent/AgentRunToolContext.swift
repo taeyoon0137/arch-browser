@@ -108,7 +108,9 @@ final class AgentRunToolContext {
                   let tab = host.tabs(withIDs: [id]).first, scope.contains(tab, host: host) else {
                 return AgentToolHost.error("notGranted", "The tab is outside this run.").result
             }
-            guard scope.documents[id].map({ $0 == tab.documentID }) ?? true else {
+            if tab.agentOwnerID == scope.ownerID { scope.documents[id] = tab.documentID }
+            let opensAddress = tool.name == "navigate" && call.arguments["url"] != nil
+            guard opensAddress || (scope.documents[id].map({ $0 == tab.documentID }) ?? true) else {
                 return AgentToolHost.error("stale", "The run's tab now shows another document.").result
             }
             tabIDs.append(id)

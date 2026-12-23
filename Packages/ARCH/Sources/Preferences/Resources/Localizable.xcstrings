@@ -711,6 +711,16 @@
         }
       }
     },
+    "Also allowed: %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그 밖에 허용된 동작: %@"
+          }
+        }
+      }
+    },
     "API Key" : {
       "localizations" : {
         "ko" : {
@@ -2691,6 +2701,16 @@
         }
       }
     },
+    "Enter at least one site." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트를 하나 이상 입력하세요."
+          }
+        }
+      }
+    },
     "Google symbol" : {
       "localizations" : {
         "ko" : {
@@ -2751,6 +2771,16 @@
         }
       }
     },
+    "Only %@ except %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 사이트만: %1$@(%2$@ 제외)"
+          }
+        }
+      }
+    },
     "OpenAI symbol" : {
       "localizations" : {
         "ko" : {
@@ -2767,6 +2797,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chromium에 포함된 프로젝트"
+          }
+        }
+      }
+    },
+    "Sites except %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사이트(%@ 제외)"
           }
         }
       }

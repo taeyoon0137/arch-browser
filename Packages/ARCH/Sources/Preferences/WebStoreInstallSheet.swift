@@ -29,6 +29,7 @@ struct WebStoreInstallSheet: View {
     /// The install under way, whose task Cancel cancels.
     @State private var install: Task<Void, Never>?
     @State private var hasStarted = false
+    @State private var retrying = false
     /// Why the last install failed.
     @State private var failure: String?
     /// That the Persona has the store's current version installed from the store, after which the sheet offers Done.
@@ -54,7 +55,7 @@ struct WebStoreInstallSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             // A start from a store page or the palette already knows the extension, so its identifier stays out of sight.
-            if start.update == nil, !start.startsAtOnce || failure != nil {
+            if start.update == nil, !start.startsAtOnce || retrying {
                 TextField(localized("Web Store Link or Extension ID"), text: $text)
                     .accessibilityLabel(localized("Web Store Link or Extension ID"))
                     .focused($isTextFocused)
@@ -94,7 +95,7 @@ struct WebStoreInstallSheet: View {
                     }
                     .keyboardShortcut(.cancelAction)
                     // A start from a page asks at once, so it has nothing to continue unless that failed.
-                    if !start.startsAtOnce || failure != nil {
+                    if !start.startsAtOnce || retrying {
                         Button(localized("Continue"), action: begin)
                             .buttonStyle(.arch(.prominent))
                             .keyboardShortcut(.defaultAction)
@@ -143,6 +144,7 @@ struct WebStoreInstallSheet: View {
     /// Stages the update, or asks the store for the extension that the field names and stages its package, for the review, unless the install was cancelled, which ends it without a message.
     private func begin() {
         guard install == nil, canBegin else { return }
+        retrying = false
         let id = WebStore.extensionID(from: text)
         failure = nil
         installedNote = nil
@@ -162,6 +164,7 @@ struct WebStoreInstallSheet: View {
             } catch {
                 failure = error.localizedDescription
             }
+            retrying = failure != nil
             install = nil
         }
     }

@@ -17,10 +17,10 @@ struct ScriptManifest {
     /// Reads `plugin.json` in the package folder at `root`. Throws `PluginError.unsupportedAPIVersion` for a newer plugin API, and `.invalidPackage`, `.invalidMatchPattern`, or `.invalidShortcut` for a manifest that breaks the rules of `docs/plugins.md`.
     init(packageAt root: URL) throws {
         guard let data = try? Data(contentsOf: root.appendingPathComponent(Self.fileName)) else {
-            throw PluginError.invalidPackage("The package has no plugin.json at its top level.")
+            throw PluginError.invalidPackage(localized("The package has no plugin.json at its top level."))
         }
         guard let json = try? JSONDecoder().decode(PluginValue.self, from: data) else {
-            throw PluginError.invalidPackage("plugin.json is not valid JSON.")
+            throw PluginError.invalidPackage(localized("plugin.json is not valid JSON."))
         }
         var object = try ManifestObject(json, at: "")
         // The version comes first, so that a manifest for a newer API reports it rather than the fields that API adds.

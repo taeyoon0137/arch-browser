@@ -297,7 +297,9 @@ public final class PluginManager: ObservableObject {
         contributions = PluginContributionIndex(scoped, disabledCommands: disabledCommands)
         // Packages that were under review when the app last quit cannot be installed any more.
         try? FileManager.default.removeItem(at: stagingDirectory)
-        if !restored.isEmpty { saveList() }
+        let originalPrivate = privateWindowPlugins
+        for pair in pairs { alignPrivateWindows(of: pair) }
+        if !restored.isEmpty || originalPrivate != privateWindowPlugins { saveList() }
         for runtime in self.runtimes.values {
             runtime.runtimeFile = Self.runtimeFile(of: runtime.kind, in: self.directory)
             runtime.onCheck = { [weak self] id, checks in self?.record(checks, for: id) }
@@ -565,6 +567,15 @@ public final class PluginManager: ObservableObject {
         choices.append(PluginListFile.Choice(id: id.rawValue, isEnabled: isEnabled, allowsPrivateWindows: privateWindowPlugins.contains(id) ? true : nil))
     }
 
+    private func alignPrivateWindows(of pair: PluginEngineVersions) {
+        guard let lead = plugins.first(where: { pair.plugins.contains($0.id) }),
+              let other = plugins.first(where: { pair.plugins.contains($0.id) && $0.id != lead.id }),
+              privateWindowPlugins.contains(lead.id) != privateWindowPlugins.contains(other.id) else { return }
+        if privateWindowPlugins.contains(lead.id) { privateWindowPlugins.insert(other.id) }
+        else { privateWindowPlugins.remove(other.id) }
+        recordChoice(other.isEnabled, for: other.id)
+    }
+
     /// Settings ▸ Extensions ▸ Allow in Private Windows: whether the plugin, or a web extension, runs in the private windows opened from the Persona, in their isolated sessions (`init(privateWindow:of:runtimes:events:browserHost:)`). Off by default; `plugins.json` keeps it with the plugin's choice. Either version of a pair changes both. Turning it off stops the plugin in every private window at once.
     public func setAllowsPrivateWindows(_ isAllowed: Bool, for id: PluginID) {
         guard !isClosed, !isPrivateWindowCopy, let installed = plugins.first(where: { $0.id == id }) else { return }
@@ -757,6 +768,9 @@ public final class PluginManager: ObservableObject {
             entry.grant = item.grant.limited(to: installed.manifest, kind: installed.kind)
             installs[index] = .readable(entry)
             if let plugin = plugins.firstIndex(where: { $0.id == id }) {
+                if plugins[plugin].grant.permissions.contains(.agentBrowse), !entry.grant.permissions.contains(.agentBrowse) {
+                    browserHost?.revokeAgentGrant(pluginID: id, in: persona)
+                }
                 if plugins[plugin].grant != entry.grant { stop(id) }
                 plugins[plugin].grant = entry.grant
             }
@@ -778,7 +792,9 @@ public final class PluginManager: ObservableObject {
                   let installed = plugins.first(where: { $0.id == id }), let counterpart = plugins.first(where: { $0.id == otherID }),
                   proofRefusal(joining: installed.manifest, proof: installed.proof, with: counterpart) == nil,
                   !pairRecords.contains(where: { $0.values.contains(item.id) }) else { continue }
-            pairRecords.append(PluginEngineVersions([engine: id, otherEngine: otherID]).fileRecord)
+            let pair = PluginEngineVersions([engine: id, otherEngine: otherID])
+            pairRecords.append(pair.fileRecord)
+            alignPrivateWindows(of: pair)
         }
     }
 
@@ -1165,7 +1181,7 @@ public final class PluginManager: ObservableObject {
             if let refusal = updateRefusal(for: package, updating: id) { throw PluginError.invalidPackage(refusal) }
         }
         let isNew = !plugins.contains { $0.id == id }
-        let listed = (choices, installs, pairRecords, syncedItems, unfinishedSyncInstalls)
+        let listed = (choices, installs, pairRecords, syncedItems, unfinishedSyncInstalls, privateWindowPlugins)
         badges[id] = nil
         stop(id)
         // A copy that another Persona reads from here from now on reads a package that this install moves or replaces.
@@ -1183,6 +1199,10 @@ public final class PluginManager: ObservableObject {
             // An entry that the list leaves out, as one that a removal whose write failed leaves, gives a new plugin neither its place nor its dismissed notes.
             installs.removeAll { $0.id == install.id }
             installs.append(.readable(install))
+        }
+        if pair != nil, let version {
+            if privateWindowPlugins.contains(version) { privateWindowPlugins.insert(id) }
+            else { privateWindowPlugins.remove(id) }
         }
         recordChoice(isEnabled, for: id)
         let plugin = Self.installedPlugin(installed, id: id, install: install, isEnabled: isEnabled, runtime: runtime)
@@ -1213,10 +1233,14 @@ public final class PluginManager: ObservableObject {
         } catch {
             // Without the entry, the next launch would not list a new plugin and would read an update's package with the old entry's grant and origin.
             move.undo()
-            (choices, installs, pairRecords, syncedItems, unfinishedSyncInstalls) = listed
+            (choices, installs, pairRecords, syncedItems, unfinishedSyncInstalls, privateWindowPlugins) = listed
             throw error
         }
         move.finish()
+        if let old = plugins.first(where: { $0.id == id }), old.grant.permissions.contains(.agentBrowse),
+           !install.grant.permissions.contains(.agentBrowse) {
+            browserHost?.revokeAgentGrant(pluginID: id, in: persona)
+        }
         packages[id] = installed
         scriptFailures[id] = nil
         setPlugins(next)
@@ -1393,6 +1417,7 @@ public final class PluginManager: ObservableObject {
         guard let lead = plugins.first(where: { versions.plugins.contains($0.id) }) else { return }
         dropRecords(naming: versions.plugins)
         pairRecords.append(versions.fileRecord)
+        alignPrivateWindows(of: versions)
         var next = plugins
         var stopped: [PluginID] = []
         for member in members where member.id != lead.id && member.isEnabled != lead.isEnabled {
@@ -1498,6 +1523,29 @@ public final class PluginManager: ObservableObject {
 
     /// Deletes an installed plugin, or one version of a pair, from the Persona: it stops, and its package, storage, and secrets go, and its runtime deletes what it keeps of it. The other version of a pair stays installed in the pair's place with its grant, storage, and switch, and the pair's record goes. Built-in plugins cannot be removed, only switched off. Throws when the Keychain or the file system refuses, with the plugin still installed. A write of `plugins.json` that fails does not throw but sets `listWriteFailure`: the file keeps the plugin's entry, which the next launch leaves out of the list, since its package is gone, and its pair's record, which the next launch ignores, and an install with the identifier takes neither.
     public func remove(_ id: PluginID) throws {
+        let installed = plugins.first { $0.id == id }
+        if packages[id] != nil {
+            guard installed != nil else { return }
+            // A copy that another Persona reads from here from now on may read a package that this removal deletes.
+            packageMarks[id] = nil
+            // The folder goes aside first and comes back if the secrets stay, so that a removal that fails leaves the plugin as it was. The next launch clears what is left of the staging folder.
+            let folder = Self.folder(of: id, in: directory), aside = stagingDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let hasFolder = FileManager.default.fileExists(atPath: folder.path)
+            if hasFolder {
+                try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+                try FileManager.default.moveItem(at: folder, to: aside)
+            }
+            do {
+                try secrets(for: id).removeAll()
+            } catch {
+                if hasFolder { try? FileManager.default.moveItem(at: aside, to: folder) }
+                throw error
+            }
+            if hasFolder { try? FileManager.default.removeItem(at: aside) }
+            stop(id)
+            storages.removeValue(forKey: id)?.discardChanges()
+            badges[id] = nil
+        }
         syncedItems.removeAll { $0.id == id.rawValue }
         unfinishedSyncInstalls.remove(id.rawValue)
         for index in syncedItems.indices where syncedItems[index].counterpartID == id.rawValue {
@@ -1505,19 +1553,9 @@ public final class PluginManager: ObservableObject {
             syncedItems[index].counterpartID = nil
         }
         if packages[id] == nil { try writeList(); objectWillChange.send(); return }
-        guard packages[id] != nil, let installed = plugins.first(where: { $0.id == id }) else { return }
+        guard let installed else { return }
         if installed.grant.permissions.contains(.agentBrowse) { browserHost?.revokeAgentGrant(pluginID: id, in: persona) }
         privateWindowPlugins.remove(id)
-        badges[id] = nil
-        stop(id)
-        // A copy that another Persona reads from here from now on may read a package that this removal deletes.
-        packageMarks[id] = nil
-        try secrets(for: id).removeAll()
-        storages.removeValue(forKey: id)?.discardChanges()
-        let folder = Self.folder(of: id, in: directory)
-        if FileManager.default.fileExists(atPath: folder.path) {
-            try FileManager.default.removeItem(at: folder)
-        }
         runtimes[installed.kind]?.remove(installed)
         packages[id] = nil
         let entryIndex = installs.firstIndex { $0.id == id.rawValue }
@@ -1853,7 +1891,8 @@ public final class PluginManager: ObservableObject {
             let grant = installed.grant
             // Only a plugin that reaches its sites `whenInvoked` needs the tab, whose access its addresses need.
             let tab = grant.siteAccess == .whenInvoked ? eventTab(event) : nil
-            let view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) }))
+            var view = event.view(.plugin(tabs: grant.permissions.contains(.tabs), downloads: false, covers: { self.reaches($0, in: tab, of: installed.id, grant: grant) }))
+            if excludesAI(view.previousURL, for: grant) { view.previousURL = nil }
             if installed.runsHooks, ai != nil {
                 steps.append(hookStep(for: installed.id, view: view, tab: event.tab?.id, document: Self.document(of: event)))
             } else {

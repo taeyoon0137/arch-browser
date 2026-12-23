@@ -126,9 +126,13 @@ extension HookRegistry: AgentHookManaging {
     public func editHook(_ id: UUID, _ change: AgentHookChange) async -> Result<Void, AgentHookRefusal> {
         guard isReady, var hook = hooks.first(where: { $0.id == id }) else { return .failure(AgentHookRefusal(HookRegistryError.unknownHook.localizedDescription)) }
         do {
+            let original = hook
             let script = try await apply(change, to: &hook, isNew: false)
             // The hook may have changed or gone while the interpreter resolved.
             guard let stored = hooks.first(where: { $0.id == id }) else { return .failure(AgentHookRefusal(HookRegistryError.unknownHook.localizedDescription)) }
+            if change.shellScriptPath != nil, try AgentJSON(encoding: stored) != AgentJSON(encoding: original) {
+                return .failure(AgentHookRefusal("The hook changed while it was being edited. Read it again and retry."))
+            }
             try withShellScripts(change.shellScriptPath != nil) { try update(hook, script: script) }
             // A reviewed JavaScript script lets a hook that its change paused run again, as the editor's Save does.
             if script != nil, !hook.script.isShell, stored.state == .paused(.scriptChanged) { resume(id) }
@@ -152,7 +156,7 @@ extension HookRegistry: AgentHookManaging {
 
     public func deleteHook(_ id: UUID) -> Result<Void, AgentHookRefusal> {
         guard isReady, hooks.contains(where: { $0.id == id }) else { return .failure(AgentHookRefusal(HookRegistryError.unknownHook.localizedDescription)) }
-        remove(id)
+        do { try removeSavedHook(id) } catch { return .failure(AgentHookRefusal(error.localizedDescription)) }
         return .success(())
     }
 

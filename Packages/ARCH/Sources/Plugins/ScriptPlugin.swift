@@ -38,6 +38,7 @@ public final class ScriptPlugin: NSObject, Plugin, WKNavigationDelegate {
     public var onStop: ((ScriptPluginStop) -> Void)?
     /// The background script's web view and bridge, from the activation until the instance stops. A plugin without a background script has none.
     private var webView: WKWebView?
+    private var allowedBackgroundLoad = false
     private var bridge: ScriptPluginBridge?
     /// The context that the panels' bridges act through, from the activation until the instance stops.
     private var context: (any PluginContext)?
@@ -107,6 +108,7 @@ public final class ScriptPlugin: NSObject, Plugin, WKNavigationDelegate {
         let bridge = ScriptPluginBridge(context: context)
         bridge.waitsForArch = { [weak self] waits in self?.archWait(began: waits) }
         let webView = WKWebView(frame: .zero, configuration: PluginSandbox.configuration(for: package, bridge: bridge, rules: rules))
+        allowedBackgroundLoad = false
         webView.navigationDelegate = self
         self.webView = webView
         self.bridge = bridge
@@ -286,6 +288,15 @@ public final class ScriptPlugin: NSObject, Plugin, WKNavigationDelegate {
     }
 
     // MARK: WKNavigationDelegate
+
+    public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        guard let frame = navigationAction.targetFrame else { return decisionHandler(.cancel) }
+        guard frame.isMainFrame else { return decisionHandler(.allow) }
+        guard webView === self.webView, !allowedBackgroundLoad,
+              navigationAction.request.url == PluginSandbox.backgroundURL(of: package.manifest.id) else { return decisionHandler(.cancel) }
+        allowedBackgroundLoad = true
+        decisionHandler(.allow)
+    }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         settleLoad?(.success(nil))

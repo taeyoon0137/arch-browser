@@ -76,30 +76,31 @@ public enum NativeAppGuide {
         // What Arch's folder holds under each name: one of Arch's links, or the user's file.
         let inArch = links.linkedHosts.merging(userHosts) { $1 }
         var lines: [String] = []
-        var apps: [String] = []
+        var apps: [(name: String, path: String?)] = []
         for name in Set(links.hosts.keys).union(inArch.keys).sorted() {
             let discovered = links.hosts[name]
             let archAllows = inArch[name]?.allowedOrigins.map { !origins.isDisjoint(with: $0) } == true
             let discoveredAllows = discovered.map { !origins.isDisjoint(with: $0.allowedOrigins) } == true
             guard archAllows || discoveredAllows else { continue }
-            if let discovered, discovered.held != nil {
+            let user = archAllows ? links.userHosts[name] : nil
+            if user == nil, discoveredAllows, let discovered, discovered.held != nil {
                 lines.append(localized("\(discovered.description), which macOS does not start for Arch on this Mac."))
             } else if archAllows, let host = inArch[name] {
                 lines.append(localized("\(host.description), set up for Arch."))
             } else if let discovered {
                 lines.append(localized("\(discovered.description), set up for another browser."))
             }
-            apps.append(name)
+            apps.append((name, user?.path ?? (discoveredAllows ? discovered?.path : nil)))
         }
         if apps.isEmpty {
             lines.append(localized("No native app on this Mac accepts this extension."))
             if !links.unreadableFolders.isEmpty { lines.append(localized("macOS kept Arch from reading another browser\u{2019}s native app setup.")) }
         } else {
             lines += conditions(of: installation)
-            for name in apps {
+            for (name, path) in apps {
                 guard let step = guidance[name] else { continue }
                 lines.append(step)
-                guard HelperLaunchConstraints.constrainedHosts.contains(name), let path = links.userHosts[name]?.path ?? links.hosts[name]?.path,
+                guard HelperLaunchConstraints.constrainedHosts.contains(name), let path,
                       let admits = links.launchConstraintAnswers[path] ?? nil else { continue }
                 lines.append(admits ? localized("Arch is among them on this Mac.") : localized("Arch is not among them on this Mac."))
             }

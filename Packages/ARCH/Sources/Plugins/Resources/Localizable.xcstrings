@@ -41,6 +41,16 @@
         }
       }
     },
+    "%@ does not parse as a script: %@." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@을(를) 스크립트로 해석할 수 없습니다. %@."
+          }
+        }
+      }
+    },
     "%@ does not run this package." : {
       "localizations" : {
         "ko" : {
@@ -147,6 +157,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 파일은 완전한 .crx 파일이 아닙니다."
+          }
+        }
+      }
+    },
+    "%@ is not a folder or a .zip archive." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@은(는) 폴더나 .zip 압축 파일이 아닙니다."
           }
         }
       }
@@ -391,12 +411,42 @@
         }
       }
     },
+    "files must not replace plugin.json; use the manifest object." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "files에서 plugin.json을 대체할 수 없습니다. manifest 객체를 사용하세요."
+          }
+        }
+      }
+    },
+    "files.%@ must be text." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "files.%@은(는) 텍스트여야 합니다."
+          }
+        }
+      }
+    },
     "Keychain error %d." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "키체인 오류 %d."
+          }
+        }
+      }
+    },
+    "manifest.json is not valid JSON." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "manifest.json이 올바른 JSON이 아닙니다."
           }
         }
       }
@@ -477,6 +527,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "플러그인 작성기"
+          }
+        }
+      }
+    },
+    "plugin.json is not valid JSON." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "plugin.json이 올바른 JSON이 아닙니다."
           }
         }
       }
@@ -631,12 +691,82 @@
         }
       }
     },
+    "The archive has no %@ at its top level or in its only folder." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "압축 파일의 최상위 폴더나 그 안의 유일한 폴더에 %@이(가) 없습니다."
+          }
+        }
+      }
+    },
+    "The package cannot be read." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지를 읽을 수 없습니다."
+          }
+        }
+      }
+    },
+    "The package has a symbolic link, %@, which could lead to files outside it." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지에 외부 파일을 가리킬 수 있는 심볼릭 링크 “%@”이(가) 있습니다."
+          }
+        }
+      }
+    },
+    "The package has no %@ at its top level." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 최상위 폴더에 %@이(가) 없습니다."
+          }
+        }
+      }
+    },
+    "The package has no plugin.json at its top level." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지 최상위 폴더에 plugin.json이 없습니다."
+          }
+        }
+      }
+    },
+    "The package is a symbolic link, which could lead to files outside Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "패키지가 Arch 외부의 파일을 가리킬 수 있는 심볼릭 링크입니다."
+          }
+        }
+      }
+    },
     "The plugin changed in its Persona while Arch copied it. Try again." : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arch가 플러그인을 복사하는 동안 해당 Persona에서 플러그인이 변경되었습니다. 다시 시도하세요."
+          }
+        }
+      }
+    },
+    "The reply must be a JSON object with a manifest object and a files object." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "응답은 manifest 객체와 files 객체를 포함하는 JSON 객체여야 합니다."
           }
         }
       }
@@ -1017,6 +1147,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@”이(가) 이 Persona에 이미 설치되어 있습니다. 여기에 두 패키지를 모두 설치하려면 먼저 제거하세요."
+          }
+        }
+      }
+    },
+    "“%@” is not a path inside the package." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@”은(는) 패키지 내부 경로가 아닙니다."
           }
         }
       }

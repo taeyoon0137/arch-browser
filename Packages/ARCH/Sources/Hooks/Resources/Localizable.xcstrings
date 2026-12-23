@@ -261,6 +261,16 @@
         }
       }
     },
+    "Choose a tab in a Space to test a Space switch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space 전환을 테스트하려면 Space에 속한 탭을 선택하세요."
+          }
+        }
+      }
+    },
     "Choose an agent model first." : {
       "localizations" : {
         "ko" : {
@@ -361,16 +371,6 @@
         }
       }
     },
-    "It can run an agent that sees the titles and addresses of the tabs it reaches and suggests their names. The agent's reply reaches the script, and Arch logs each run and tool call." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "접근하는 탭의 제목과 주소를 보고 탭 이름을 제안하는 에이전트를 실행할 수 있습니다. 에이전트의 응답은 스크립트에 전달되며, Arch는 각 실행과 도구 호출을 기록합니다."
-          }
-        }
-      }
-    },
     "It can suggest names for the tabs it reaches. Your own names always win." : {
       "localizations" : {
         "ko" : {
@@ -387,6 +387,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "해당 상황의 각 이벤트를 탭 제목이나 주소 없이 받으며, 상황이 포함하는 탭에 접근합니다."
+          }
+        }
+      }
+    },
+    "It receives each matching event with tab titles and addresses, and reaches the tabs its situation covers." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "해당 상황의 각 이벤트를 탭 제목, 주소와 함께 받으며, 상황이 포함하는 탭에 접근합니다."
           }
         }
       }
@@ -427,6 +437,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "활동만 보관"
+          }
+        }
+      }
+    },
+    "Keeps nothing" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "보관 안 함"
           }
         }
       }
@@ -501,6 +521,26 @@
         }
       }
     },
+    "Read the page outline" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 개요 읽기"
+          }
+        }
+      }
+    },
+    "Read the page text" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "페이지 텍스트 읽기"
+          }
+        }
+      }
+    },
     "Record: %@" : {
       "localizations" : {
         "ko" : {
@@ -557,6 +597,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "셸 스크립트가 꺼져 있습니다."
+          }
+        }
+      }
+    },
+    "The agent replies to the script. Arch does not log agent activity." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트의 응답은 스크립트에 전달됩니다. Arch는 에이전트 활동을 기록하지 않습니다."
+          }
+        }
+      }
+    },
+    "The agent replies to the script. Arch logs each run and tool call." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트의 응답은 스크립트에 전달됩니다. Arch는 각 실행과 도구 호출을 기록합니다."
+          }
+        }
+      }
+    },
+    "The agent run asked for something this automation doesn't allow. Open the automation to check what its agent may do." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트 실행이 이 자동화에서 허용하지 않은 작업을 요청했습니다. 자동화를 열어 에이전트에 허용된 동작을 확인하세요."
+          }
+        }
+      }
+    },
+    "The command-line tool chosen for this automation can't run its agent." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 자동화에 선택한 명령줄 도구로는 에이전트를 실행할 수 없습니다."
           }
         }
       }
@@ -667,6 +747,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "탭이 더 이상 열려 있지 않습니다."
+          }
+        }
+      }
+    },
+    "The tab was loading another page. Run the automation again once the page has loaded." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭이 다른 페이지를 불러오고 있었습니다. 페이지를 다 불러온 뒤 자동화를 다시 실행하세요."
+          }
+        }
+      }
+    },
+    "This automation has used up its runs for today." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 자동화의 오늘 실행 횟수를 모두 사용했습니다."
           }
         }
       }
@@ -887,6 +987,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@만"
+          }
+        }
+      }
+    },
+    "only %@ except %@" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@만(%2$@ 제외)"
           }
         }
       }

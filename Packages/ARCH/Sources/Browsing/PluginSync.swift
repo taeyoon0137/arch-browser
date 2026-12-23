@@ -35,7 +35,7 @@ extension BrowserSession: SyncedPlugins {
     public func applyPluginSync(_ items: [PersonaPluginSyncItem], deleted: [PersonaPluginSyncItem]) throws {
         let incoming = Dictionary(grouping: items, by: \.personaID)
         let removals = Dictionary(grouping: deleted, by: \.personaID)
-        for persona in personas {
+        for persona in personas where persona.id != agentOnlyPersonaID {
             let manager = plugins(in: persona.id)
             try manager.applySyncItems(incoming[persona.id, default: []].map(\.item),
                                        deleting: Set(removals[persona.id, default: []].map { $0.item.id }))

@@ -176,7 +176,10 @@ extension PluginPackage {
     /// Writes `key`, as Base64, into the web extension manifest at `file` when it is a JSON object without a `key`, as Chromium names an extension by its key's digest. The key goes in right after the opening brace, so the rest of the file stays as it was. With `replacingKey`, as for a `.crx` file's header key, which Chromium writes over the manifest's, a manifest with another `key` takes this one, and the file is written again from its fields.
     public static func writeManifestKey(_ key: Data, into file: URL, replacingKey: Bool = false) throws {
         let data = try Data(contentsOf: file)
-        guard var fields = try JSONSerialization.jsonObject(with: data) as? [String: Any], !fields.isEmpty else { return }
+        guard let object = try? JSONSerialization.jsonObject(with: data) else {
+            throw PluginError.invalidPackage(localized("manifest.json is not valid JSON."))
+        }
+        guard var fields = object as? [String: Any], !fields.isEmpty else { return }
         let encoded = key.base64EncodedString()
         if let existing = fields["key"] {
             guard replacingKey, existing as? String != encoded else { return }

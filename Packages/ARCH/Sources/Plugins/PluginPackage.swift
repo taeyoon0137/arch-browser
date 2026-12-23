@@ -1,4 +1,5 @@
 // Plugin packages: a folder with `plugin.json` at its top for a script plugin, or with the manifest file of a runtime's kind, such as a web extension's `manifest.json`, which the user chooses as the folder, as a `.zip` archive, or, for a web extension, as a `.crx` file, which Arch also downloads from the Web Store, or a script plugin's folder whose files AI writes. The manager copies it, or writes AI's files, into a staging folder, reads it there for the install sheet without running any of it, has the engines that run the kind check it, and moves it into the Persona's plugin folder when the user installs it. A `.crx` file's signatures give the package its proof.
+import AI
 import ARCHEngine
 import Foundation
 
@@ -42,7 +43,7 @@ public struct PluginPackage: Identifiable, Sendable {
                   let runtime = runtimes.first(where: { FileManager.default.fileExists(atPath: root.appendingPathComponent($0.manifestFileName).path) }) {
             self.init(kind: runtime.kind, manifest: try runtime.manifest(forPackageAt: root, source: source), rootURL: root, origin: origin, proof: proof, files: files, background: nil)
         } else {
-            throw PluginError.invalidPackage("The package has no \(Self.manifestFiles(runtimes).joined(separator: " or ")) at its top level.")
+            throw PluginError.invalidPackage(localized("The package has no \(AppLocale.list(Self.manifestFiles(runtimes), type: .or)) at its top level."))
         }
     }
 
@@ -171,7 +172,7 @@ public struct PluginPackage: Identifiable, Sendable {
         try stage(at: root, origin: origin) {
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
             for (path, text) in files {
-                guard isPackagePath(path) else { throw PluginError.invalidPackage("“\(path)” is not a path inside the package.") }
+                guard isPackagePath(path) else { throw PluginError.invalidPackage(localized("“\(path)” is not a path inside the package.")) }
                 let url = root.appendingPathComponent(path, isDirectory: false)
                 try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try Data(text.utf8).write(to: url)
@@ -218,7 +219,7 @@ public struct PluginPackage: Identifiable, Sendable {
     }
 
     /// Whether `path` is names separated by `/`, none of them empty, `.`, or `..`.
-    private static func isPackagePath(_ path: String) -> Bool {
+    static func isPackagePath(_ path: String) -> Bool {
         path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { !$0.isEmpty && $0 != "." && $0 != ".." }
     }
 
@@ -233,7 +234,7 @@ public struct PluginPackage: Identifiable, Sendable {
         ditto.standardError = FileHandle.nullDevice
         try ditto.run()
         ditto.waitUntilExit()
-        guard ditto.terminationStatus == 0 else { throw PluginError.invalidPackage(failure ?? "\(archive.lastPathComponent) is not a folder or a .zip archive.") }
+        guard ditto.terminationStatus == 0 else { throw PluginError.invalidPackage(failure ?? localized("\(archive.lastPathComponent) is not a folder or a .zip archive.")) }
         try FileManager.default.moveItem(at: packageFolder(in: extracted, runtimes: runtimes), to: root)
     }
 
@@ -244,7 +245,7 @@ public struct PluginPackage: Identifiable, Sendable {
         let entries = ((try? FileManager.default.contentsOfDirectory(atPath: extracted.path)) ?? []).filter { $0 != ".DS_Store" }
         var isDirectory: ObjCBool = false
         guard entries.count == 1, FileManager.default.fileExists(atPath: extracted.appendingPathComponent(entries[0]).path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            throw PluginError.invalidPackage("The archive has no \(manifestFiles.joined(separator: " or ")) at its top level or in its only folder.")
+            throw PluginError.invalidPackage(localized("The archive has no \(AppLocale.list(manifestFiles, type: .or)) at its top level or in its only folder."))
         }
         return extracted.appendingPathComponent(entries[0], isDirectory: true)
     }
@@ -253,13 +254,13 @@ public struct PluginPackage: Identifiable, Sendable {
     private static func files(in root: URL) throws -> [String] {
         // The attributes are those of a link itself, such as the only entry of an archive that ditto restored as a link.
         guard (try? FileManager.default.attributesOfItem(atPath: root.path))?[.type] as? FileAttributeType != .typeSymbolicLink else {
-            throw PluginError.invalidPackage("The package is a symbolic link, which could lead to files outside Arch.")
+            throw PluginError.invalidPackage(localized("The package is a symbolic link, which could lead to files outside Arch."))
         }
-        guard let enumerator = FileManager.default.enumerator(atPath: root.path) else { throw PluginError.invalidPackage("The package cannot be read.") }
+        guard let enumerator = FileManager.default.enumerator(atPath: root.path) else { throw PluginError.invalidPackage(localized("The package cannot be read.")) }
         var files: [String] = []
         while let path = enumerator.nextObject() as? String {
             switch enumerator.fileAttributes?[.type] as? FileAttributeType {
-            case .typeSymbolicLink?: throw PluginError.invalidPackage("The package has a symbolic link, \(path), which could lead to files outside it.")
+            case .typeSymbolicLink?: throw PluginError.invalidPackage(localized("The package has a symbolic link, \(path), which could lead to files outside it."))
             case .typeRegular?: files.append(path)
             default: break
             }
