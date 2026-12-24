@@ -63,6 +63,12 @@ if [ "${pending:-0}" != 0 ]; then
   prompt=$(python3 -I -B "$tree/scripts/release_notes.py" prompt 2>&1 > /dev/null) \
     && ok "the ranking prompt builds from the pending changesets" \
     || bad "scripts/release_notes.py prompt fails on develop: $(tail -n 1 <<< "$prompt"); fix the changeset it names in a PR to develop"
+  # What the run does with the answer, tried in the temporary copy with one score for every changeset, so
+  # that a limit or a name the scripts refuse shows here and not after the model has answered.
+  if trial=$( (cd "$tree" && python3 -I -B scripts/release_notes.py sample > answer.json \
+      && python3 -I -B scripts/release_notes.py apply answer.json && python3 -I -B scripts/changeset.py release) 2>&1); then
+    ok "ranking all $pending changesets and writing the notes works in a temporary copy"
+  else bad "ranking the changesets or writing the notes fails on develop ${develop:0:8}: $(tail -n 1 <<< "$trial"); fix the script or the changeset it names in a PR to develop"; fi
   reviewed notes
   echo "Only the run can show: the OpenAI key's quota (429) and whether the model's answer passes release_notes.py apply. Run it again if either fails; nothing is changed before the pull request opens."
 else

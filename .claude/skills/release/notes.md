@@ -7,11 +7,11 @@ Read this with [Releasing Arch](SKILL.md), step 2. Before a release the pending 
 1. Rank the changesets by how much they benefit users or how strongly users feel them: features before fixes, plain bug fixes last.
 2. Write a summary users understand at a glance: one to three single-line items in each language, in the notes' [voice](../changeset/writing.md), saying only what the changesets say.
 
-`scripts/release_notes.py` holds the prompt for both and checks the model's JSON answer as data before it changes a file: the order names each pending changeset once, and the summary has one to three single-line items in both languages.
+`scripts/release_notes.py` holds the prompt for both and checks the model's JSON answer as data before it changes a file: each pending changeset has one score from 0 to 1000, which sets the order, and the summary has single-line items in both languages.
 
 ## Files
 
-`scripts/release_notes.py apply` prefixes each changeset's filename with its two-digit rank, as in `.changeset/03-keep-mac-awake.md`, and writes the summary as `.changeset/00-summary.md`. `scripts/changeset.py` reads the files in filename order, features before fixes.
+`scripts/release_notes.py apply` prefixes each changeset's filename with its rank, as in `.changeset/03-keep-mac-awake.md`, or with three digits when 100 or more are pending, and writes the summary as `.changeset/00-summary.md`. `scripts/changeset.py` reads the files in filename order, features before fixes.
 
 The summary file has `kind: summary` and no `bump`. Each of `## en` and `## ko` holds at most three `- ` items of one line each:
 

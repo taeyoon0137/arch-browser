@@ -92,7 +92,7 @@ jobs:
             echo
             echo "## Verification"
             echo
-            echo "- \`scripts/release_notes.py apply\` accepted the answer: it names each pending changeset once, and each summary item is one line."
+            echo "- \`scripts/release_notes.py apply\` accepted the answer: it scores each pending changeset once, and each summary item is one line."
             echo "- Read the new section of both notes files in this pull request before merging."
           } > "$body"
           gh pr create --base develop --head "$branch" --title "$title" --body-file "$body"
