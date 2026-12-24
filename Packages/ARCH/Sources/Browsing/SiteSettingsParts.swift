@@ -31,10 +31,10 @@ enum SiteSettingsMetrics {
     /// The extensions' tiles with the add tile, which share a row as the sidebar's pinned tabs do (`FavoriteTileLayout`): one tile takes the whole width, and two to four take equal shares; from five on, every tile keeps a quarter.
     static let extensionColumns = 4
     static let extensionHeight = scaled(FavoriteTileLayout.height)
-    /// An extension's icon: 26 points in the release.
-    static let extensionIconSide = scaled(26)
-    /// The extension symbol of a tile without an icon, and the add tile's plus.
-    static let extensionSymbolSize = scaled(22)
+    /// An extension's icon: four fifths of the 26 points it had through 1.3.1.
+    static let extensionIconSide = scaled(20.8)
+    /// The extension symbol of a tile without an icon, in proportion to the icon, and the add tile's plus.
+    static let extensionSymbolSize = scaled(17.6)
     static let addSymbolSize = scaled(18)
     /// The extensions' grid grows to this height, then scrolls.
     static let extensionsMaxHeight = scaled(260)
