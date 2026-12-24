@@ -6,6 +6,13 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ## 2026. 12. 24.
 
+### 1.3.1
+
+* Arch Changes now starts each version’s fixes collapsed.
+* The open button now shows how many fixes are in each version.
+
+- In Arch Changes, every version’s fixes now start closed, and the button that opens them says how many there are, as in Show 176 Fixes.
+
 ### 1.3.0
 
 * Arch now adds issue reporting from agent work and clearer agent cards and steps.

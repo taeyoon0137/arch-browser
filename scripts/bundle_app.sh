@@ -10,7 +10,7 @@ CEF="$ROOT/Frameworks/cef/Release/Chromium Embedded Framework.framework"
 ICON_SOURCE="$ROOT/resources/assets/sym_arch.png"
 SDEF="$ROOT/Packages/ARCHApp/Sources/Arch/Arch.sdef"
 APP="$ROOT/build/Arch.app"
-VERSION="1.3.0"
+VERSION="1.3.1"
 # The build number is the build's time in UTC, as YYYYMMDDHHMM, so it only grows, whatever happens to the git history (a squash or a rebase can lower a commit count). Settings ▸ About Arch shows it with the build's commit, with + when the tree had uncommitted changes.
 BUILD_NUMBER="$(date -u +%Y%m%d%H%M)"
 BUILD_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"

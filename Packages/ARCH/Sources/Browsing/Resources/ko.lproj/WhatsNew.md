@@ -6,6 +6,13 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ## 2026. 12. 24.
 
+### 1.3.1
+
+* Arch Changes에서 이제 각 버전의 수정 목록이 기본으로 닫힌 상태로 표시됩니다.
+* 여는 버튼에 각 버전의 수정 개수가 표시됩니다.
+
+- Arch Changes에서 이제 모든 버전의 수정 목록이 닫힌 채로 나오고, 여는 버튼에 ‘수정 사항 176개 보기’처럼 몇 개인지 표시됩니다.
+
 ### 1.3.0
 
 * 이제 Arch는 에이전트 작업에서 이슈 등록을 제안하고 카드와 단계를 더 또렷하게 보여 줍니다.
