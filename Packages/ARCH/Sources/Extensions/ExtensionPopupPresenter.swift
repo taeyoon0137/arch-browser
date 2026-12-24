@@ -51,10 +51,11 @@ private final class PopupPageController: NSViewController, NSPopoverDelegate {
 
     /// Embeds the popup page and connects its resize and close callbacks to the popover.
     override func loadView() {
-        let container = NSView(frame: NSRect(origin: .zero, size: ExtensionPopupPresenter.clamped(page.preferredSize)))
+        let container = PopupPageContainer(frame: NSRect(origin: .zero, size: ExtensionPopupPresenter.clamped(page.preferredSize)))
         page.view.frame = container.bounds
         page.view.autoresizingMask = [.width, .height]
         container.addSubview(page.view)
+        container.matchAppearance()
         view = container
         page.sizeDidChange = { [weak self] size in self?.popover?.contentSize = ExtensionPopupPresenter.clamped(size) }
         page.didClose = { [weak self] in self?.popover?.close() }
@@ -71,5 +72,18 @@ private final class PopupPageController: NSViewController, NSPopoverDelegate {
         page.didClose = nil
         page.close()
         page.view.removeFromSuperview()
+    }
+}
+
+/// Shows the page in its own colors over the popover's glass. The popover's appearance is a vibrant one, which adds the glass's light to every color of a Chromium page, whose view allows vibrancy, opaque images and buttons included. The page takes the plain appearance of the same brightness instead, so the glass still shows where the page paints nothing.
+private final class PopupPageContainer: NSView {
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        matchAppearance()
+    }
+
+    func matchAppearance() {
+        let plain = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]).flatMap(NSAppearance.init(named:))
+        for view in subviews where view.appearance?.name != plain?.name { view.appearance = plain }
     }
 }
