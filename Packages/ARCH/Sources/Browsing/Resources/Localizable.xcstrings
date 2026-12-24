@@ -3891,6 +3891,116 @@
         }
       }
     },
+    "Keep" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "유지"
+          }
+        }
+      }
+    },
+    "Keep Tab" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "탭 유지"
+          }
+        }
+      }
+    },
+    "%lld min left" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 남음"
+          }
+        }
+      }
+    },
+    "Closes in %lld min unless it is used" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "쓰지 않으면 %lld분 뒤 닫힘"
+          }
+        }
+      }
+    },
+    "Other program · %lld min left" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외부 프로그램 · %lld분 남음"
+          }
+        }
+      }
+    },
+    "Other program · closes itself" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외부 프로그램 · 자동 닫힘"
+          }
+        }
+      }
+    },
+    "%@\nTabs that a program outside Arch opened. Arch closes each one that nobody uses for 30 minutes, or sooner once the program quits, except those the program opened without a time limit." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@\nArch 밖의 프로그램이 연 탭입니다. 30분 동안 쓰지 않은 탭은 닫히고, 프로그램이 종료되면 더 일찍 닫힙니다. 프로그램이 시간 제한 없이 연 탭은 닫히지 않습니다."
+          }
+        }
+      }
+    },
+    "Other program" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외부 프로그램"
+          }
+        }
+      }
+    },
+    "No limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "제한 없음"
+          }
+        }
+      }
+    },
+    "Other program · no limit" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외부 프로그램 · 제한 없음"
+          }
+        }
+      }
+    },
+    "Stays open until you close it" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "직접 닫을 때까지 열려 있음"
+          }
+        }
+      }
+    },
     "Keep Tabs" : {
       "localizations" : {
         "ko" : {

@@ -31,6 +31,10 @@ public final class AgentRunner: ObservableObject {
     var startCLI: ((AgentHookCLIRun, AIFeatureID, [AIModelRef], Int, String) throws -> any AgentSessionRunning)?
     var finishCLI: ((AgentHookCLIRun) -> Void)?
     var toolHost: (() -> AgentToolHost)?
+    /// Hears of each finished browser call of a run.
+    var didCall: ((AgentToolCall, AgentToolResult, AgentGrantState, Date?) -> Void)?
+    /// The latest typing in the tab a call is about to use, which `didCall` gets back.
+    var lastTyping: ((AgentToolCall, AgentGrantState) -> Date?)?
     @Published public private(set) var isRunning = false
     /// Every run starts at once; none waits for another.
     private var running: [UUID: (execution: Execution, task: Task<AgentRunResult, Never>)] = [:]
@@ -87,6 +91,9 @@ public final class AgentRunner: ObservableObject {
             acting?.clear(callID: run.execution.activityID)
         }
     }
+
+    /// Whether a run of this owner has not finished yet, its last steps included.
+    func isRunning(for ownerID: UUID) -> Bool { running.values.contains { $0.execution.ownerID == ownerID } }
 
     func toolAccess(of ownerID: UUID, tabID: UUID? = nil) -> (client: AgentToolClient, state: AgentGrantState)? {
         for run in running.values where run.execution.ownerID == ownerID {
@@ -508,7 +515,10 @@ public final class AgentRunner: ObservableObject {
             if tool.name == "snapshot", call.arguments["mode"]?.stringValue == "full", !run.request.options.tools.contains("read_text") {
                 return AgentToolHost.error("notGranted", "A full outline includes page text; this run grants only an interactive snapshot.").result
             }
-            return await context.run(call, tool: tool, using: toolHost?() ?? AgentToolHost(host: host))
+            let typedAt = lastTyping?(call, context.state)
+            let result = await context.run(call, tool: tool, using: toolHost?() ?? AgentToolHost(host: host))
+            didCall?(call, result, context.state, typedAt)
+            return result
         }
         let args = call.arguments
         guard run.isLive else { return response("cancelled", error: true) }

@@ -205,6 +205,7 @@ public enum AgentToolCatalog {
             AgentToolParameter("space", .string, "An allowed space handle from list_spaces; the client's default space when absent."),
             AgentToolParameter("private", .boolean, "Open in a private window with independent in-memory storage. Only this client or session can access this tab; false by default."),
             AgentToolParameter("hidden", .boolean, "Open an internal tab without a row in the user's sidebar, for checking a page while you work, such as whether one of the user's tabs is still needed. It signs in as the user's tabs do, stays your agent tab, and closes with the others; false by default."),
+            AgentToolParameter("no_time_limit", .boolean, "Keep the tab open however long nobody uses it, also after your program quits. Set it only when the user wants the page to stay open; false by default."),
         ]),
         AgentTool("navigate", .navigates, [], "Loads an address or a link from the tab's snapshot in an agent tab, or in one of the user's tabs that an in-app session's tab range or an outside client's grant reaches or that the user shared with it, as the mode or the grant's level allows, or goes back, forward, or reloads, and returns the address and title once the document loads, or after 30 seconds.", [
             tab(),

@@ -11,6 +11,7 @@ import Foundation
     var personas = [AgentPersonaInfo(id: UUID(), name: "Personal"), AgentPersonaInfo(id: UUID(), name: "Work")]
     var spacesByPersona: [UUID: [AgentSpaceInfo]] = [:]
     var tabs: [AgentTabInfo] = []
+    var tabsInUse: Set<UUID> = []
     var history: [UUID: [AgentHistoryPage]] = [:]
     var pageScriptReplies: [String] = []
     var beforeReturningContent: (() -> Void)?
@@ -32,6 +33,7 @@ import Foundation
     func spaces(in personaID: UUID) -> [AgentSpaceInfo] { spacesByPersona[personaID] ?? [] }
     func tabs(withIDs ids: Set<UUID>) -> [AgentTabInfo] { tabs.filter { ids.contains($0.id) } }
     func agentTabs(of ownerID: UUID) -> [AgentTabInfo] { tabs.filter { $0.agentOwnerID == ownerID } }
+    func openAgentTabs() -> [AgentOpenTab] { tabs.compactMap { tab in tab.agentOwnerID.map { AgentOpenTab(id: tab.id, ownerID: $0, isInUse: tabsInUse.contains(tab.id)) } } }
     func userTabs(in personaID: UUID) -> [AgentTabInfo] {
         let spaces = Set(spaces(in: personaID).map(\.id))
         return tabs.filter { $0.agentOwnerID == nil && $0.spaceID.map(spaces.contains) == true }

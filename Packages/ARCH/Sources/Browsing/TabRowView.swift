@@ -99,6 +99,8 @@ struct TabRowView: View {
             // Show the close button under the pointer, after a back button while a pinned tab is off its saved site (bookmark rule 3). A pinned tab's row shows an unload button in its place while it has its page (bookmark rule 4), and a delete button once it has none, which ⌘Z undoes (`TabRowHoverButton`). The symbol changes in place without a fade. Otherwise, holding Command shows the row's ⌘-number shortcut in its place, and an unread tab shows a dot there.
             if showsHover {
                 HStack(spacing: 2) {
+                    // Without it Arch closes an agent's tab once nobody uses it.
+                    if tab.agentOwnerID != nil { KeepButton(help: localized("Keep Tab")) { keepTab() } }
                     ForEach(TabRowHoverButton.buttons(isPinned: tab.isPinned, isLoaded: tab.isLoaded, isOffSavedSite: tab.isOffSavedSite && tab.savedPage != nil), id: \.self) { button in
                         switch button {
                         case .goBackToSavedPage:
@@ -118,8 +120,11 @@ struct TabRowView: View {
             } else if let number = shortcutNumbers[tab.id] {
                 TabShortcutBadge(number: number)
                     .transition(.modifier(active: BlurFade(isHidden: true), identity: BlurFade(isHidden: false)))
-            } else if tab.isUnread {
-                TabUnreadDot()
+            } else {
+                if !isSelected, tab.agentOwnerID != nil, let agents = session.agents {
+                    AgentTabClosingTime(closings: agents.tabClosings, tab: tab)
+                }
+                if tab.isUnread { TabUnreadDot() }
             }
         }
         .animation(.easeOut(duration: 0.2), value: isDimmed)
@@ -168,8 +173,16 @@ struct TabRowView: View {
         }
     }
 
+    private func keepTab() {
+        withAnimation(.easeInOut(duration: 0.15)) { session.keepTab(tab) }
+    }
+
     /// The tab's menu.
     @ViewBuilder private var menuItems: some View {
+        if tab.agentOwnerID != nil {
+            Button(localized("Keep Tab"), action: keepTab)
+            Divider()
+        }
         Button(localized("Rename Tab")) {
             windowModel.selectTab(tab.id)
             windowModel.renamingTabID = tab.id
@@ -383,6 +396,44 @@ struct TabUnreadDot: View {
             .frame(width: 6, height: 6)
             .frame(width: 22, height: 22)
             .accessibilityLabel(localized("Unread"))
+    }
+}
+
+/// Keeps an agent's tab, or all of its folder's, as the user's own: the first of a row's hover buttons.
+struct KeepButton: View {
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(localized("Keep"), action: action)
+            .buttonStyle(.arch(.quiet, size: .small))
+            .help(help)
+            .accessibilityLabel(help)
+    }
+}
+
+/// When Arch closes an agent's tab that nobody uses, in the close button's place.
+private struct AgentTabClosingTime: View {
+    @ObservedObject var closings: AgentTabClosings
+    @ObservedObject var tab: Tab
+
+    var body: some View {
+        if tab.hasNoTimeLimit {
+            label(localized("No limit"), help: localized("Stays open until you close it"))
+        } else if let minutes = closings.minutes[tab.id] {
+            label(localized("\(minutes) min left"), help: localized("Closes in \(minutes) min unless it is used"))
+        }
+    }
+
+    private func label(_ text: String, help: String) -> some View {
+        Text(text)
+            .font(.system(size: 11).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            // Ends where the close button's symbol does.
+            .padding(.trailing, 5)
+            .help(help)
+            .accessibilityLabel(help)
     }
 }
 
