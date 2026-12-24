@@ -4,6 +4,205 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 24.
+
+### 1.3.0
+
+* Arch now adds issue reporting from agent work and clearer agent cards and steps.
+* Arch now improves agent reliability across files, tabs, permissions and outside programs.
+* Arch now introduces Device Preview screenshot mode for cleaner Chromium screenshots.
+
+#### Agents Suggest Reporting Issues
+
+When something in Arch doesn’t work as it should, or could work better, while you work with an agent, the agent now offers to report it on GitHub. If you agree, it writes a draft without your private details and posts it only after you confirm the text.
+
+> Tell the agent in the agent panel what went wrong in Arch or what you’d like it to do.
+> Read the draft, ask for changes, then confirm it.
+
+#### Screenshot Mode in Device Preview
+
+On Chromium pages, Device Preview's status bar now shows your Mac's battery and Wi-Fi along with its time. When you want a clean picture instead, Screenshot Mode shows 9:41, a full battery and full signals.
+
+> Open the menu that says Browser or Web View in the bar over the preview. In a narrow pane, it’s inside the … menu.
+> Choose Screenshot Mode. Choose it again to go back to your Mac's status.
+
+- Agent Activity now names the model a plugin’s agent run used, shows a short code for the reason a run was refused, such as noTab, and shows in your language how each step ended. Its filters return to All when the program or site you picked has no activity left.
+- Agents now receive every part of a long text file, also in languages such as Korean. Long lists of tabs, Spaces, history and downloads arrive shortened, with a count of what was left out, instead of failing.
+- Agent cards now list their answers as rows to choose from, and show what the change affects and its new value with icons below the title. To have the agent do something else instead of a step it asks about, write it in the message field, or in the reply field on an outside program’s card. The cards no longer offer Allow on This Page, and in conversations you start in Arch they no longer offer to allow only the site. With Ask Before Acting, an agent there asks again for each step on a page unless you choose Always Allow. An outside program’s card can still allow the site for the session. The cards also no longer have Take Over or the combined Deny and Stop. Use Stop in the agent panel or, in conversations you start in Arch, Take Over in the session menu.
+- Agent steps now show whether a tab was really closed, muted or moved to the other engine, and name what could not be done. A click or read that a page’s dialog held back no longer shows as done, and opening another page in one of your tabs no longer shows as failed.
+- An agent’s tab now shows one download card and one card for opening another app at a time. While a card waits, Arch stops other downloads or app links from that tab without asking about them later, and tells the agent, which has to start them again. A change to a tab that no longer exists fails without asking you.
+- Agents can now use buttons built as web components, links in SVG images and menus that open under the pointer, and can type and press keys in fields covered by their own suggestions. Sending a form to the same site no longer counts as sending it to another site when the address has a port number.
+- An automation’s agent runs now need page access for the tools that save or print a page, or use an open page’s site storage or network log. Page commands, which can also print, and clearing a site’s data work as before. If a run is refused after this update, turn on Let Agent Runs Read Pages for a shell script, or open and save an automation that a program added. Agent runs that arch-cli or a plugin starts need page access for the same tools. An automation written in JavaScript is now listed as failed with the reason when its agent run is refused, while a shell script is still listed by its exit status.
+- More of the cards that ask about an agent’s change now name the exact window, tab, Space or Persona, and show in full what changes, such as a web address, a setting’s new value or a script. When an agent hands you a tab, the sidebar also shows the tab’s title.
+- Testing an automation for Space switches on a tab outside any Space now tells you to choose a tab in a Space, and a test that changes nothing is no longer listed as having renamed a tab. arch-cli hooks list shows the most recent run, and when an agent turns the script Arch generated into the automation’s own script, it now stays that way.
+- When an agent wants to write a file, run a command or add an automation with a JavaScript script, the card now shows the text, command or script in full, up to 100,000 characters, and scrolls when it is long. For an automation that runs a shell script file, the card shows the file’s path, not its contents.
+- The sheet for an automation that a program proposes now says whether it uses only titles and addresses or page text too, and names the kinds of actions its agent can take, such as clicking, saving the page or changing tabs. If Arch won’t keep a record of what its agent does, the sheet says so.
+- Many more agent steps now have a readable name in your language instead of the name of a tool. A step that you refused, or that failed, no longer reads as if it had been done.
+- On agent cards and steps, buttons, links and fields without a label now appear in your language instead of as page code. Buttons built as web components show the text on them.
+- If the page or target that a change uses, such as the page to print or to run a script on, changes while a card waits for you, Allow no longer applies the change. The agent is told that it changed.
+- An agent that runs on a model with your API key now sees the titles and addresses of your tabs when it lists them, including the tab you are viewing and tabs whose page isn’t loaded.
+- Saving an automation in its editor no longer removes agent tools that the editor has no switch for. The editor now lists them under Allowed Actions.
+- More agent steps and cards, such as saving cookies to a file or running a script, now appear in Arch’s language. Pressing Stop while a card waits no longer leaves a line saying that you denied it.
+- Automatic picture in picture now closes as soon as its video shows again in any window, and starts with the page you left last. You can also start picture in picture for a tab whose page another window is showing.
+- If another download already uses the name an agent saves a page under, the agent is now told instead of Arch opening a save panel. It is also told when the folder doesn’t exist.
+- In Device Preview, the time, Wi-Fi and address stay readable as a page with a dark banner scrolls, and a bar that a page keeps at the top or bottom fills the screen to its edge, as on an iPhone. The buttons and status marks are the size they are on the device, the camera cutout shows without a device frame, and in Web View the page scrolls on under the status bar.
+- If an agent can’t add text to the end of a file, it now leaves the file as it is instead of replacing it. Reading a large file no longer makes Arch pause.
+- Turning off Allow Other Programs to Use Arch now also ends sessions that other programs run with an API-key model, and those programs are told why. A permission mode that you change yourself stays, even if you then allow a waiting card that changes only other permissions.
+- Agent conversations now keep their place in the list unless something new is said. A conversation you delete while it works stays deleted, and an archived one that can’t start stays archived.
+- When you make a feature with AI, the AI now knows how to add panels, commands that take text, messages with the page, and AI answers that arrive piece by piece.
+- An agent now receives your Page-Specific Instructions the first time it looks at or clicks something on a matching page, even if you had already opened that page yourself.
+- When a click in a tab that an automation’s agent run opened leads to a page that opens slowly, the run can now go on working there.
+- A name you give a file in the save panel, or one that an agent chooses, now stays, and a second copy of an archive is named like backup 2.tar.gz. Automatic renaming no longer touches another file that has taken the download’s place.
+- Tabs in a private window no longer unload after the time you set for favorite and pinned tabs. Automations and plugins that you allow there also treat them as open tabs.
+- A plugin command that an agent runs now receives everything the agent passes to it, and doesn’t run if its tab or Space has moved to another Persona.
+- If the Keychain refuses the new key of an AI connection, Arch now leaves the whole connection unchanged and shows the reason in the sheet. A provider that an agent adds is handled the same way.
+- When two Personas or Spaces have the same name, an agent’s change no longer goes to the first one. The agent has to say which one it means.
+- A tab that moved to Chromium for a passkey now stays there when you cancel another request. A tab that unloads while it waits to switch engines stays unloaded until you open it.
+- Next Tab and Previous Tab now skip a folder’s tab while a small window shows it, and agent tabs that the sidebar doesn’t list. Switching Spaces no longer selects them either.
+- On WebKit, an agent’s network rules now take effect on the first page that a tab shows after it switches engines or opens again, though the page’s very first requests can still go out.
+- An agent that you start in a private window can now see that window and work with it.
+- Refresh Models now brings in every model that a provider offers, without empty or repeated names. If you change the connection in the meantime, a late answer is no longer added.
+- When a cookie that an agent sets for a page isn’t stored, the step now shows as failed. Session cookies that an agent imports no longer expire right away.
+- In Device Preview, the area beside the page on a folded iPhone Duo keeps the page's background or continues the page's own sidebar for the full height of the screen, instead of changing color with the content that scrolls past. The time, battery, Wi-Fi and signal there look as they do on the device, and the unfolded screen now shows the battery and signal around the Wi-Fi.
+- When an agent wants to handle a page’s network requests, the card now says whether it records, blocks, redirects, answers or changes them, and shows the new address or reply.
+- Agents can now read and use the pop-ups of extensions on WebKit pages.
+- Cookies that an agent sets or deletes now change in both Chromium and WebKit tabs of the Persona, so you may be signed in or out in tabs of the other engine too.
+- While a Peek is open, Back, Forward and Reload in the sidebar and in small windows now act on the page in the Peek, and clicking them no longer closes it. The Peek’s … button also opens its menu instead of closing the Peek.
+- Agents can now turn Play Sound Effects on and off. When a setting can’t be changed, such as relaunching without a new language, Arch now refuses instead of reporting success.
+- The Google account list now closes when you click its title, stays open while Arch reads your accounts again, and no longer covers the page during Capture Region. Switching accounts on a Photos or Gemini page whose address has an account number, such as /u/1/, opens that account’s start page.
+- The agent panel shows a reply’s buttons once, under the finished answer, instead of under every passage. The buttons of earlier messages appear when you point to them. A copy button shows a check mark after you click it.
+- Agents can now read pages where an emoji falls at the end of a long button name, and they click links that wrap onto a second line in the right place.
+- An automation that runs only on some sites and leaves others out now shows both, and saving it no longer drops the sites it leaves out. You can no longer save one for chosen sites without naming any.
+- When a Google service sends a new tab to your first account, the account you use in that Persona no longer changes, and pop-ups and addresses you type without an account now open with it. An account number that you type yourself is kept.
+- If an outside program’s or a plugin’s agent run has to ask before it renames a tab while it is running, the card now appears in your language with the site and the new name. A dry run no longer asks before it starts.
+- The sheet that asks about an outside program now says that sensitive actions ask again only when you choose Ask Before Acting, and that access also covers the scripts Python and similar programs run. arch-cli run in a Homebrew shell is now named after the program that opened the shell, such as your terminal app, so Arch asks about it once more.
+- The list of shared tabs in the agent panel now shows the name of each shared tab in the session’s tab range, including tabs from other Personas, and shows Unavailable tab for shared tabs outside it. The open list also grows as you share more tabs.
+- Page-Specific Instructions now also apply to addresses that end in a slash and to sites with names in other scripts, such as Korean domains.
+- Agent replies now show prices followed by code as text instead of a formula, and keep the text after a short code snippet out of the code block. A table that contains a lone backtick now shows every column.
+- Forms on Google pages are now sent just as you filled them in, and addresses with characters such as %2F or %2B open the right page. Sites whose names only resemble Google’s no longer show the account tab.
+- You can now save a shell script automation that uses page tools with page reading turned off, and Arch removes those tools from it. If its script or interpreter can’t be read for a moment, only that run fails and the automation stays on.
+- Images in agent replies now load without cookies, so the server that holds an image can’t recognize you by them. They appear again a moment after you reopen the panel.
+- AI usage and your monthly spending limit now also count what a provider had reported for a reply before it stopped or failed. Totals can be higher than before, and a limit can be reached sooner.
+- Edit Existing Rule… now fills in that rule’s site, Space and window. Always Open This Site In keeps localhost and www.localhost apart, and tells you which rule a page follows even if only www. differs.
+- On WebKit pages, clicking an extension now opens its pop-up even while an agent still has that pop-up open for the tab. The agent’s steps and cards also call the pop-up by its title instead of a long identifier.
+- Clicking a task’s name in the agent panel now lets you type a new one right away. When you archive the task that the panel shows, the panel no longer says it was deleted.
+- On Chromium pages, links whose address contains both a character such as | and an escaped one such as %20 now open at their exact address. Bookmarks, history and downloads keep that address too.
+- Deleting a Persona or merging it into another now also deletes its agent conversations and their scheduled pings, and the card says so before you confirm.
+- Session titles are no longer cut off at a dot in a site or file name. A title that Arch makes is now kept after you reopen Arch, and never replaces a name you chose.
+- Find Previous now goes backward even when the find bar was closed, and the count disappears as soon as a WebKit tab goes to another page. Ask Agent to Find now works once the results for the text you typed last are in.
+- In Device Preview, an iPad's status bar now also shows the date, and the browser's name in Browser, with the time, battery and Wi-Fi where the iPad has them. An iPhone SE's status bar shows the carrier on the left and the time in the middle, as the iPhone does.
+- When an agent renames an open pinned tab, the pinned tab itself now gets the new name. A folder that doesn’t fit into another Space’s folder now stays where it is.
+- Bookmarks and history from a file now go to the Persona you started the import in, even if you switch windows meanwhile. Importing from Settings no longer opens a main window you closed.
+- Scheduled pings now stay in the list when their conversation can’t be read for a moment, keep their exact time when you edit only the message, and end on time after you change time zones. A failed ping leaves one error line instead of one every 30 seconds.
+- If the first sync runs after you pin a tab, Remove from Pinned Tabs now still returns the tab to its Space instead of closing it, as long as you haven’t quit Arch since pinning it.
+- An automation that an agent proposes without naming a place now runs in the tabs the agent can use.
+- Agents can now read frames from other sites in a WebKit page while another frame keeps reloading.
+- arch-cli now accepts -- before a value that starts with a hyphen, numbers screenshots taken within the same second, and passes its output on without delay. After setting up Codex, it shows how to give yourself more time to answer.
+- An extension with separate Chromium and WebKit packages now follows the one Allow in Private Windows choice you see in both. If the two differed before, one of them may start or stop working in private windows after this update.
+- When several questions follow one another, the next card is now ready for typing and clicking, also over windows such as Settings. In split view, a question from one page appears even while another window shows the other page.
+- Favorite tabs that sync from another Mac now show their site’s icon before you open them. When only the title of a tab’s saved page changes, its history and muted state are kept.
+- HTML in an agent’s reply can no longer open a tab or leave its place on its own. Links, buttons and tabs work when you click inside it, and pages open in Arch.
+- When an import adds nothing, its result now says whether you stopped it, it left out extensions for the Agents Persona or it skipped search shortcuts, instead of always saying that Arch had everything. An import that you stop no longer announces extension reviews that won’t open.
+- Downloads in a private window now follow the download settings you have at that moment. Files with the same name that you download in different windows at once get separate names.
+- A repeating watch on a tab now alerts only when the text or address newly appears, not over and over while it stays.
+- When Arch can’t save your edits to an automation or can’t delete it, the automation and its earlier script now stay as they were, and Arch says why.
+- A tab you muted now stays muted after Arch unloads its page, and you can unmute it from its row in the sidebar.
+- Reading an automation’s Recent Runs in Settings with VoiceOver no longer makes Arch quit unexpectedly. VoiceOver now reads the date and result of each run.
+- A WebKit tab that Arch restores while you are offline, or whose page stops unexpectedly, now keeps its address and title, and Reload opens the page again.
+- History now keeps each page’s own title. A page that loaded quickly in WebKit could be saved without one, and going back in Chromium could save the title of the page you left.
+- When you move a small window that an agent handed you to another Space and then open it in the main window, its tab now appears in that Space’s list. Merging Spaces or Personas no longer leaves a small window with a different tab or with none.
+- When installing a package from an extension’s own page fails, the reason now appears there. In the Web Store sheet, the field for a link stays until you try again instead of disappearing as you type.
+- After an import, the result now names what couldn’t be saved, such as part of your history or a search shortcut, and counts only what was added.
+- A plugin’s background script can no longer open another app or go to another address on its own.
+- Pressing the start button or Return twice in a row no longer starts the same agent task twice.
+- Chromium tabs can now load Widevine, the copy protection that many music and video sites use. A site that accepts only browsers certified by Google may still refuse to play.
+- If a plugin can’t be removed, as when the Keychain is locked, it now keeps its settings and access. When an update or sync takes away a plugin’s permission for agent tools, the access that agents had through it ends too.
+- Clearing your history while an import is adding to it no longer brings the cleared pages back, and quitting Arch while the import is adding history keeps the history of every profile.
+- On WebKit pages, the find bar’s count now includes phrases that the page’s code splits across lines or pads with extra spaces, words with curly quotes, and accented letters that you typed without the accent. When you go to another page with the find bar open, Arch searches the new page for the same text.
+- Programs connected to Arch now see that writing files and running commands can change things, so they may ask for their own confirmation. What Arch allows stays the same.
+- More sites now show their icon, including those whose icon address contains special characters or whose icon is written into the page itself. Artwork with such an address now appears in macOS’s Now Playing.
+- Quitting Arch now also asks first while a private window is downloading a file. If a new download or terminal task starts while Arch asks whether to quit without saving, Arch asks once more.
+- An AI connection can no longer be saved with a limit of 0 or less, and its sheet now says which field to correct.
+- Importing from a browser whose reading list is damaged no longer brings back items you had removed. Arch says that it can’t read the list.
+- An extension that you replace with a new package while Arch is still loading the old one now stays on. Extensions that read your tabs now see a new order of Pinned Tabs right away.
+- Turning sync on again after you lost its iCloud account or data now starts from the beginning. Showing tabs from your other Macs no longer holds up sending your changes.
+- If you merge a Persona while an import is still adding history to it, the rest of that history now goes to the Persona you keep.
+- A WebKit tab whose first page can't be reached now keeps its address, so you can reload it once the site is back. Before, the tab forgot the address and showed your search engine's home page the next time you opened Arch. A tab or window that a page opens still shows no address in that case.
+- The bar above Device Preview now marks each menu with an arrow and shows the device's symbol beside its name, where you choose another device. The Frame button shows its name when the pane is wide enough, its pop-up is shorter, and Rotate and Close are larger.
+- A program’s connection to Arch no longer breaks off when the program stops reading error messages or sends an unusual error number.
+- AI connections no longer disappear when part of their saved limits is missing.
+- If you edit a shell script in Settings while an agent is replacing it, your edit now stays and the agent has to read the script again.
+- On WebKit pages, Arch now asks again when you cancel opening another app and then click the page’s button once more. In Flags, the item that covers this is now named Pop-ups and links to other apps on WebKit.
+- Arch no longer stops responding at an agent’s alert sound when the Mac can’t play sound at that moment.
+- When an extension works with an app on your Mac, the guide in Settings now describes the app that will actually run. Replies that arrive before an oversized message are no longer lost.
+- Websites whose addresses start with http:// now open in WebKit tabs. Before, the page stayed blank.
+- The panel of an outside program now opens at its latest step and keeps up with new ones. It stays put while you scroll up to read earlier steps.
+- A plugin that can use AI no longer receives the address of the page you left when that site is one of your Sites Excluded from AI Features.
+- When Arch can’t read your saved website permissions, it no longer overwrites them, and sites may ask again until it can. A damaged file is kept beside the new one.
+- Bookmark files with unusual attributes or quotation marks now import with the right names and addresses, and fewer valid files are turned away.
+- Automations that run when a tab opens no longer run again when you move a tab to Pinned Tabs or back to its Space.
+- When only a small window is open, an agent’s page in the background no longer makes a main window open.
+- Allow now works for an outside program even if its first connection has already ended. The notification about the request goes away once the request is settled.
+- After you install a plugin in several Personas, the result no longer lists a Persona that you deleted while it was installing.
+- When Arch can’t read your site rules, it now leaves them as they are, and Settings says that this copy of Arch can’t edit them.
+- Arch no longer quits when an agent asks for a part of another conversation that doesn’t exist.
+- When Claude Code or Codex is signed out, the error now asks you to sign in to it in the terminal instead of mentioning an API key.
+- On Chromium pages, Copy Image now also works for images embedded in the page itself that it used to skip.
+- An AI connection can now use a model server running on your Mac at an address such as http://models.localhost. Before, every request to such an address failed.
+- In answers about a page and in agents’ replies, code no longer shows an extra backslash, and bold text after a lone backtick now shows as bold.
+- The links under an agent’s reply now also list tabs that the agent looked at only in outline, not just those whose text it read.
+- A script that an agent started but that didn’t finish now stays in the conversation with the tab’s title and the reason.
+- While Arch checks Claude Code or Codex again, the connection sheet now says so instead of showing the earlier version and sign-in. Changing a field clears the results of earlier checks.
+- If the window’s Persona changes while the command palette is open, the palette now shows the new Persona’s history and keeps what you typed.
+- When the shell ends, Arch’s terminal now shows its last output before the line that says so, and that line appears in Arch’s language. Text whose underline has its own style or color no longer turns italic or takes on other colors, and your place stays put while you read earlier output.
+- A link that you drop on the sidebar now opens in the Space you dropped it on, even if you switch Spaces right afterward.
+- More error messages for installing plugins and extensions, making features with AI and running automations now appear in Korean.
+- After a WebKit page stops working, shortcuts such as ⌘T, ⌘W and ⌘R now work, and Return reloads the page.
+- Import from Browser now says why a browser’s open tabs can’t be read, and lists each profile once.
+- When the Keychain can’t be read, a plugin’s secret now shows as Unknown with the reason instead of Not set.
+- While a card that covers the window, such as Clear History…, waits for your answer, shortcuts such as ⌘Z, ⌃Tab and pressing ⌘F twice no longer act on the window behind it.
+- AI usage and spending limits now stay when you change your Mac’s calendar, such as to the Buddhist or Japanese one.
+- Import from Browser now keeps your checkmarks and the Persona you chose when you open System Settings from it to allow access and come back.
+- If Arch can’t read your site search shortcuts when it opens, it now keeps that file aside instead of replacing it with the default shortcuts.
+- Cards that mention a 2FA code now carry the same notice as cards that mention a password.
+- On WebKit pages, with User style sheets (Arch’s engine defaults) turned off in Flags, Arch’s default fonts now also apply to local HTML files and to the site you open after one that uses Compatibility Mode.
+- A plugin’s web request now stops at its time limit even while Arch is still looking up the address.
+- When iCloud refuses to delete a synced item, Settings ▸ Sync now says so, and Arch tries again later instead of over and over.
+- When you type in another window and come back, the new tab field and Find now take your typing again right where you left off. Before, you had to click the field first.
+- While Arch is open, a Pinned Tab’s icon no longer turns into a globe or into the icon of another Pinned Tab on the same site.
+- Choosing a result such as Agent Tasks or Saved Website Permissions in Search Settings now scrolls to that section and highlights its title. The Notifications result leads to the Permission filter when Arch’s notifications are already on.
+- After you allow the AI provider an automation uses, Settings no longer keeps asking you to review it until the next run.
+- The time limit of an automation now keeps fractions of a second, such as 30.5.
+- When you drag a tab, the highlight now leaves a place as soon as the pointer does. In split view, it moves straight to the other side.
+- An entry such as *.app.slack.com under Sites That Open in a Regular Window now also covers addresses of the same site such as api.slack.com.
+- If a site search shortcut can’t be saved, its sheet now stays open and shows the reason.
+- If you change a plugin’s agent access from Once to Always, it now stays after the plugin restarts.
+- When you drop an image on the agent panel in a private window, the copy Arch makes of it is now deleted when you close the window.
+- If a session has failed, Send Now now shows the reason and keeps your message instead of appearing to send it.
+- The notification about an automation that a program wants to add now goes away once you answer, or when the request ends.
+- After you change the language in Settings ▸ General, the Relaunch button now stays until Arch runs in that language, even if you visit another page of Settings.
+- On macOS 15 and later, VoiceOver no longer reads parts of the window that are closed, such as the agent panel’s task list after you close it.
+- If you prefer Traditional or Simplified Chinese in macOS, Chromium pages now ask sites for it by the names most sites use, such as zh-TW and zh-CN.
+- In the site settings, VoiceOver now reads each extension button with the name of its extension.
+- In Tab Close Log, pointing at the reason for a tab that moved to another Persona now shows “Moved to another Persona” instead of saying that its Persona was deleted.
+- If you pause before you lift your fingers while swiping between Spaces, opening the library or opening the agent panel’s task list, Arch now goes by where you stopped.
+- After you print Arch Changes, the lists of fixes that opened for printing fold again.
+- The list of extensions now shows a new icon as soon as an update brings one.
+- On WebKit pages, the passkey card now closes when you leave the page that asked for it.
+- Arch no longer stops responding for a few seconds while it looks for the icon of a page with incomplete HTML.
+- Suggested tasks now keep a number at their start, as in “3-line summary”.
+- The import buttons in Settings and in setup are now dimmed while an import runs or its result is still showing.
+- A session title in the lists that arch-cli sessions prints can no longer change the look or text of your terminal.
+- In setup, the switch that keeps your Mac awake while an agent works can now be changed as soon as Arch has read the agent settings.
+- In Korean, Arch now picks the right particle after more names written in English, such as Microsoft.
+- In Website Permissions, the Search Websites prompt in the search field now goes away when you type instead of staying beside your text.
+- Arch no longer quits when you open Settings ▸ Tabs & Appearance ▸ Where Sites Open with a site rule saved.
+- When Arch can’t open its profile at startup, its Dock menu no longer offers a new window, which used to make Arch quit.
+- Long API names on the Flags page now wrap instead of running past the edge of their row.
+- Arch no longer quits when an agent asks to keep the Mac awake for an extremely long time.
+- When ⌘= belongs to another Arch command, restoring the default shortcut of Zoom In no longer takes ⌘= away from that command.
+- Arch no longer quits when several downloads report impossibly large sizes.
+
 ## 2026. 12. 23.
 
 ### 1.2.0
