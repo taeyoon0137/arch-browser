@@ -386,10 +386,13 @@ final class ChromiumExtensionWindow {
 
 /// A popup page from Chromium's runtime, as the app shows it.
 final class ChromiumExtensionPopup: EngineExtensionPopupView {
+    /// A function that clears the background that a popup's page paints, so that the popover's glass shows behind it, given whether the glass is dark.
+    private static let glassScript = Bundle.module.url(forResource: "ExtensionPopupGlass", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
     private let popup: ARCHCEFExtensionPopup
     let view: NSView
     var sizeDidChange: ((CGSize) -> Void)?
     var didClose: (() -> Void)?
+    private var appearanceObservation: NSKeyValueObservation?
 
     /// Nil for a popup that has closed.
     init?(_ popup: ARCHCEFExtensionPopup) {
@@ -401,6 +404,12 @@ final class ChromiumExtensionPopup: EngineExtensionPopupView {
             let didClose = self?.didClose
             self?.didClose = nil
             didClose?()
+        }
+        // The glass takes its window's appearance, which is dark in a private window whatever color scheme the page sees.
+        appearanceObservation = view.observe(\.effectiveAppearance, options: .initial) { [weak popup] view, _ in
+            MainActor.assumeIsolated {
+                popup?.setScript("(\(Self.glassScript))(\(view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))")
+            }
         }
     }
 

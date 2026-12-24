@@ -764,6 +764,12 @@ void ExtensionsBrowserWillClose(ARCHCEFBrowser *browser) {
     return NSMakeSize(size.width, size.height);
 }
 
+- (void)setScript:(NSString *)script {
+    if (!_closed && _popup) {
+        _popup->SetScript(CefString(script.UTF8String));
+    }
+}
+
 - (void)close {
     if (!_closed && _popup) {
         _popup->Close();

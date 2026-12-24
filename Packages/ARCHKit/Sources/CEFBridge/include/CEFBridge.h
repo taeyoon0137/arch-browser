@@ -225,6 +225,8 @@ typedef NS_ENUM(NSInteger, ARCHCEFExtensionPromptKind) {
 @property (nonatomic, copy, nullable) void (^sizeDidChange)(NSSize size);
 /// Called once when the popup closes for any reason, after which its view leaves the app's view.
 @property (nonatomic, copy, nullable) void (^didClose)(void);
+/// Runs `script` in the popup page's document, in a world of its own that the page's scripts do not see, and again in each document that the popup loads later. A new script replaces it.
+- (void)setScript:(NSString *)script;
 /// Closes the popup; `didClose` follows.
 - (void)close;
 @end
