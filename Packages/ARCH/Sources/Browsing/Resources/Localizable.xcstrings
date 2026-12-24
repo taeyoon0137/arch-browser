@@ -51,12 +51,22 @@
         }
       }
     },
-    "Hide Fixes" : {
+    "Hide %@ Fixes" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "수정 사항 숨기기"
+            "value" : "수정 사항 %@개 숨기기"
+          }
+        }
+      }
+    },
+    "Hide 1 Fix" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수정 사항 1개 숨기기"
           }
         }
       }
@@ -101,12 +111,22 @@
         }
       }
     },
-    "Show Fixes" : {
+    "Show %@ Fixes" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "수정 사항 보기"
+            "value" : "수정 사항 %@개 보기"
+          }
+        }
+      }
+    },
+    "Show 1 Fix" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "수정 사항 1개 보기"
           }
         }
       }

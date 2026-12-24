@@ -510,13 +510,20 @@ code { font-family: var(--mono); font-size: 0.93em; }
 .guide { margin-top: 4px; }
 .guide-line { font-size: 14px; line-height: 21px; }
 
-/* The fixes: the heading opens and closes the list, whose rule spans the column while its lines keep the paragraphs' measure. */
+/* The fixes: a quiet button (ArchButton, 28 points high), whose text starts at the paragraphs' edge, opens and closes the list. The list's rule spans the column while its lines keep the paragraphs' measure. */
 .fixes > summary {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  min-height: 28px;
+  margin-left: -12px;
+  padding: 0 12px;
   list-style: none;
-  border-radius: 4px;
+  border-radius: 8px;
+  color: var(--secondaryLabel);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
   cursor: default;
   user-select: none;
   -webkit-user-select: none;
@@ -529,7 +536,10 @@ code { font-family: var(--mono); font-size: 0.93em; }
   transition: transform 0.2s ease;
 }
 .fixes[open] > summary .symbol { transform: rotate(90deg); }
-.fixes > summary:hover { color: var(--label); }
+.fixes > summary:hover { color: var(--label); background: var(--hoverFill); }
+.fixes > summary:active { background: var(--pressedFill); }
+/* On paper every list is open and nothing can be clicked, so a plain heading takes the button's place. */
+.fixes-print-heading { display: none; }
 .fixes-body { overflow: hidden; }
 .fixes-list {
   margin-top: 10px;
@@ -577,6 +587,9 @@ code { font-family: var(--mono); font-size: 0.93em; }
   .will-reveal, .will-reveal.revealed { opacity: 1 !important; filter: none !important; transform: none !important; transition: none !important; }
   .fixes::details-content { content-visibility: visible; display: block; }
   .fixes-body { height: auto !important; }
+  .fixes > summary { min-height: 0; margin-left: 0; padding: 0; }
+  .fixes-print-heading { display: inline; }
+  .fixes-label, .fixes > summary .symbol { display: none; }
   .day, .version, .item, .box, .item-figure { break-inside: auto; }
   .item-figure img, .box { break-inside: avoid; }
 }
