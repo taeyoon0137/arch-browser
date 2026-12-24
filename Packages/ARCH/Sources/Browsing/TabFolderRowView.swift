@@ -26,6 +26,7 @@ struct TabFolderRowView: View {
 
     private var isRenaming: Bool { windowModel.renamingFolderID == folder.id }
     private var isDropTarget: Bool { sidebarDrag.targetFolderID == folder.id }
+    private var agentOwner: AgentFolderOwner? { folder.agentSessionID.flatMap { session.agents?.folderOwner($0) } }
     /// The folder's symbol uses its color like a space symbol, falling back to the sidebar's text color when it is too close to the wash.
     private var symbolColor: Color {
         if isDropTarget { return ArchColor.dropTargetEdge }
@@ -40,11 +41,16 @@ struct TabFolderRowView: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "folder")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(symbolColor)
-                .frame(width: 18, height: 18)
-                .accessibilityHidden(true)
+            Group {
+                if let owner = folder.agentSessionID, let agents = session.agents {
+                    AgentFolderMark(service: agents, ownerID: owner)
+                } else {
+                    Image(systemName: "folder").font(.system(size: 13, weight: .medium))
+                }
+            }
+            .foregroundStyle(symbolColor)
+            .frame(width: 18, height: 18)
+            .accessibilityHidden(true)
             if isRenaming {
                 SidebarNameField(placeholder: localized("Folder Name"), name: folder.name,
                                  onRename: { windowModel.renameFolder(folder.id, to: $0) }, onEnd: { windowModel.endRenamingFolder(folder.id) })
@@ -52,12 +58,20 @@ struct TabFolderRowView: View {
                 if let owner = windowModel.agentSession(of: folder) {
                     SessionFolderState(owner: owner)
                 }
-                Text(folder.name)
-                    .font(.system(size: 14))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(folder.name)
+                        .font(.system(size: 14))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    if agentOwner == .program, let agents = session.agents {
+                        ProgramFolderCaption(session: session, closings: agents.tabClosings, folder: folder)
+                    }
+                }
             }
             Spacer(minLength: 0)
+            if isHovering, !isDraggingTab, !isRenaming, agentOwner == .program {
+                KeepButton(help: localized("Keep Tabs")) { keepTabs() }
+            }
             if let number = shortcutNumbers[folder.id] {
                 TabShortcutBadge(number: number)
                     .transition(.modifier(active: BlurFade(isHidden: true), identity: BlurFade(isHidden: false)))
@@ -73,10 +87,10 @@ struct TabFolderRowView: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(height: 36)
+        .frame(height: agentOwner == .program ? 46 : 36)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(fill))
         .contentShape(Rectangle())
-        .help(folder.name)
+        .help(agentOwner == .program ? localized("\(folder.name)\nTabs that a program outside Arch opened. Arch closes each one that nobody uses for 30 minutes, or sooner once the program quits, except those the program opened without a time limit.") : folder.name)
         .onTapGesture { toggleCollapsed() }
         .onHover { isHovering = $0 }
         .contextMenu {
@@ -87,7 +101,7 @@ struct TabFolderRowView: View {
                 .disabled(windowModel.agentSession(of: folder) == nil)
             } else {
                 // An agent folder's tabs are the agent's until the user keeps them, which makes the folder an ordinary one.
-                if folder.isAgentFolder { Button(localized("Keep Tabs")) { session.keepTabs(ofFolder: folder.id) } }
+                if folder.isAgentFolder { Button(localized("Keep Tabs"), action: keepTabs) }
                 Button(localized("Rename Folder")) { windowModel.renamingFolderID = folder.id }
                 if !folder.isAgentFolder { FolderColorPicker(session: session, folder: folder) }
                 FolderNestingItems(session: session, windowModel: windowModel, folder: folder)
@@ -105,10 +119,35 @@ struct TabFolderRowView: View {
         .accessibilityAction { toggleCollapsed() }
     }
 
+    private func keepTabs() {
+        withAnimation(.easeInOut(duration: 0.15)) { session.keepTabs(ofFolder: folder.id) }
+    }
+
     /// A click in the name field while renaming edits the name instead, and the release that ends a drag of the row leaves the folder as it was.
     private func toggleCollapsed() {
         guard !isRenaming, sidebarDrag.item == nil else { return }
         withAnimation(SpaceTabsView.folderMotion) { session.toggleCollapsed(ofFolder: folder.id) }
+    }
+}
+
+/// Says that a program outside Arch opened the folder's tabs and that they close by themselves: each row shows its own time, and a collapsed folder the first one.
+private struct ProgramFolderCaption: View {
+    @ObservedObject var session: BrowserSession
+    @ObservedObject var closings: AgentTabClosings
+    let folder: TabFolder
+
+    var body: some View {
+        let tabs = session.tabs.filter { $0.folderID == folder.id && FolderTree.hasRow($0) }
+        let next = folder.isCollapsed ? tabs.compactMap { closings.minutes[$0.id] }.min() : nil
+        let stays = !tabs.isEmpty && tabs.allSatisfy(\.hasNoTimeLimit)
+        // Beside Keep, or in a narrow sidebar, the time is what must stay whole.
+        ViewThatFits(in: .horizontal) {
+            Text(next.map { localized("Other program \u{00B7} \($0) min left") } ?? (stays ? localized("Other program \u{00B7} no limit") : localized("Other program \u{00B7} closes itself")))
+            Text(next.map { localized("\($0) min left") } ?? localized("Other program"))
+        }
+        .font(.system(size: 11).monospacedDigit())
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
     }
 }
 

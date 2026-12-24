@@ -20,6 +20,8 @@ import Foundation
     @Published public internal(set) var isInSmallWindow = false
     /// An agent's internal tab, which `open_tab` with `hidden` opens for checking pages, without a row in the sidebar. It counts only while the tab is an agent's, so a tab the user keeps, or that leaves its agent folder, shows again.
     @Published public internal(set) var isHiddenAgentTab = false
+    /// The agent opened the tab to stay however long nobody uses it.
+    @Published public internal(set) var hasNoTimeLimit = false
     /// The Persona of the space or favorite the tab opened in. It never changes, because the tab's pages keep one Persona's engine storage.
     public let personaID: UUID
     /// The in-memory window session, independent of every Persona and space. `personaID` is only an internal runtime lookup key for these tabs.
@@ -87,7 +89,9 @@ import Foundation
     }
 
     /// Whether the user typed into the page since its main frame's document loaded, as `TabUnloading.inputScript` reports, which keeps the tab loaded (bookmark rule 5). A main document's commit clears it, and another web contents starts without.
-    private(set) var hasTypedInput = false
+    var hasTypedInput: Bool { lastTypedAt != nil }
+    /// The latest typing in that document, an agent's included, which tells the user's typing from an agent's by the time of the agent's last call.
+    private(set) var lastTypedAt: Date?
     /// Set by the session while an automatic unload asks the page to leave, until the page answers, the user asks it to leave, or another web contents takes its place: a Chromium page's leave-page question then gets Stay without a card, which keeps the page (bookmark rule 5).
     var answersBeforeUnloadWithStay = false
     /// Set for a tab that a page opened behind the selected tab, until the user selects it, for a dot on its row. The session sets it, and the window that selects the tab clears it.
@@ -516,7 +520,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         // The windows the old document opened go with it.
         heldPopups.discardAll()
         documentID = UUID()
-        hasTypedInput = false
+        lastTypedAt = nil
         engineCommittedURL = url
         let requestedIndex = googleAccountRequest.flatMap { GoogleAccountAddress.explicitIndex(in: $0) }
         googleAccountRequest = nil
@@ -674,7 +678,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         canGoBack = replacement.canGoBack
         canGoForward = replacement.canGoForward
         audio.update(isAudible: replacement.isAudible, isMuted: replacement.isAudioMuted, holdsAudio: replacement.isCapturingMedia)
-        hasTypedInput = false
+        lastTypedAt = nil
         answersBeforeUnloadWithStay = false
         hasCrashed = false
         isDownloadOnly = false
@@ -1463,7 +1467,7 @@ extension Tab: @preconcurrency EnginePageScriptDelegate {
     /// `TabUnloading.inputScript`'s reports set `hasTypedInput`, a store page's install button in a WebKit tab starts Arch's store install, an internal page's script reaches the session (`InternalPageBridge`), and the main frame's change reports for agents' watches go to `agentPageChanges`; every other world's values go to the plugins.
     public func webContents(_ webContents: any EngineWebContents, didReceive message: EnginePageScriptMessage, reply: @escaping (String?) -> Void) {
         if message.world == TabUnloading.inputWorld {
-            if webContents === self.webContents, let event = TabUnloading.InputEvent(message) { hasTypedInput = event == .typed }
+            if webContents === self.webContents, let event = TabUnloading.InputEvent(message) { lastTypedAt = event == .typed ? Date() : nil }
             return reply(nil)
         }
         if message.world == WebStore.pageWorld {

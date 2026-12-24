@@ -40,6 +40,7 @@ import Foundation
     func tabs(withIDs ids: Set<UUID>) -> [AgentTabInfo] { tabs.filter { ids.contains($0.id) } }
 
     func agentTabs(of ownerID: UUID) -> [AgentTabInfo] { tabs.filter { $0.agentOwnerID == ownerID } }
+    func openAgentTabs() -> [AgentOpenTab] { tabs.compactMap { tab in tab.agentOwnerID.map { AgentOpenTab(id: tab.id, ownerID: $0, isInUse: false) } } }
 
     func openAgentTab(at url: URL, engine: EngineKind?, for owner: AgentTabOwner) -> AgentTabInfo? {
         let inPrivateSession = !owner.isPrivate && owner.privateSessionID != nil

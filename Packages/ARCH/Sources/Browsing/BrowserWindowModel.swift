@@ -344,6 +344,7 @@ public enum BrowserWindowKind {
         if fullscreenTabID != nil, fullscreenTabID != selectedTabID { exitPageFullscreen() }
         selectedTab?.lastActivatedAt = Date()
         recordActivation()
+        if previousID != selectedTabID, let previousID { session.agents?.userLeft(tab: previousID) }
         if previousID != selectedTabID, case .client = agentPanel, let owner = selectedTab?.agentOwnerID, session.agents?.panel.owners[owner] != nil {
             showClientPanel(owner)
         }

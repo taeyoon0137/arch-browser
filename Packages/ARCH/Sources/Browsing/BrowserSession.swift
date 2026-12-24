@@ -1837,6 +1837,9 @@ final class EngineRuntime {
                     if isUserInitiated, disposition != .newBackgroundTab, let window = self.windows.first(where: { $0.privateSessionID == id && $0.shows(tab) }) {
                         window.selectTab(opened.id)
                         window.focusPage()
+                    } else if isUserInitiated, disposition == .newBackgroundTab, self.agents?.isWorking(owner) != true {
+                        // Waits for the user, as in `adoptAgentPopup`.
+                        opened.isUnread = true
                     }
                     return
                 }
@@ -3351,6 +3354,11 @@ final class EngineRuntime {
         updateFolder(id) { $0.agentSessionID = nil }
     }
 
+    /// Keep for one agent tab: it leaves its folder and becomes the user's, as when the user drags it out, so Arch no longer closes it. A private window's tab has no folder to leave.
+    func keepTab(_ tab: Tab) {
+        if tab.privateAgentOwnerID != nil { (agentMonitor as? BrowserAgentHost)?.keepPrivateTab(tab) } else { moveOutOfFolder(tab) }
+    }
+
     /// Removes the agent folders whose last tab has closed or left them, by a drag, a pin, or a move to another folder or space. Each change that takes a tab out of a folder calls it.
     private func removeEmptyAgentFolders() {
         let empty = Self.emptyAgentFolderIDs(in: folders, tabs: tabs)
@@ -3467,7 +3475,12 @@ final class EngineRuntime {
             return
         }
         agentMonitor?.agentTab(opener, owner: owner, didReport: .opened(tab: opened.id))
-        guard isUserInitiated, disposition != .newBackgroundTab, let window = window(showing: opener) else { return }
+        guard isUserInitiated, let window = window(showing: opener) else { return }
+        if disposition == .newBackgroundTab {
+            // A link the user opened to read later waits for them; an agent's own click also counts as the user's to the engine.
+            if agents?.isWorking(owner) != true { opened.isUnread = true }
+            return
+        }
         if disposition != .newPopup, window.kind == .main, window.shows(opener), !window.showsInAgentPanel(opener) {
             window.selectTab(opened.id)
             window.focusPage()

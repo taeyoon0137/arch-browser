@@ -1,4 +1,5 @@
 // Who an outside client is (docs/agents.md, Outside clients: identity, grants, revocation): the nearest ancestor of the connecting `arch-cli` that is not a shell, `env`, `login`, `sudo`, a command wrapper such as `timeout`, or one of Arch's tools, found by walking the parent chain through `sysctl`, with its path and signature from Security and its name from the path it was started with. A team signature identifies the client by signing identifier and team; any other, ad hoc ones included, by path and code directory hash. The walk never takes launchd or Arch, which every process below them would share: the client is then the process just below them, bound to its process ID and start time. A client reached through a shell is marked, since every program that runs in that shell can take `arch-cli`'s place on the chain with `exec`.
+import AI
 import Darwin
 import Foundation
 import Security
@@ -95,6 +96,10 @@ struct AgentClientIdentifier: Sendable {
     /// The system's command wrappers, by path, which run the command they are given in their own process or a child, so that `timeout 60 arch-cli …` is the same client as `arch-cli …` and reaches the grant and tab handles that client has. Passing over one marks no shell: its command is the one its parent chose.
     static let commandWrapperPaths: Set<String> = ["/usr/bin/timeout", "/usr/bin/nice", "/usr/bin/nohup", "/usr/bin/time", "/usr/bin/caffeinate"]
 
+    /// The programs that only run commands they are given, by file name: the wrappers and shells that package managers install, which `/etc/shells` need not list, and task runners.
+    static let commandRunnerNames: Set<String> = Set(["timeout", "nice", "nohup", "time", "env", "make"].flatMap { [$0, "g" + $0] }
+        + ["sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh", "nu", "uv", "uvx", "just"])
+
     /// Executable names that run scripts, each one identity for every script it runs.
     static let interpreters: Set<String> = ["node", "python", "python3", "ruby", "perl", "php", "deno", "bun", "osascript", "java", "lua", "pwsh", "tclsh", "rscript"]
 
@@ -108,7 +113,8 @@ struct AgentClientIdentifier: Sendable {
             guard let record = inspector.record(of: processID), let code = inspector.code(of: processID) else { throw AgentClientIdentificationError.processChanged }
             let parent = record.parentID
             if !isPassedOver(code, paths: paths) {
-                return try identity(of: record, code, boundToProcess: false, reachedThroughShell: throughShell)
+                let client = try identity(of: record, code, boundToProcess: false, reachedThroughShell: throughShell)
+                return runsCommands(client) ? agent(running: record, paths: paths) ?? client : client
             }
             throughShell = throughShell || paths.contains(code.path)
             if parent <= 1 || parent == archProcessID {
@@ -117,6 +123,24 @@ struct AgentClientIdentifier: Sendable {
             processID = parent
         }
         throw AgentClientIdentificationError.chainTooLong
+    }
+
+    /// The agent known by its verified signature, Claude Code or Codex, that runs an interpreter or a command runner, so that a script or `timeout 60 arch-cli …` uses the agent's own grant as a shell script does. Only such programs may stand between them. Nil below any other program.
+    private func agent(running command: AgentProcessRecord, paths: Set<String>) -> AgentClientIdentity? {
+        var child = command
+        for _ in 0 ..< Self.maximumDepth {
+            guard child.parentID > 1, child.parentID != archProcessID, let record = inspector.record(of: child.parentID), let code = inspector.code(of: child.parentID),
+                  let client = try? identity(of: record, code, boundToProcess: false, reachedThroughShell: true) else { return nil }
+            if client.agent != nil { return client }
+            guard runsCommands(client) || isPassedOver(code, paths: paths) else { return nil }
+            child = record
+        }
+        return nil
+    }
+
+    /// Whether the program only runs what it is given: an interpreter, or a command runner such as Homebrew's `timeout` or `bash`. Names suffice, as an agent above them must still show its signature.
+    private func runsCommands(_ client: AgentClientIdentity) -> Bool {
+        client.isInterpreter || Self.commandRunnerNames.contains(URL(fileURLWithPath: client.executablePath).lastPathComponent)
     }
 
     private func isPassedOver(_ code: AgentProcessCode, paths: Set<String>) -> Bool {
@@ -138,8 +162,9 @@ struct AgentClientIdentifier: Sendable {
         let fileName = URL(fileURLWithPath: code.path).lastPathComponent
         let launchName = inspector.launchPath(of: record.processID).map { URL(fileURLWithPath: $0).lastPathComponent }
         let name = launchName.flatMap { $0.isEmpty ? nil : $0 } ?? fileName
-        let identity = AgentClientIdentity(key: key, name: name, executablePath: code.path, host: host(of: record, code),
+        var identity = AgentClientIdentity(key: key, name: name, executablePath: code.path, host: host(of: record, code),
                                            isInterpreter: Self.isInterpreter(name) || Self.isInterpreter(fileName), reachedThroughShell: reachedThroughShell)
+        identity.process = AgentProcess(id: record.processID, start: record.start)
         // A process that ended while Security read it may have handed its ID to another.
         guard inspector.record(of: record.processID)?.start == record.start else { throw AgentClientIdentificationError.processChanged }
         return identity
@@ -147,14 +172,16 @@ struct AgentClientIdentifier: Sendable {
 
     /// The app that shows the client: the `.app` around it, unless the client is that app, else the nearest ancestor's, or Arch's terminal when the chain reaches Arch first.
     private func host(of record: AgentProcessRecord, _ code: AgentProcessCode) -> String? {
-        if let app = Self.appName(around: code.path) {
+        // Security reports the bundle's path for an app's main executable, as for Claude Code's own `claude.app`: that app is the client itself, so its host is the app that started it.
+        if !Self.isApp(code.path), let app = Self.appName(around: code.path) {
             return app.caseInsensitiveCompare(URL(fileURLWithPath: code.path).lastPathComponent) == .orderedSame ? nil : app
         }
         var parent = record.parentID
         for _ in 0 ..< Self.maximumDepth {
             if parent == archProcessID { return localized("Arch\u{2019}s terminal") }
             guard parent > 1, let ancestor = inspector.record(of: parent), let ancestorCode = inspector.code(of: parent) else { return nil }
-            if let app = Self.appName(around: ancestorCode.path) { return app }
+            // An agent that started this one, as Claude Code's own `claude.app`, is no host: the app that shows them both is.
+            if AIAgentKind(signingIdentifier: ancestorCode.signingIdentifier, team: ancestorCode.verifiedTeam) == nil, let app = Self.appName(around: ancestorCode.path) { return app }
             parent = ancestor.parentID
         }
         return nil
@@ -164,6 +191,11 @@ struct AgentClientIdentifier: Sendable {
     static func appName(around path: String) -> String? {
         let components = URL(fileURLWithPath: path).pathComponents
         return components.first { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) }
+    }
+
+    /// Whether the path is an app's own folder and lies in no other app.
+    static func isApp(_ path: String) -> Bool {
+        URL(fileURLWithPath: path).pathComponents.firstIndex { $0.hasSuffix(".app") } == URL(fileURLWithPath: path).pathComponents.count - 1
     }
 
     static func isInterpreter(_ name: String) -> Bool {

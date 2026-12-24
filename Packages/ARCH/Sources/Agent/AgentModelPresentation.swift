@@ -114,6 +114,51 @@ enum AgentModelPresentation {
     }
 }
 
+/// Marks an agent folder with whose it is: the mark of the session's or program's provider, the symbols that the agents list gives a plugin and any other program, or the agents mark.
+public struct AgentFolderMark: View {
+    @ObservedObject var service: AgentService
+    let ownerID: UUID
+
+    public init(service: AgentService, ownerID: UUID) {
+        self.service = service
+        self.ownerID = ownerID
+    }
+
+    public var body: some View {
+        if let session = service.session(withID: ownerID) {
+            SessionMark(session: session)
+        } else if let client = service.grants.first(where: { $0.id == ownerID })?.client ?? service.endedClients[ownerID] {
+            ProviderMark(brand: client.agent.map { $0 == .claudeCode ? .anthropic : .openAI }, symbol: "terminal")
+        } else {
+            ProviderMark(brand: nil, symbol: service.pluginGrants.contains { $0.id == ownerID } ? "puzzlepiece.extension" : "sparkles")
+        }
+    }
+
+    /// Follows the session's model, which the user can change.
+    private struct SessionMark: View {
+        @ObservedObject var session: AgentSession
+        @ObservedObject private var ai = AIService.shared
+
+        var body: some View {
+            let id = (session.model ?? session.requestedModel)?.provider
+            ProviderMark(brand: AgentModelPresentation.providerBrand(for: ai.settings.providers.first { $0.id == id }), symbol: "sparkles")
+        }
+    }
+
+    private struct ProviderMark: View {
+        let brand: AgentModelPresentation.ProviderBrand?
+        let symbol: String
+
+        var body: some View {
+            if let logo = brand.flatMap(AgentModelPresentation.logo(for:)) {
+                Image(nsImage: logo).renderingMode(.template).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+            }
+        }
+    }
+}
+
 /// Original provider artwork, or the agents mark (sparkles) when none is bundled, so every place that marks a provider uses the same fallback. `Browsing`'s agents indicator shows it too.
 public struct AgentProviderLogo: View {
     let provider: AIProviderConfiguration?

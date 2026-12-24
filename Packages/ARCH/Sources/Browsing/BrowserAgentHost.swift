@@ -75,6 +75,12 @@ import Foundation
         agentVisibleTabs.filter { $0.agentOwnerID == ownerID }.map(Self.info(of:))
     }
 
+    public func openAgentTabs() -> [AgentOpenTab] {
+        session.allTabs.compactMap { tab in
+            tab.agentOwnerID.map { AgentOpenTab(id: tab.id, ownerID: $0, isInUse: session.window(showing: tab) != nil || tab.hasLiveMedia || tab.isUnread || tab.hasNoTimeLimit, lastTypedAt: tab.lastTypedAt) }
+        }
+    }
+
     /// The tabs of the Personas in sidebar order, then the tabs of the private windows. The tool service lets a session reach a private window's tab only as its own agent tab or, for a session started in that private window, as one of that window's tabs (`userTabs(in:)`).
     var agentVisibleTabs: [Tab] {
         session.tabsInSidebarOrder.filter { !$0.isPrivate } + session.allTabs.filter(\.isPrivate)
@@ -117,6 +123,7 @@ import Foundation
             opened = session.openAgentTab(url: url, engine: engine, owner: owner.id, folderName: owner.folderName, in: owner.spaceID, hidden: owner.isHidden)
         }
         guard let tab = opened else { return nil }
+        tab.hasNoTimeLimit = owner.hasNoTimeLimit
         follow(tab, owner: owner.id)
         return Self.info(of: tab)
     }
@@ -419,6 +426,19 @@ import Foundation
                 self.session.endAgentPanelHandOff(of: tab, in: window, folderID: folderID, spaceID: spaceID)
             }
         }
+    }
+
+    /// The user keeps a private window's agent tab, whose owner hears of it as of any tab the user takes over.
+    func keepPrivateTab(_ tab: Tab) {
+        guard let owner = tab.privateAgentOwnerID else { return }
+        tab.objectWillChange.send()
+        tab.privateAgentOwnerID = nil
+        followed[tab.id] = nil
+        // The window is the user's once it holds no agent's tab, so that what they open there shares its session.
+        if !session.tabs.contains(where: { $0.privateSessionID == tab.privateSessionID && $0.privateAgentOwnerID != nil }) {
+            for window in session.windows where window.privateSessionID == tab.privateSessionID { window.privateOwnerID = nil }
+        }
+        agentTabDidReport?(owner, tab.id, .takenOver)
     }
 
     /// A finished hook leaves its tabs for the user, preserving each private tab's isolated context.

@@ -80,15 +80,18 @@ public struct AgentTabOwner: Equatable, Sendable {
     public var isPrivate: Bool
     /// Opens an internal tab without a row in the sidebar, for checking pages; it stays in the agent folder and closes with it.
     public var isHidden: Bool
+    /// The tab stays open however long nobody uses it (`AgentServiceTabCleanup.swift`).
+    public var hasNoTimeLimit: Bool
     /// The private window's session the tab opens in, sharing that window's in-memory storage, for a session started in a private window; nil otherwise. Unless `isPrivate` asks for storage of its own, the tab opens in this session.
     public var privateSessionID: UUID?
 
-    public init(id: UUID, spaceID: UUID, folderName: String, isPrivate: Bool = false, isHidden: Bool = false, privateSessionID: UUID? = nil) {
+    public init(id: UUID, spaceID: UUID, folderName: String, isPrivate: Bool = false, isHidden: Bool = false, hasNoTimeLimit: Bool = false, privateSessionID: UUID? = nil) {
         self.id = id
         self.spaceID = spaceID
         self.folderName = folderName
         self.isPrivate = isPrivate
         self.isHidden = isHidden
+        self.hasNoTimeLimit = hasNoTimeLimit
         self.privateSessionID = privateSessionID
     }
 }
@@ -329,6 +332,8 @@ public struct AgentHistoryPage: Equatable, Sendable {
     func tabs(withIDs ids: Set<UUID>) -> [AgentTabInfo]
     /// The open tabs of the agent folders whose `agentSessionID` is `ownerID`, in sidebar order.
     func agentTabs(of ownerID: UUID) -> [AgentTabInfo]
+    /// Every open agent tab, private windows' included, with whether it is in use.
+    func openAgentTabs() -> [AgentOpenTab]
     /// Opens a tab at `url` in the background, in `engine` or the default engine, in the owner's agent folder, which it makes among the open tabs of the owner's space when there is none. It selects nothing and switches no window's space. Nil when the space is gone.
     func openAgentTab(at url: URL, engine: EngineKind?, for owner: AgentTabOwner) -> AgentTabInfo?
     func navigate(_ tabID: UUID, _ navigation: AgentNavigation)

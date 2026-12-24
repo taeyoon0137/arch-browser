@@ -300,6 +300,12 @@ public struct AgentClientIdentity: Codable, Equatable, Sendable {
     public var isInterpreter: Bool
     /// The walk reached the client through a shell, `env`, `login`, or `sudo`, or took one as the client. Every program that runs in that shell can then take `arch-cli`'s place below it with `exec` and use the client's access, which the sheet and Settings say.
     public var reachedThroughShell: Bool
+    /// The running program behind a connection, which `agent.json` leaves out.
+    var process: AgentProcess?
+
+    private enum CodingKeys: String, CodingKey {
+        case key, name, executablePath, host, isInterpreter, reachedThroughShell
+    }
 
     public init(key: Key, name: String, executablePath: String, host: String?, isInterpreter: Bool, reachedThroughShell: Bool = false) {
         self.key = key
@@ -324,7 +330,7 @@ public struct AgentClientIdentity: Codable, Equatable, Sendable {
     /// What the sheet and Settings say for a client reached through a shell.
     public static let shellNote = localized("Every program that runs in its shell can use this access too.")
 
-    /// "claude in Terminal", as the sheet and Settings name the client.
+    /// "Claude Code in Terminal", as the sheet and Settings name the client.
     public var displayName: String {
         host.map { localized("\(shortName) in \($0)") } ?? shortName
     }
@@ -332,7 +338,14 @@ public struct AgentClientIdentity: Codable, Equatable, Sendable {
     /// The same name in what the client itself reads, which is in English.
     var englishName: String { host.map { "\(shortName) in \($0)" } ?? shortName }
 
+    /// The agent that a verified signature names, whatever its executable is called; the identifiers and teams were read from the tools' signatures.
+    var agent: AIAgentKind? {
+        guard case let .signed(identifier, team) = key else { return nil }
+        return AIAgentKind(signingIdentifier: identifier, team: team)
+    }
+
     public var shortName: String {
+        if let agent { return agent.title }
         let value = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !executablePath.isEmpty else { return value }
         return ((value.isEmpty ? executablePath : value) as NSString).lastPathComponent
@@ -345,6 +358,22 @@ public struct AgentClientIdentity: Codable, Equatable, Sendable {
         if case .process = key { return true }
         return false
     }
+}
+
+extension AIAgentKind {
+    init?(signingIdentifier: String?, team: String?) {
+        switch (signingIdentifier, team) {
+        case ("com.anthropic.claude-code", "Q6L2SF6YDW"): self = .claudeCode
+        case ("codex", "2DC432GLL2"): self = .codex
+        default: return nil
+        }
+    }
+}
+
+/// A running process, told apart from a later one that reuses its ID.
+struct AgentProcess: Hashable, Sendable {
+    var id: Int32
+    var start: AgentProcessStart
 }
 
 /// A process's start time as the kernel keeps it (`kp_proc.p_starttime`), which with the process ID tells a process from a later one that reused its ID.

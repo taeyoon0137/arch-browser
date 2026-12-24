@@ -70,9 +70,10 @@ extension Tab {
     var hasPlayingMedia: Bool { isAudible || webContents.mediaSession.playbackState == .playing }
 
     /// These live pages count as active when the timer archives tabs and when a saved sidebar is restored.
-    var hasActivityToPreserve: Bool {
-        hasTypedInput || webContents.isCapturingMedia || hasPlayingMedia || webContents.isInPictureInPicture
-    }
+    var hasActivityToPreserve: Bool { hasTypedInput || hasLiveMedia }
+
+    /// The page captures, plays, or is in Picture in Picture.
+    var hasLiveMedia: Bool { webContents.isCapturingMedia || hasPlayingMedia || webContents.isInPictureInPicture }
 }
 
 /// A loaded tab that no window shows, as automatic unloading weighs it: its ID, its kind, when a window last showed it, and what keeps it loaded. The session makes these.
@@ -127,19 +128,19 @@ public enum TabUnloading {
     /// The world of `inputScript`, apart from every plugin's (`ARCHPlugin.<id>`).
     static let inputWorld = "arch.unloading"
 
-    /// Runs at the start of every frame's document and tells the tab when the user types there (`Tab.hasTypedInput`): the main frame's new document sends `start`, and each document sends `typed` at the first `input` event the user causes, which reaches the window before the page's own listeners, and again when it returns from the back-forward cache. The tab clears its flag when a main document commits, which both engines report before a restored document's frames can send `typed`. On Chromium the page shares the script's world, so a page could at most keep its own tab loaded and out of automatic archiving.
+    /// Runs at the start of every frame's document and tells the tab when the user types there (`Tab.hasTypedInput`): the main frame's new document sends `start`, and each document sends `typed` at the first `input` event the user causes and at later ones at most once a second, which reach the window before the page's own listeners, and again when it returns from the back-forward cache. The tab clears its flag when a main document commits, which both engines report before a restored document's frames can send `typed`. On Chromium the page shares the script's world, so a page could at most keep its own tab loaded and out of automatic archiving.
     static let inputScript = EnginePageScript(world: inputWorld, source: """
     (channel) => {
       const isMainFrame = window.top === window;
-      let hasTyped = false;
+      let typedAt = null;
       if (isMainFrame) channel.send("start");
       addEventListener("input", (event) => {
-        if (!event.isTrusted || hasTyped) return;
-        hasTyped = true;
+        if (!event.isTrusted || (typedAt !== null && event.timeStamp - typedAt < 1000)) return;
+        typedAt = event.timeStamp;
         channel.send("typed");
       }, true);
       addEventListener("pageshow", (event) => {
-        if (event.isTrusted && event.persisted && hasTyped) channel.send("typed");
+        if (event.isTrusted && event.persisted && typedAt !== null) channel.send("typed");
       });
     }
     """, injectionTime: .documentStart, mainFrameOnly: false)

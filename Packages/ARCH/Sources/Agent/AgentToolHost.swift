@@ -455,6 +455,8 @@ import Foundation
     // MARK: Navigation
 
     private func openTab(_ arguments: [String: AgentJSON], _ client: AgentToolClient, state: AgentGrantState, box: AgentCallBox) async -> Outcome {
+        // Nobody could see, keep, or close a hidden tab that stays.
+        if arguments["hidden"] == .bool(true), arguments["no_time_limit"] == .bool(true) { return Self.error("invalidArguments", "open_tab takes hidden or no_time_limit, not both.") }
         let url: URL
         var isWritten = false
         if let ref = arguments["ref"]?.stringValue {
@@ -504,7 +506,7 @@ import Foundation
         }
         let engine = arguments["engine"]?.stringValue.map { $0 == "webkit" ? EngineKind.webKit : EngineKind.chromium }
         let owner = AgentTabOwner(id: client.id, spaceID: space.id, folderName: client.folderName, isPrivate: arguments["private"] == .bool(true),
-                                  isHidden: arguments["hidden"] == .bool(true), privateSessionID: space.id == client.privateSessionID ? client.privateSessionID : nil)
+                                  isHidden: arguments["hidden"] == .bool(true), hasNoTimeLimit: arguments["no_time_limit"] == .bool(true), privateSessionID: space.id == client.privateSessionID ? client.privateSessionID : nil)
         guard let tab = host.openAgentTab(at: url, engine: engine, for: owner) else { return Self.error("noSpace", "Arch could not open an agent tab in this client's space.") }
         client.runScope?.opened(tab)
         let handle = state.handles.tabs.handle(for: tab.id)
@@ -1261,9 +1263,9 @@ import Foundation
         personaName(of: AgentToolClient(grant: grant))
     }
 
-    /// The agent folder's name for a client: its name and the app it runs in, as in "claude · Terminal".
+    /// The agent folder's name for a client: its name alone, since a grant and its folder serve the client in every app it runs in.
     nonisolated static func folderName(for client: AgentClientIdentity) -> String {
-        [client.name, client.host].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        client.shortName
     }
 
     // MARK: Events
@@ -1374,7 +1376,7 @@ import Foundation
             line = "A page in \(handle) opened \(opened), which joined your agent folder."
         case .report(.closed):
             json["kind"] = "closed"
-            line = "\(handle) closed: the user or its page closed it."
+            line = "\(handle) closed: the user or its page closed it, or Arch did after it went unused."
         case .report(.takenOver):
             json["kind"] = "takenOver"
             line = "The user took over \(handle), which is no longer your agent tab."
@@ -1737,7 +1739,7 @@ struct AgentToolClient {
     var scopes: AgentGrantScopes
     /// The name cards and Touch ID's reason give the client: an outside client's as Arch verified it, also for a session it started, or the title of a session the user started.
     var name: String
-    /// The agent folder's name: the client and its app, as "claude · Terminal", or the session's title (docs/agents.md, Agent folders).
+    /// The agent folder's name: the client's name, as "Claude Code", or the session's title (docs/agents.md, Agent folders).
     var folderName: String
     /// The policy's kind of client: an in-app session has a site scope, which applies to its navigation in Ask Before Acting (P13), also in a session an outside client started.
     var kind: AgentClientKind

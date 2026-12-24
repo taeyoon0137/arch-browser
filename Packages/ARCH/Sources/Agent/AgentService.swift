@@ -30,7 +30,7 @@ import Foundation
     }
     @Published public private(set) var state: SettingsState
     /// Grants until Arch quits, which `agent.json` never keeps.
-    @Published public private(set) var launchGrants: [AgentGrant] = []
+    @Published public internal(set) var launchGrants: [AgentGrant] = []
     private var onceConnections: [UUID: UUID] = [:]
     /// Why the control socket does not listen while it should, as when another Arch uses it.
     @Published public private(set) var channelProblem: String?
@@ -69,6 +69,8 @@ import Foundation
                 self?.keepAwake.setWorking(AgentKeepAwake.runnerOwnerID, running)
             }
             runService?.toolHost = { [weak self] in self?.toolHost() ?? AgentToolHost(host: browser) }
+            runService?.didCall = { [weak self] in self?.noteTabUse(by: $0, result: $1, handles: $2, typedAt: $3) }
+            runService?.lastTyping = { [weak self] in self?.lastTyping(before: $0, handles: $1) }
             runService?.acting = acting
             runService?.hookActivityName = { [weak self] in self?.hookActivityName?($0) }
         }
@@ -328,7 +330,10 @@ import Foundation
         panel.stop = { [weak self] in self?.stopClient($0) }
         host.agentPanel = panel
         expiryTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.expireGrants() }
+            MainActor.assumeIsolated {
+                self?.expireGrants()
+                self?.closeUnusedAgentTabs()
+            }
         }
         if state == .reading {
             Task { await readSettings() }
@@ -725,7 +730,7 @@ import Foundation
         objectWillChange.send()
     }
 
-    /// Ends a grant: its running calls stop, the client's connections get `revoked` and close, and its handles and events go. Its agent tabs stay in their folder, unsaved, until the user closes or keeps them or Arch quits.
+    /// Ends a grant: its running calls stop, the client's connections get `revoked` and close, and its handles and events go. Its agent tabs close soon after (`AgentServiceTabCleanup.swift`).
     private func end(_ grant: AgentGrant, as event: AgentActivityEntry.Event, telling message: String, except connectionID: UUID? = nil) {
         let wasKept = settings.grants.contains { $0.id == grant.id }
         let onceConnection = onceConnections[grant.id]
@@ -750,6 +755,7 @@ import Foundation
             endpoint?.close(connection.id)
         }
         updateConnectedGrants()
+        endedClients[grant.id] = grant.client
     }
 
     /// Ends grants whose time is up and grants bound to a process that has ended.
@@ -822,7 +828,7 @@ import Foundation
         if questionWaiters[identity.key]?.isEmpty == true { questionWaiters[identity.key] = nil }
         guard let grant = answer else {
             // A call the client cancelled while it waited on the sheet was answered then.
-            if call?.isCancelled != true { replyError(connection, requestID, Self.noGrantError("You did not allow \(identity.englishName) to use Arch.")) }
+            if call?.isCancelled != true { replyError(connection, requestID, Self.noGrantError("You did not allow \(identity.englishName) to use Arch. " + AgentHarness.ownCommandRule)) }
             return nil
         }
         guard grant.expiry != .once || onceConnections[grant.id] == connection.id else {
@@ -1035,6 +1041,13 @@ import Foundation
     /// Published, so that the session panel's watch strip follows them.
     @Published var tabWatches: [UUID: [AgentTabWatch]] = [:]
     var watchTasks: [String: Task<Void, Never>] = [:]
+    /// The last use of each open agent tab (`AgentServiceTabCleanup.swift`).
+    var tabUses: [UUID: AgentTabUse] = [:]
+    public let tabClosings = AgentTabClosings()
+    /// The clients of ended grants whose agent tabs are still open, for the mark of their folders.
+    var endedClients: [UUID: AgentClientIdentity] = [:]
+    /// When the unused agent tabs were last looked for.
+    var lastTabCheck: Date?
     var watchCounts: [UUID: Int] = [:]
     /// The conversations of the sessions the user started in Arch, kept after each turn (`AgentSessionArchive.swift`), newest first.
     let archive: AgentSessionArchive
@@ -1978,21 +1991,23 @@ import Foundation
                 runner?.toolCallDidEnd()
             }
             // A call the client cancelled was answered then, and one cancelled before it ran ran nothing.
+            let typedAt = lastTyping(before: call, handles: session.toolState)
             let outcome = await sessionResult(of: call, in: session, arrivedAt: epoch, connectionID: connection.id, callID: running.callID) {
                 !running.isCancelled && self.connections[connection.id] != nil
             }
             // A step that ran is recorded even when the client cancelled or the connection closed meanwhile; only a live call gets a reply. What waits for the record, such as Relaunch, runs last.
             let isLive = !running.isCancelled && connections[connection.id] != nil
-            if isLive || outcome.step != nil || outcome.ran { record(call, outcome: outcome, in: session, arrivedAt: epoch) }
+            if isLive || outcome.step != nil || outcome.ran { record(call, outcome: outcome, in: session, arrivedAt: epoch, typedAt: typedAt) }
             if isLive { reply(connection, requestID, Self.json(outcome.result)) }
             outcome.afterRecord?()
         }
     }
 
     /// A session's call as a step in its transcript, with the host's sentence for the tools that act, and as an entry in the activity log with its site and the user's decision.
-    private func record(_ call: AgentToolCall, outcome: AgentToolHost.Outcome, in session: AgentSession, arrivedAt epoch: Int) {
+    private func record(_ call: AgentToolCall, outcome: AgentToolHost.Outcome, in session: AgentSession, arrivedAt epoch: Int, typedAt: Date?) {
         let result = outcome.result
         let tool = AgentToolCatalog.sessionTool(named: call.name)
+        noteTabUse(by: call, result: result, handles: session.toolState, typedAt: typedAt)
         let tabHandle = result.structured?["tab"]?.stringValue ?? call.arguments["tab"]?.stringValue
         session.record(AgentStepText.step(for: call, result: result, tabHandle: tabHandle, tabID: tabHandle.flatMap(session.handles.tabs.id(for:)), hostStep: outcome.step, shownStep: outcome.shownStep), arrivedAt: epoch)
         let decision: AgentActivityEntry.Decision
@@ -2094,9 +2109,10 @@ import Foundation
         func run(_ call: AgentToolCall) async -> AgentToolResult {
             guard let service, let session, !session.hasEnded else { return AgentToolResult(status: .refused, code: "stopped", text: "The session ended.") }
             let epoch = session.callEpoch
+            let typedAt = service.lastTyping(before: call, handles: session.toolState)
             let outcome = await service.sessionResult(of: call, in: session, arrivedAt: epoch)
             // A step that ran is recorded even when Stop cancelled its call meanwhile, in the turn it belongs to.
-            if !Task.isCancelled || outcome.step != nil || outcome.ran { service.record(call, outcome: outcome, in: session, arrivedAt: epoch) }
+            if !Task.isCancelled || outcome.step != nil || outcome.ran { service.record(call, outcome: outcome, in: session, arrivedAt: epoch, typedAt: typedAt) }
             outcome.afterRecord?()
             return outcome.result
         }
@@ -2534,8 +2550,22 @@ import Foundation
         connection.hello = hello
         connection.identity = identity
         connection.stage = .ready
+        refreshClient(identity)
         updateConnectedGrants()
         reply(connection, requestID, Self.json(answer(for: identity, connectionID: connection.id)))
+    }
+
+    /// A grant shows its client as the latest connection names it, so a name that an earlier build read wrong does not stay; that it once came through a shell stays, as every program there can use the access. The next write of `agent.json` keeps it.
+    private func refreshClient(_ identity: AgentClientIdentity) {
+        func refreshed(_ grant: AgentGrant) -> AgentGrant? {
+            guard grant.client.key == identity.key else { return nil }
+            var new = grant
+            (new.client.name, new.client.host, new.client.executablePath) = (identity.name, identity.host, identity.executablePath)
+            new.client.reachedThroughShell = grant.client.reachedThroughShell || identity.reachedThroughShell
+            return new == grant ? nil : new
+        }
+        for (index, grant) in settings.grants.enumerated() { if let new = refreshed(grant) { settings.grants[index] = new } }
+        for (index, grant) in launchGrants.enumerated() { if let new = refreshed(grant) { launchGrants[index] = new } }
     }
 
     /// Builds the hello response from the client's current grant and Persona.
@@ -2563,8 +2593,10 @@ import Foundation
             if usedThisLaunch.insert(grant.id).inserted { record(.firstUse, grant: grant) }
             touch(grant)
             describeInPanel(grant)
+            let typedAt = lastTyping(before: call, handles: states[grant.id])
             let outcome = await runOutsideCall(call, for: grant, connectionID: connection.id, callID: running.callID)
             let result = outcome.result
+            noteTabUse(by: call, result: result, handles: states[grant.id], typedAt: typedAt, program: identity.process)
             // What waits for the record, such as Relaunch, runs after the reply, so that the client receives it first.
             var afterReply: (@MainActor () -> Void)?
             if call.name == "approval_wait" {
@@ -2575,6 +2607,7 @@ import Foundation
                 // The call goes on: it records what it did, with the user's decision, when it ends, whether or not the client calls approval_wait. An approval_wait waiting on it then runs what waits for the record after its reply; with none waiting, it runs at once.
                 recordCall(outcome, of: call, for: grant, client: identity.displayName, decision: .pending)
                 waiting.whenFinished { final in
+                    self.noteTabUse(by: call, result: final.result, handles: self.states[grant.id], typedAt: typedAt, program: identity.process)
                     self.recordCall(final, of: call, for: grant, client: identity.displayName)
                     self.recordStep(final, of: call, for: grant)
                     waiting.runOrHold(final.afterRecord)
@@ -2649,7 +2682,7 @@ import Foundation
     }
 
     /// What an agent tab reported, for its owner's next result and cards. Each document a session's agent tab finishes is an address the session has seen (Site scope and navigation).
-    private func agentTab(_ tabID: UUID, of ownerID: UUID, didReport report: AgentTabReport) {
+    func agentTab(_ tabID: UUID, of ownerID: UUID, didReport report: AgentTabReport) {
         switch report {
         case .downloadAsked, .externalAppAsked:
             guard pluginTabIsInScope(tabID, ownerID: ownerID) else { return }
@@ -3074,6 +3107,8 @@ extension AgentService {
                 }
                 var currentGrant = self.grant(for: identity, connectionID: connection.id)
                 currentGrant?.lastUsedAt = grant.lastUsedAt
+                // Another connection of the program may have refreshed its name and app.
+                currentGrant?.client = grant.client
                 guard currentGrant == grant else {
                     return replyError(connection, requestID, Self.noGrantError("The client's grant changed before the hook could be removed. Try again."))
                 }
