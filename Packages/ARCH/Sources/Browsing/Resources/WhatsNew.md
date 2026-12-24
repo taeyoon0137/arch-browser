@@ -6,6 +6,14 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ## 2026. 12. 24.
 
+### 1.3.2
+
+* Arch now keeps extension popup images and buttons in their own colors on Chromium tabs.
+* Arch now shows smaller extension icons in the site settings popover.
+
+- On Chromium tabs, images and buttons in an extension's popup, such as 1Password's, now keep their own colors instead of looking washed out, and the popup's glass still shows behind them.
+- Extension icons in the site settings popover are now a little smaller.
+
 ### 1.3.1
 
 * Arch Changes now starts each version’s fixes collapsed.
