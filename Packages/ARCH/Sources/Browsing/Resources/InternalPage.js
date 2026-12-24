@@ -443,13 +443,15 @@
     }
   };
 
-  /// The disclosure's state as its symbol and accessibility show it.
+  /// The disclosure's state as its label, symbol, and accessibility show it. The label says what a click does and how many fixes there are.
   const syncFixes = (details, isOpen) => {
     details.classList.toggle("is-open", isOpen);
     const summary = details.querySelector(":scope > summary");
     if (!summary) return;
     summary.setAttribute("aria-expanded", String(isOpen));
-    summary.setAttribute("aria-description", string(isOpen ? "hideFixes" : "showFixes"));
+    const count = details.dataset.count;
+    const label = string((isOpen ? "hideFix" : "showFix") + (count === "1" ? "" : "es")).replace("%@", () => count);
+    summary.querySelector(".fixes-label").textContent = label;
   };
 
   let printOpened = [];
@@ -525,17 +527,22 @@
     });
     const fixes = Array.isArray(version.fixes) ? version.fixes : [];
     if (fixes.length > 0) {
-      // The newest version's fixes start open and every older version's closed; a list the user opened or closed stays so.
-      const isOpen = notes.open.has(number) ? notes.open.get(number) : isNewest;
+      // Every version's fixes start closed; a list the user opened or closed stays so.
+      const isOpen = notes.open.get(number) === true;
       const summaryElement = make("summary", {
         onclick: (event) => {
           event.preventDefault();
           setFixesOpen(details, !details.classList.contains("is-open"), true);
         },
-      }, [make("span", { className: "small-heading", text: string("fixes") }), symbol("disclosure")]);
+      }, [
+        make("span", { className: "small-heading fixes-print-heading", text: string("fixes") }),
+        make("span", { className: "fixes-label" }),
+        symbol("disclosure"),
+      ]);
       const details = make("details", {
         className: "fixes",
         "data-version": number,
+        "data-count": fixes.length,
         open: isOpen,
         // Find in page opens a closed list to show what it found.
         ontoggle: () => {

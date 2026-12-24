@@ -182,8 +182,10 @@ import SwiftUI
             "featureRequestDetail": localized("Even a small idea is welcome. Tell us anytime."),
             "featureRequestAction": localized("Suggest on GitHub Issues"),
             "featureRequestAgent": localized("Suggest with an Agent"),
-            "showFixes": localized("Show Fixes"),
-            "hideFixes": localized("Hide Fixes"),
+            "showFix": localized("Show 1 Fix"),
+            "hideFix": localized("Hide 1 Fix"),
+            "showFixes": template("Show \(placeholder) Fixes"),
+            "hideFixes": template("Hide \(placeholder) Fixes"),
         ]
     }
 
