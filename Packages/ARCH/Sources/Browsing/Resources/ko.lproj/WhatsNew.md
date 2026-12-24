@@ -4,6 +4,18 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 25.
+
+### 1.3.3
+
+* 이제 Arch는 Claude Code와 Codex 스크립트 권한을 해당 에이전트에 묶어 다시 묻지 않습니다.
+* 이제 Arch는 사이드바에서 에이전트와 외부 프로그램 폴더를 표시하고 마크와 이름을 보여 줍니다.
+* 이제 Arch는 사용하지 않는 에이전트와 외부 프로그램 탭을 일정 시간이 지나면 닫고 유지 옵션과 남은 시간을 보여 줍니다.
+
+- 에이전트와 외부 프로그램이 남긴 탭이 이제 30분 동안 쓰이지 않으면 닫힙니다. 프로그램이 종료되면 한 번도 보지 않은 탭은 5분 안에 닫힙니다. 사이드바에는 외부 프로그램이 연 폴더가 구분되어 나오고 탭마다 남은 시간이 표시됩니다. ‘유지’를 누르면 탭이나 그 프로그램의 폴더 전체가 내 것이 되고, 에이전트에게 시간 제한 없이 열어 달라고 할 수도 있습니다.
+- Claude Code나 Codex가 실행한 스크립트는 이제 해당 에이전트에 허용한 권한을 그대로 사용하므로, 스크립트마다 다시 묻지 않습니다.
+- 이제 사이드바에서 에이전트의 폴더에 해당 에이전트의 마크가 표시되고, Claude Code와 Codex가 연 폴더에는 그 이름이 붙습니다.
+
 ## 2026. 12. 24.
 
 ### 1.3.2
