@@ -4,6 +4,18 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 25.
+
+### 1.3.3
+
+* Arch now keeps Claude Code and Codex script access tied to the agent, so prompts are no longer repeated.
+* Arch now shows agent and external program folders in the sidebar, with agent marks and folder names.
+* Arch now closes unused agent and outside-program tabs after a set time, with keep options and countdowns.
+
+- Tabs that agents and outside programs leave behind now close after 30 minutes without use, or within 5 minutes once the program quits if you never looked at them. The sidebar marks folders that outside programs opened and shows how long each tab has left. Choose “Keep” to make a tab or a program's whole folder yours, or ask the agent to open a page without a time limit.
+- Scripts that Claude Code or Codex runs now use the access you gave that agent, so Arch no longer asks again for each script.
+- An agent's folder in the sidebar now shows the agent's mark, and folders that Claude Code and Codex open carry those names.
+
 ## 2026. 12. 24.
 
 ### 1.3.2
