@@ -6,6 +6,14 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ## 2026. 12. 24.
 
+### 1.3.2
+
+* 이제 Arch는 Chromium 탭에서 확장 프로그램 창의 이미지와 버튼 색을 원래대로 유지합니다.
+* 이제 Arch는 사이트 설정 팝오버의 확장 프로그램 아이콘을 조금 더 작게 보여 줍니다.
+
+- 이제 Chromium 탭에서 1Password 같은 확장 프로그램의 창이 하얗게 뜨지 않습니다. 뒤가 비치면서도 이미지와 버튼이 원래 색으로 보입니다.
+- 이제 사이트 설정에 나오는 확장 프로그램 아이콘이 조금 작아졌습니다.
+
 ### 1.3.1
 
 * Arch Changes에서 이제 각 버전의 수정 목록이 기본으로 닫힌 상태로 표시됩니다.
