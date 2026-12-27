@@ -313,6 +313,43 @@
             this.setCamera({panX: this.camera.panX - event.deltaX, panY: this.camera.panY - event.deltaY});
           }
         }, {passive: false});
+        // The keys do what the pointer does, for a view that Tab reaches: the arrows turn the stack, with Shift they
+        // move it, and plus and minus zoom. The ring shows only while the keys hold the focus.
+        this.host.tabIndex = 0;
+        this.host.setAttribute('role', 'application');
+        this.host.setAttribute('aria-label', text.title);
+        // The ring is an outline drawn inside the view's edge, over the canvas that fills it.
+        this.host.style.outlineOffset = '-2px';
+        const ring = () => {
+          this.host.style.outline = this.host.matches(':focus-visible') ?
+              '2px solid var(--arch-focus-ring, var(--sys-color-primary))' : 'none';
+        };
+        ring();
+        this.host.addEventListener('focus', ring);
+        this.host.addEventListener('blur', ring);
+        this.host.addEventListener('keydown', event => {
+          if (event.metaKey || event.ctrlKey || event.altKey) {
+            return;
+          }
+          const arrows = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]};
+          const arrow = arrows[event.key];
+          if (arrow && event.shiftKey) {
+            this.setCamera({panX: this.camera.panX + arrow[0] * 20, panY: this.camera.panY + arrow[1] * 20});
+          } else if (arrow) {
+            this.setCamera({
+              rotateY: this.camera.rotateY + arrow[0] * 5,
+              rotateX: Math.max(-89, Math.min(89, this.camera.rotateX - arrow[1] * 5)),
+            });
+          } else if (event.key === '+' || event.key === '=') {
+            this.setCamera({zoom: Math.min(10, this.camera.zoom * 1.1)});
+          } else if (event.key === '-') {
+            this.setCamera({zoom: Math.max(0.1, this.camera.zoom / 1.1)});
+          } else {
+            return;
+          }
+          event.preventDefault();
+          event.stopPropagation();
+        });
       }
 
       hover(item) {
