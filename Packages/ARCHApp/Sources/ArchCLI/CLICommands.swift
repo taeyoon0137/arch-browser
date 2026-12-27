@@ -5,7 +5,7 @@
 // Text goes to standard output. Errors go to standard error as one sentence, with an `AgentExitCode` exit code.
 // A tool command prints result text or a structured value with `--json`, then exits with its status code.
 // A step waiting for approval reports it on standard error and calls `approval_wait` until Arch answers.
-// `type --text -` reads standard input. `screenshot` writes its image only to a file.
+// `provide-input`, `fill-input` with - and `type --text -` read standard input. `screenshot` writes its image only to a file.
 import AgentControl
 import Foundation
 
@@ -16,7 +16,12 @@ enum CLICommands {
         do {
             request = try AgentCommandLine.parse(arguments)
         } catch {
-            let message = (error as? AgentUsageError)?.message ?? "\(error)"
+            let message: String
+            if arguments.contains("provide-input") || arguments.contains("fill-input") {
+                message = "Check the protected input command and its arguments."
+            } else {
+                message = (error as? AgentUsageError)?.message ?? "\(error)"
+            }
             printError("arch-cli: \(message) Run arch-cli --help for the commands.")
             return .usage
         }
@@ -53,6 +58,31 @@ enum CLICommands {
             return sessions(action, json: request.json)
         case .tool(let call):
             return runTool(call, json: request.json)
+        case .provideInput(let kind, let origin):
+            guard let value = inputLine() else {
+                printError("Pipe one nonempty UTF-8 line of at most \(AgentLimits.inputBytes) bytes into provide-input.")
+                return .usage
+            }
+            return withConnection { connection, _ in
+                let result = try connection.call(AgentControlMethod.provideInput, params: [
+                    "kind": .string(kind.rawValue), "origin": .string(origin), "value": .string(value),
+                ])
+                guard let input = result["input"]?.stringValue, AgentInputKind.isReference(input) else {
+                    printError("Arch did not provide an input reference.")
+                    return .toolError
+                }
+                if request.json { return printJSON(["input": .string(input)]) }
+                print(input)
+                return .done
+            }
+        case .fillInput(let tab, let ref, let argument):
+            guard let input = argument == "-" ? inputLine() : argument, AgentInputKind.isReference(input) else {
+                printError("fill-input needs a reference from provide-input.")
+                return .usage
+            }
+            return runTool(AgentToolCall(name: "fill_input", arguments: [
+                "tab": .string(tab), "ref": .string(ref), "input": .string(input),
+            ]), json: request.json)
         case .typeFromStandardInput(var call):
             let input = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
             // A trailing line break ends the input, as `echo` and here documents add one.
@@ -111,6 +141,24 @@ enum CLICommands {
             printError("The result could not be written as JSON: \(error)")
             return .internalError
         }
+    }
+
+    /// Never prompt on an echoing terminal. Bound the read even if the producer never sends a line break.
+    private static func inputLine() -> String? {
+        guard isatty(STDIN_FILENO) == 0 else { return nil }
+        var bytes = Data()
+        do {
+            while let chunk = try FileHandle.standardInput.read(upToCount: AgentLimits.inputBytes + 3 - bytes.count), !chunk.isEmpty {
+                bytes.append(chunk)
+                guard bytes.count <= AgentLimits.inputBytes + 2 else { return nil }
+            }
+        } catch { return nil }
+        if bytes.last == 10 {
+            bytes.removeLast()
+            if bytes.last == 13 { bytes.removeLast() }
+        }
+        guard let line = String(data: bytes, encoding: .utf8), AgentInputKind.accepts(line) else { return nil }
+        return line
     }
 
     // MARK: - Connecting

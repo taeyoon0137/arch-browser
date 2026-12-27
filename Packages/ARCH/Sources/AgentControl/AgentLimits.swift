@@ -16,6 +16,8 @@ public enum AgentLimits {
     /// The default command timeout, which a call may replace with any positive whole number of seconds, and the output retained per command.
     public static let commandDefaultSeconds = 60
     public static let commandOutputBytes = 1 << 20
+    /// A single UTF-8 field value, excluding the line ending a producer may append.
+    public static let inputBytes = 4096
     public static let readTextMaximumCharacters = 400_000
     /// The text of any one result, in bytes (48 KB).
     public static let resultTextBytes = 48 * 1024

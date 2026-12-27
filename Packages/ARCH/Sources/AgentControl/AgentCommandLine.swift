@@ -36,6 +36,9 @@ public enum AgentCLICommand: Equatable, Sendable {
     case sessions(AgentSessionsAction)
     /// One tool call: `open`, `navigate`, `back`, `forward`, `reload`, `close`, `snapshot`, `text`, `click`, `type`, `press`, `select`, `scroll`, `hover`, `wait`, `downloads`, `history`, and `call` with any tool's name and arguments.
     case tool(AgentToolCall)
+    /// The provider sends the value through stdin. Only the reference can enter a tool call.
+    case provideInput(kind: AgentInputKind, origin: String)
+    case fillInput(tab: String, ref: String, input: String)
     /// `type` with `--text -`: the call without its `text`, which comes from standard input so that it stays out of argument lists and shell history.
     case typeFromStandardInput(AgentToolCall)
     /// `screenshot`, whose image goes only to the file `-o` names, or to `arch-screenshot-<time>.jpg` in the current folder.
@@ -133,6 +136,8 @@ public enum AgentCommandLine {
         AgentCLICommandSpec(name: "screenshot", arguments: "<tab> [--full|--ref r] [-o file]", summary: "Captures the viewport, the full page, or one element as a JPEG image with private fields painted over, and writes it to the file, or to arch-screenshot-<time>.jpg in the current folder.", needsArch: true),
         AgentCLICommandSpec(name: "text", arguments: "<tab> [--offset n]", summary: "Prints a page's readable text, \(AgentLimits.readTextCharactersPerCall.formatted(.number.locale(Locale(identifier: "en_US")))) characters at a time from character n.", needsArch: true),
         AgentCLICommandSpec(name: "click", arguments: "<tab> <ref>", summary: "Clicks an element. A step that needs your approval prints that it waits and goes on once you answer in Arch.", needsArch: true),
+        AgentCLICommandSpec(name: "provide-input", arguments: "<text|password> <https-origin>", summary: "Reads one line from a provider on standard input. Prints a one-use reference for that field type and HTTPS origin.", needsArch: true),
+        AgentCLICommandSpec(name: "fill-input", arguments: "<tab> <ref> <input|->", summary: "Fills a field without submitting it. Pass the reference from provide-input or pipe the reference with -.", needsArch: true),
         AgentCLICommandSpec(name: "type", arguments: "<tab> <ref> (<text>|--text -) [--replace] [--submit]", summary: "Types text into a field, from standard input with --text -, replacing its text with --replace and pressing Enter after it with --submit.", needsArch: true),
         AgentCLICommandSpec(name: "press", arguments: "<tab> <keys> [--ref r]", summary: "Presses keys, such as Enter or Meta+A, in the focused element or the element r.", needsArch: true),
         AgentCLICommandSpec(name: "select", arguments: "<tab> <ref> <value>...", summary: "Selects options of a select element by value or label.", needsArch: true),
@@ -292,6 +297,15 @@ public enum AgentCommandLine {
             if options["--full"] != nil, options["--ref"] != nil { throw AgentUsageError(message: "screenshot takes --full or --ref, not both.") }
             arguments["area"] = .string(options["--ref"] ?? (options["--full"] != nil ? "full" : "viewport"))
             command = .screenshot(AgentToolCall(name: "screenshot", arguments: arguments), output: options["-o"])
+        case "provide-input":
+            let given = try expectOperands(operands, ["text|password", "https-origin"], for: name)
+            guard let kind = AgentInputKind(rawValue: given[0]), AgentInputKind.origin(given[1]) != nil else {
+                throw AgentUsageError(message: "provide-input needs text or password and an HTTPS origin such as https://example.com.")
+            }
+            command = .provideInput(kind: kind, origin: given[1])
+        case "fill-input":
+            let given = try expectOperands(operands, ["tab", "ref", "input"], for: name)
+            command = .fillInput(tab: given[0], ref: given[1], input: given[2])
         case "type" where options["--text"] == "-":
             command = .typeFromStandardInput(try typeCall(operands, options))
         default:

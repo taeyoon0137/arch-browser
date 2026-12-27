@@ -243,6 +243,11 @@ public enum AgentToolCatalog {
             AgentToolParameter("modifiers", .list(["Shift", "Control", "Alt", "Meta"]), "Keys held during the click."),
             AgentToolParameter("button", .choice(["left", "right", "middle"]), "The mouse button: left, the default; right fires the page's contextmenu event, for its own menu, and opens no menu of Arch's; middle fires auxclick."),
         ]),
+        AgentTool("fill_input", .interacts, [], "Fills one matching text or password field without submitting or returning the value. Use a fresh snapshot and the one-use reference from arch-cli provide-input for this HTTPS origin. For a secure keypad use hand_to_user. Never ask for the value or read it back.", [
+            tab(),
+            ref(),
+            AgentToolParameter("input", .string, required: true, "The one-use input reference. Never pass the value itself."),
+        ]),
         AgentTool("type", .interacts, [], "Types text into a field, after the text already there unless replace is true, and returns the field and the events that followed. Line breaks in a text area or an editable area go as Shift+Enter, a new line that does not send; emoji and any other characters go as typed.", [
             tab(),
             ref(),

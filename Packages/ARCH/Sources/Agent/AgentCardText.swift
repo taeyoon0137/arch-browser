@@ -80,6 +80,8 @@ import Foundation
         switch (tool, site) {
         case ("click", let site?): base = localized("Click \(element) on \(site)")
         case ("click", nil): base = localized("Click \(element)")
+        case ("fill_input", let site?): base = localized("Fill \(element) on \(site) with protected input")
+        case ("fill_input", nil): base = localized("Fill \(element) with protected input")
         case ("type", let site?): base = localized("Type into \(element) on \(site)")
         case ("type", nil): base = localized("Type into \(element)")
         case ("press", let site?):
