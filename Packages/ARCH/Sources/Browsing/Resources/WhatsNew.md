@@ -4,6 +4,31 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 28.
+
+### 1.4.0
+
+* Arch now introduces Protected Input for Agents, sending text or passwords without exposing them in chat.
+* Arch now adds a new website and plugin guide with offline reading, plugin permissions, and a sidebar counter example.
+* Chromium developer tools now let you focus the 3D View canvas with Tab and use the keyboard to navigate it.
+
+#### Protected Input for Agents
+
+Arch now lets a separate program supply text or a password without putting the value in the agent conversation. The agent uses a one-use reference to fill a matching field on the specified HTTPS site. Arch leaves submission to a separate step.
+
+The site receives the value. Existing page permissions still determine what the agent can read afterward.
+
+> Pipe the value to arch-cli provide-input with the field type and HTTPS origin.
+> Give the agent only the returned reference and identify the field. Enter the value yourself on a secure keypad.
+
+#### Arch Website and Plugin Guide
+
+The new Arch website brings the Mac download and plugin guide together. Follow the two-file example to add a counter to the sidebar, then look up the permissions your own plugin needs. You can also download the guide to read offline.
+
+> Open arch.taeyoon.xyz and choose Plugins ▸ Add a sidebar counter.
+
+- In Chromium developer tools, you can now press Tab to focus the 3D View canvas. Use the arrow keys to rotate, Shift with the arrow keys to pan, and + or − to zoom in or out.
+
 ## 2026. 12. 25.
 
 ### 1.3.3

@@ -4,6 +4,31 @@ scripts/changeset.py release writes them from .changeset/ before each release: a
 Arch opens the page once after an update whose newest version the user has not seen. Edit a released entry here if it needs it; add new changes as changesets. Comments like this one never show.
 -->
 
+## 2026. 12. 28.
+
+### 1.4.0
+
+* 이제 Arch에 에이전트의 비공개 입력이 추가되어 대화에 남기지 않고 텍스트나 비밀번호를 전달할 수 있습니다.
+* 이제 Arch 웹사이트와 플러그인 가이드가 추가되어 오프라인 읽기와 권한 안내, 사이드바 카운터 예제를 제공합니다.
+* Chromium 개발자 도구에서 Tab으로 3D 보기 캔버스에 초점을 맞추고 키보드로 조작할 수 있습니다.
+
+#### 에이전트의 비공개 입력
+
+이제 별도 프로그램에서 텍스트나 비밀번호를 에이전트와의 대화에 남기지 않고 Arch에 전달할 수 있습니다. 에이전트는 일회용 참조를 사용해 지정한 HTTPS 사이트에서 유형이 맞는 입력란을 채웁니다. 양식 제출은 별도 단계로 진행합니다.
+
+사이트는 입력값을 받습니다. 이후 에이전트가 읽을 수 있는 정보는 기존 페이지 접근 권한에 따라 달라집니다.
+
+> arch-cli provide-input에 입력란 유형과 HTTPS 출처를 지정하고 표준 입력으로 값을 전달합니다.
+> 에이전트에게 반환된 참조만 전달하고 입력란을 지정합니다. 보안 키패드에서는 직접 입력합니다.
+
+#### Arch 웹사이트와 플러그인 가이드
+
+새 Arch 웹사이트에서 Mac용 앱을 다운로드하고 플러그인 가이드를 읽을 수 있습니다. 파일 두 개로 사이드바에 카운터를 추가하는 예제를 따라 해 보세요. 직접 만들 플러그인에 필요한 권한을 찾아보거나 가이드를 내려받아 오프라인으로 읽을 수도 있습니다.
+
+> arch.taeyoon.xyz에서 Plugins ▸ 사이드바에 카운터 추가하기를 선택하세요.
+
+- 이제 Chromium 개발자 도구의 3D 보기에서 Tab 키로 화면에 초점을 맞춘 뒤 방향키로 회전하거나 Shift를 누른 채 방향키로 이동할 수 있습니다. + 키로 확대하고 − 키로 축소할 수 있습니다.
+
 ## 2026. 12. 25.
 
 ### 1.3.3
