@@ -40,7 +40,6 @@ A script plugin's `plugin.json`:
   "permissions": ["tabs", "notifications"],
   "sites": ["https://*/*"],
   "siteAccess": "whenInvoked",
-  "network": [],
   "events": ["pageLoaded"],
   "background": "background.js",
   "contributes": {
@@ -77,15 +76,15 @@ A script plugin's `plugin.json`:
 | `source` | Optional HTTPS package URL for installation on another Mac through Sync. No user name, password, query, or fragment is allowed |
 | `contributes` | Commands, menu items, sidebar items, settings, and page scripts |
 
-Symbols use SF Symbols names, so plugins need no image files. A package may still carry an `icon` image for its row in Settings ▸ Extensions.
+Symbols use SF Symbols names, so plugins need no image files. The script manifest does not accept an `icon` key.
 
 ### Keys the script runtime reads
 
-The runtime reads `id`, `name`, `version`, `apiVersion`, `summary`, `permissions`, `sites`, `siteAccess` (`listedSites`, the default, or `whenInvoked`, which needs commands, since a plugin without one would reach no page), `events` (the browser event kinds of `docs/hooks.md`, Browser events, and `settingChanged`, the plugin's own setting changes, which needs `contributes.settings`; events need a background script), `background`, the optional package `source` URL, and these contributions:
+The runtime reads `id`, `name`, `version`, `apiVersion`, `summary`, `permissions`, `sites`, `siteAccess` (`listedSites`, the default, or `whenInvoked`, which needs commands, since a plugin without one would reach no page), `events` (the browser event kinds of `docs/hooks.md`, Browser events, and `settingChanged`, the plugin's own setting changes, which needs `contributes.settings`; events need a background script), `background`, `settingsPage`, the optional package `source` URL, and these contributions:
 
 | Key | Fields |
 |---|---|
-| `commands` | `id`, `title`, `symbol`, `keywords`, `shortcut` |
+| `commands` | `id`, `title`, `symbol`, `keywords`, `shortcut`, `takesArgument` |
 | `menus` | `command`, `location` (`pluginsMenu`, `pageContextMenu` with its `contexts`, `tabContextMenu`, or `spaceMenu`), `title` |
 | `sidebarItems` | `id`, `title`, `symbol`, and `command` or `panel`, the package path of an HTML file; a panel may use `presentation: "sidebar"` instead of the default popover |
 | `settings` | `key`, `title`, `help`, `type` (`toggle`, `text`, `number` with optional `min` and `max`, `choice` with its `options`, or `secret`), `default` (false, empty text, the minimum or 0, or the first option when missing; none for a secret) |

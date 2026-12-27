@@ -1,0 +1,14 @@
+{
+  "name": "arch-landing",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "python3 -B ../../scripts/build_site.py"
+  },
+  "dependencies": {
+    "shiki": "4.8.2"
+  }
+}
