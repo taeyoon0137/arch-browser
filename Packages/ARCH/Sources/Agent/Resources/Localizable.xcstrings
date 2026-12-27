@@ -6331,6 +6331,46 @@
         }
       }
     },
+    "Fill %@ on %@ with protected input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$@에서 %1$@에 비공개로 입력"
+          }
+        }
+      }
+    },
+    "Fill %@ with protected input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@에 비공개로 입력"
+          }
+        }
+      }
+    },
+    "Fill a field with protected input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비공개로 입력"
+          }
+        }
+      }
+    },
+    "protected input" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "비공개 입력"
+          }
+        }
+      }
+    },
     "Type into %@" : {
       "localizations" : {
         "ko" : {

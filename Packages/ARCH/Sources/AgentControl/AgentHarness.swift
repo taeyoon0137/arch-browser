@@ -288,6 +288,7 @@ public enum AgentHarness {
         Forms: filling in fields, choosing options, and submitting.
 
         - Take a snapshot first. Fields show their role and name; the mode decides whether values are visible. In Read Only and Ask Before Acting, value=<personal> masks personal data and value hidden masks a password, code, card, or other secret field.
+        - fill_input takes tab, ref and input, a one-use reference from arch-cli provide-input. Use it only on the intended HTTPS origin and matching text or password field. It does not submit. Never ask for or repeat the underlying value. For a secure keypad or manualInputRequired, use hand_to_user and let the user complete the step on the page.
         - type appends text to a field identified by its ref; pass replace to replace its text, and submit to press Enter afterward, which submits the field's form. select_option chooses a select's options by value or label. click works for checkboxes, radio buttons, and buttons.
         - After each step, read the events and take a snapshot with diff: pages often show an error, a new field, or the next step only after input.
         - When the task needs a sign-in, sign in yourself: a single sign-on button such as Continue with Google, an account the site or provider remembers, or the details the user gave you. Type into password, code, and payment fields and solve bot checks as the task needs. When a step needs something only the user has, call hand_to_user with a message in the user's language and continue when the user is done.

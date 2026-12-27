@@ -1,4 +1,4 @@
-// The agents' page script (docs/agents.md, Page snapshots and refs): one JavaScript function written for Arch, which the host runs with an operation object through `executeJavaScript(_:inWorld:completion:)` in the world `arch.agent` and which answers with JSON text. WebKit runs it in a content world of its own; Chromium runs it in an isolated world of its own where Arch's engine makes them (VI.6), and otherwise in the page's main world, where a page can replace the built-ins it calls (Risks 2). It keeps nothing in the page between calls (agent decision 13): a ref is an element's index in the script's walk, and the host keeps each ref's fingerprint with the document's address, so that an action walks again and fails as stale when the element at that index differs. Only the target check of trusted input (`targetCheck`) holds state, one action's check from `prepare` until the action's events have come. The walk follows open shadow roots and same-origin frames, lists other sites' frames without reading them, and leaves out extension frames, hidden elements, `aria-hidden` and `inert` subtrees, and scripts; the boxes that screenshots paint over come from every subtree that shows on the screen. Field values and screenshot masking follow the caller's mode and grant.
+// The agents' page script (docs/agents.md, Page snapshots and refs): one JavaScript function written for Arch, which the host runs with an operation object through `executeJavaScript(_:inWorld:completion:)` in the world `arch.agent` and which answers with JSON text. WebKit runs it in a content world of its own; Chromium runs it in an isolated world of its own where Arch's engine makes them (VI.6), and otherwise in the page's main world, where a page can replace the built-ins it calls (Risks 2). Snapshots keep nothing in the page between calls (agent decision 13): a ref is an element's index in the script's walk, and the host keeps each ref's fingerprint with the document's address, so that an action walks again and fails as stale when the element at that index differs. Trusted input and protected field delivery also check the same element across calls within an action. The walk follows open shadow roots and same-origin frames, lists other sites' frames without reading them, and leaves out extension frames, hidden elements, `aria-hidden` and `inert` subtrees, and scripts; the boxes that screenshots paint over come from every subtree that shows on the screen. Field values and screenshot masking follow the caller's mode and grant.
 import AgentControl
 import ARCHEngine
 import Foundation
@@ -110,6 +110,8 @@ enum AgentPageOperation: Encodable {
     case snapshot(full: Bool, ref: AgentRefTarget?, shared: Bool, reveal: Bool = false)
     /// The facts of an element, or of the focused element without a ref, and whether an action can reach it. With `scroll`, it scrolls into view first and must be on top at its center; without, the page stays where it is and only a detached, hidden, or disabled element is named.
     case element(AgentRefTarget?, scroll: Bool)
+    /// Pin the field before approval, check it again before consuming the input, then deliver in the same document.
+    case protectedInput(AgentProtectedField, kind: AgentInputKind? = nil, scroll: Bool = true, value: String? = nil)
     /// The control at a point of the viewport, or the element there when it is in none, for `click` and `hover` with `x` and `y`.
     case elementAt(AgentPoint)
     /// The boxes a screenshot paints over, file inputs that hold files among them, and the viewport and page sizes; in a tab the user shared, every field's box too.
@@ -131,7 +133,7 @@ enum AgentPageOperation: Encodable {
     case framePath
 
     /// The keys of the operation's JSON for the page script.
-    private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point, limit, path }
+    private enum Keys: String, CodingKey { case op, full, ref, shared, reveal, scroll, action, words, token, need, cancelRest, disarm, point, limit, path, kind, value }
 
     /// Encodes the operation and the policy word lists for the page script.
     func encode(to encoder: Encoder) throws {
@@ -148,6 +150,12 @@ enum AgentPageOperation: Encodable {
             try container.encode("element", forKey: .op)
             try container.encodeIfPresent(ref, forKey: .ref)
             try container.encode(scroll, forKey: .scroll)
+        case .protectedInput(let target, let kind, let scroll, let value):
+            try container.encode("protectedInput", forKey: .op)
+            try container.encode(target, forKey: .action)
+            try container.encodeIfPresent(kind?.rawValue, forKey: .kind)
+            try container.encode(scroll, forKey: .scroll)
+            try container.encodeIfPresent(value, forKey: .value)
         case .elementAt(let point):
             try container.encode("elementAt", forKey: .op)
             try container.encode(point, forKey: .point)
@@ -342,6 +350,13 @@ struct AgentSnapshotReply: Decodable {
     var stale: Bool?
     /// The frame path of the document the outline is of.
     var path: [Int]?
+}
+
+struct AgentProtectedField: Encodable {
+    let ref: AgentRefTarget
+    let address: String
+    let origin: String
+    let token = UUID().uuidString
 }
 
 /// An element's facts, or why an action cannot reach it.
@@ -589,7 +604,7 @@ public enum AgentPageScripts {
         return "(channel) => {\nconst op = \(json);\n\(body)\n}"
     }
 
-    /// The script's body, which ends by returning the reply as JSON text. Keep it free of state kept in the page, which on Chromium the page could reach; the target check alone keeps an action's check.
+    /// The script's body, which ends by returning the reply as JSON text. Never retain input values between calls.
     static let body = #"""
     "use strict";
     const MAX_NAME = 80, MAX_VALUE = 200, MAX_TEXT = 200;
@@ -1143,6 +1158,42 @@ public enum AgentPageScripts {
       return Object.assign({ url: location.href, facts, viewport: { w: innerWidth, h: innerHeight } }, reason || {});
     }
 
+    // Only the main document walks to the field. A new document or an identical replacement
+    // input cannot inherit the original field's check. The weak map never stores the value.
+    function protectedInput() {
+      const target = op.action;
+      if (window !== top || location.href !== target.address || location.origin !== target.origin || window.origin !== target.origin) return false;
+      const { found } = resolve(target.ref);
+      if (!found) return op.kind ? false : { url: location.href, problem: "stale" };
+      const { el, role, frame } = found;
+      const win = windowOf(el);
+      if (!win || win.origin !== location.origin || win.location.origin !== location.origin) return false;
+      const textarea = el instanceof win.HTMLTextAreaElement;
+      if (!textarea && !(el instanceof win.HTMLInputElement)) return false;
+      const type = el.type;
+      if (!textarea && !["text", "email", "search", "tel", "url", "password"].includes(type)) return false;
+      if (el.readOnly || el.getAttribute("aria-readonly") === "true" || el.inputMode === "none" ||
+          (op.scroll ? blocked(el) : unusable(el))) return false;
+      const fields = window[Symbol.for("arch.agent.protectedFields")] ??= new WeakMap();
+      const key = formKeyOf(el, frame);
+      if (!op.kind) {
+        fields.set(el, { token: target.token, doc: el.ownerDocument, form: el.form, key, type });
+        return { url: location.href, facts: factsOf(el, role, frame, offsetOf(el)) };
+      }
+      const pinned = fields.get(el);
+      if (!pinned || pinned.token !== target.token || pinned.doc !== el.ownerDocument || pinned.form !== el.form ||
+          pinned.key !== key || pinned.type !== type || op.kind !== (type === "password" ? "password" : "text")) return false;
+      if (op.value === undefined) return true;
+      fields.delete(el);
+      // No focus change, key events or page callbacks between the target check and the native setter.
+      const prototype = textarea ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
+      if (el.type !== type || el.readOnly || el.inputMode === "none" || unusable(el)) return false;
+      Object.getOwnPropertyDescriptor(prototype, "value").set.call(el, op.value);
+      el.dispatchEvent(new win.InputEvent("input", { bubbles: true, composed: true, inputType: "insertReplacementText" }));
+      el.dispatchEvent(new win.Event("change", { bubbles: true }));
+      return true;
+    }
+
     function boxes() {
       const list = [];
       const add = (el, offset, kind, url) => {
@@ -1667,6 +1718,12 @@ public enum AgentPageScripts {
       return { url: location.href, fields };
     }
 
+    if (op.op === "protectedInput") {
+      try {
+        const result = protectedInput();
+        return JSON.stringify(!op.kind && !result ? { url: location.href, problem: "manualInputRequired" } : result);
+      } catch { return "false"; }
+    }
     const operations = { snapshot, element, elementAt, boxes, act, prepare, inputState, releaseInput, frameText, signInFields, frameOrigin, framePath };
     return JSON.stringify(operations[op.op]());
     """#

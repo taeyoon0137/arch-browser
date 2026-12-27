@@ -15,6 +15,8 @@ public enum AgentControlProtocol {
 
 /// The methods a client calls after `hello`, and the notifications of each end (docs/agents.md, Local control channel ▸ Framing and methods). The tool messages' params and results are in `AgentToolMessages.swift`. The methods of later tasks join as they are built; Arch answers any other method with JSON-RPC error -32601.
 public enum AgentControlMethod {
+    /// Write-only delivery from arch-cli, outside tools/call. Only an opaque reference comes back.
+    public static let provideInput = "input/provide"
     /// The names of the tools the connection may call, answered with an `AgentToolList`.
     public static let toolsList = "tools/list"
     /// One tool call, params `AgentToolCall`, answered with an `AgentToolResult`. The request's ID is the call's ID.
@@ -32,6 +34,35 @@ public enum AgentControlMethod {
     public static let toolsChangedNotification = "tools/changed"
     /// The grant ended: params `{"message": "…"}`. Arch closes the connection after it.
     public static let revokedNotification = "revoked"
+}
+
+/// A provider chooses which kind of control may receive a value. No read method exists.
+public enum AgentInputKind: String, Sendable {
+    case text, password
+
+    /// Require an origin, never a URL containing user information, a path or a query.
+    public static func origin(_ text: String) -> String? {
+        guard let url = URL(string: text, encodingInvalidCharacters: false),
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/" else { return nil }
+        return origin(of: url)
+    }
+
+    public static func origin(of url: URL) -> String? {
+        guard url.scheme?.lowercased() == "https", let host = url.host?.lowercased(), !host.isEmpty,
+              (1...65535).contains(url.port ?? 443) else { return nil }
+        return "https://" + host + (url.port.flatMap { $0 == 443 ? nil : ":\($0)" } ?? "")
+    }
+
+    public static func isReference(_ text: String) -> Bool {
+        text.hasPrefix("input_") && text.utf8.count == 49 && text.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+
+    public static func accepts(_ value: String) -> Bool {
+        !value.isEmpty && value.utf8.count <= AgentLimits.inputBytes && !value.utf8.contains { $0 == 0 || $0 == 10 || $0 == 13 }
+    }
 }
 
 /// The control protocol's own JSON-RPC error codes, in the range JSON-RPC leaves to servers.

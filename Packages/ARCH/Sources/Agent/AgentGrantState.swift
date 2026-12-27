@@ -68,6 +68,7 @@ struct AgentSnapshotRecord {
 /// A call that runs: its task, which Stop, Stop All Agents, revocation, expiry, and its connection's close cancel, and once it answered `approvalPending`, the outcome that `approval_wait` takes and the service records when it comes.
 @MainActor final class AgentCallBox {
     let activityID = UUID()
+    var deliveringInput = false
     var tabID: UUID?
     /// The connection the call came on, and its request ID there, which a client's `tools/cancel` names.
     let connectionID: UUID?
@@ -257,6 +258,8 @@ struct AgentTabActivity: Equatable {
         case .report(.stoppedLoading), .report(.addressChanged): return
         default: break
         }
+        // A page may reflect input in a title or dialog. Keep it out of the queue even if another call drains it during delivery.
+        if runningCalls.contains(where: { $0.deliveringInput && $0.tabID == tabID }) { return }
         sequence += 1
         events.append(AgentEvent(sequence: sequence, tabID: tabID, kind: kind))
         if events.count > Self.keptEvents { events.removeFirst(events.count - Self.keptEvents) }

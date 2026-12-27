@@ -1,4 +1,4 @@
-// The tools that run the agents' page script (docs/agents.md, Page snapshots and refs): `snapshot` with the host's diff, `screenshot` with its limits and the boxes painted over, and the actions `click`, `type`, `press`, `select_option`, `scroll`, and `hover`, each classified by the policy from the element's facts and asked about on a card when a rule or the mode says so. Each script call and capture has `scriptWait`; a page that does not answer gets `timeout`, and a card whose capture does not answer opens without one. Actions go as trusted input where the authorized tab offers it (`AgentTrustedInput.swift`) and through DOM events otherwise, and say which (`inputKind`).
+// The tools that run the agents' page script (docs/agents.md, Page snapshots and refs): `snapshot` with the host's diff, `screenshot` with its limits and the boxes painted over, and the actions `click`, `type`, `fill_input`, `press`, `select_option`, `scroll`, and `hover`, each classified by the policy from the element's facts and asked about on a card when a rule or the mode says so. Each script call and capture has `scriptWait`; a page that does not answer gets `timeout`, and a card whose capture does not answer opens without one. Protected input delivery writes only the checked field and returns status alone. Other actions go as trusted input where the authorized tab offers it (`AgentTrustedInput.swift`) and through DOM events otherwise, and say which (`inputKind`).
 import AgentControl
 import AppKit
 import Foundation
@@ -554,6 +554,8 @@ extension AgentToolHost {
             return Outcome(result: Self.refusal(.p17, AgentPolicy.notTheClientsSentence(handle), handle: handle), site: site)
         }
         guard afterRate.documentID == tab.documentID, afterRate.url == tab.url else { return Self.stale(handle) }
+        let filling = tool == "fill_input"
+        var protectedField: AgentProtectedField?
         var target: AgentRefTarget?
         // The document that holds the element, and the element's ref and point in that document (`AgentPageDocument`).
         var frameDocument = AgentPageDocument.main
@@ -562,8 +564,22 @@ extension AgentToolHost {
         if let ref = arguments["ref"]?.stringValue {
             guard let record = currentSnapshot(of: tab, state: state), let entry = record.refs[ref], let resolved = AgentRefTarget(ref, fingerprint: entry.fingerprint) else { return Self.stale(handle) }
             target = resolved
-            guard let place = await place(of: resolved, record: record, in: tab, handle: handle) else { return Self.stale(handle) }
-            (frameDocument, local) = place
+            if filling {
+                guard let origin = AgentInputKind.origin(of: record.url), !entry.fingerprint.isEmpty,
+                      let input = arguments["input"]?.stringValue, !input.isEmpty else { return Self.error("invalidArguments", "A protected input and an HTTPS page are required.") }
+                // Only the main page's own walk can deliver, including into its same-origin frames.
+                var field = resolved
+                if let route = record.frames[field.frame] {
+                    guard let frame = route.mainFrame else { return Self.stale(handle) }
+                    field.frame = frame
+                }
+                protectedField = AgentProtectedField(ref: field, address: record.url.absoluteString, origin: origin)
+            } else {
+                guard let place = await place(of: resolved, record: record, in: tab, handle: handle) else { return Self.stale(handle) }
+                (frameDocument, local) = place
+            }
+        } else if filling {
+            return Self.error("invalidArguments", "A field ref is required.")
         }
         let access = self.access(to: tab, client, state: state)
         // In Act in Agent Tabs and Always Allow, a tab the user shared for acting takes actions as an agent tab does: scrolled into view. In every tab, a page's file chooser that the client's click opens comes to the client as in its agent tabs (P7). All tabs run the target check needed for trusted input, which begins only after the mode allows the action.
@@ -572,7 +588,31 @@ extension AgentToolHost {
         // The element's facts, which the policy reads; `press` without a ref reads the focused element. An agent tab scrolls the element into view to check that nothing covers it; a tab the user shared does not move before the user decides, and the action checks the cover once allowed.
         var facts: AgentElementFacts?
         var visual: AgentVisualViewport?
-        if let point {
+        let original = tab
+        func inputTabIsCurrent() -> Bool {
+            guard !Task.isCancelled, client.isCurrent, let current = host.tabs(withIDs: [original.id]).first,
+                  current.showsSameDocument(as: original), mayStillRead(current, as: original, handle: handle, client, state: state),
+                  self.access(to: current, client, state: state) == access,
+                  let target, let snapshot = currentSnapshot(of: current, state: state) else { return false }
+            return snapshot.refs[target.ref]?.fingerprint == target.fingerprint
+        }
+        func manualInputRequired() -> Outcome {
+            return Self.error("manualInputRequired", "Arch cannot fill this field. Call hand_to_user so the user can enter it directly.")
+        }
+        var inputKind: AgentInputKind?
+        if let protectedField {
+            guard inputTabIsCurrent() else { return Self.stale(handle) }
+            let result = await pageScript(.protectedInput(protectedField, scroll: !shared), in: tab, as: AgentElementReply.self, handle: handle)
+            guard inputTabIsCurrent() else { return Self.stale(handle) }
+            guard case .value(let reply) = result, reply.url == protectedField.address, reply.problem != "stale" else { return Self.stale(handle) }
+            guard let field = reply.facts, field.isEditable else { return manualInputRequired() }
+            switch (field.tag, field.inputType) {
+            case ("input", "password"): inputKind = .password
+            case ("input", "text"), ("input", "email"), ("input", "search"), ("input", "tel"), ("input", "url"), ("textarea", nil): inputKind = .text
+            default: return manualInputRequired()
+            }
+            facts = field
+        } else if let point {
             localPoint = point
             var answer: AgentElementReply?
             // A point in a frame of another site: that frame's own script reads what lies there, down as many frames as the point is in.
@@ -673,7 +713,8 @@ extension AgentToolHost {
         let typedIntoForm = (tool == "type" && submits) || (facts?.formKey.map(typed.contains) ?? false)
         // An in-app session's scope decides only what asks in Ask Before Acting (P13); an outside client has none.
         let siteInScope = client.kind != .inApp || (tab.url.flatMap { client.inAppSession?.scope.contains($0) } ?? false)
-        let step = AgentInteraction(tool: tool, tab: access, siteInScope: siteInScope, element: facts, text: text, submits: submits, typedIntoForm: typedIntoForm, pageHost: tab.url?.host)
+        let interaction = filling ? "type" : tool
+        let step = AgentInteraction(tool: interaction, tab: access, siteInScope: siteInScope, element: facts, text: text, submits: submits, typedIntoForm: typedIntoForm, pageHost: tab.url?.host)
         let allowances = AgentAllowances(site: site.map(state.siteAllowances.contains) ?? false)
         let sentence = Self.actionSentence(tool, arguments: arguments, facts: facts, site: site, submits: submits && tool != "click")
         let shownSentence = AgentCardText.action(tool, arguments: arguments, facts: facts, site: AgentCardText.place(of: tab), submits: submits && tool != "click")
@@ -691,7 +732,8 @@ extension AgentToolHost {
             return Outcome(result: Self.refusal(rule, AgentPolicy.entry(rule).sentence, handle: handle), site: site)
         case .ask(let ask):
             var card = await stepCard(sentence, ask: ask, tab: tab, handle: handle, client: client, state: state, element: facts?.box,
-                                      exactText: tool == "type" ? text : nil, typing: tool == "type", shown: shownSentence)
+                                      exactText: tool == "type" ? text : nil, typing: interaction == "type", shown: shownSentence)
+            if filling && !inputTabIsCurrent() { return Self.stale(handle) }
             let kind = client.kind
             card.modeDecides = { AgentModeVerdict(AgentPolicy.decide(.interaction(step), client: kind, mode: $0)) }
             box.approvalID = card.id
@@ -725,14 +767,31 @@ extension AgentToolHost {
         if clicks { expectFileChooser(after: tab) }
         var reply: AgentActionReply
         var trusted = false
-        // The form `type` typed into, for P5: also when the action fails once trusted text went, since the field may hold it.
+        // Track the form for P5 even if a reply is lost after input went to the page.
         let tabID = tab.id
         func recordTyping() {
-            if tool == "type", let key = facts?.formKey { state.typedForms[tabID] = (pages, typed.union([key])) }
+            if interaction == "type", let key = facts?.formKey { state.typedForms[tabID] = (pages, typed.union([key])) }
         }
         func mayAct() -> Bool {
             guard !Task.isCancelled, let current = host.tabs(withIDs: [tabID]).first else { return false }
             return mayStillRead(current, as: tab, handle: handle, client, state: state) && current.documentID == document && current.url == address
+        }
+        if let protectedField {
+            guard inputTabIsCurrent(), let url = tab.url, let input = arguments["input"]?.stringValue, let kind = inputKind else { return Self.stale(handle) }
+            let check = await pageScript(.protectedInput(protectedField, kind: kind), in: tab, as: Bool.self, handle: handle)
+            guard inputTabIsCurrent() else { return Self.stale(handle) }
+            guard case .value(true) = check else { return manualInputRequired() }
+            guard let value = grantService?.takeInput(input, for: url, kind: kind) else {
+                return Self.error("unavailable", "The protected input is unavailable for this page or field.")
+            }
+            // A dialog or timeout can hide a successful write. Track the form even if the reply is lost.
+            box.deliveringInput = true
+            recordTyping()
+            guard case .value(true) = await pageScript(.protectedInput(protectedField, kind: kind, value: value), in: tab, as: Bool.self, handle: handle) else {
+                return Self.error("unconfirmed", "Arch could not confirm field entry.")
+            }
+            guard inputTabIsCurrent() else { return Self.ended }
+            return Outcome(result: AgentToolResult(status: .ok, text: "Field filled.", structured: ["filled": true]), site: site, step: sentence, shownStep: shownSentence, decision: decision)
         }
         switch await trustedAction(tool, arguments, tab: tab, handle: handle, access: access, target: local, facts: facts, point: localPoint, visual: visual, document: frameDocument, dragTo: dragTo,
                                    state: state, mayAct: mayAct, didType: recordTyping) {
@@ -855,6 +914,7 @@ extension AgentToolHost {
         let submission = submits ? " and submit the form" : ""
         switch tool {
         case "click": return "Click \(element)\(place)"
+        case "fill_input": return "Fill \(element)\(place) with protected input"
         case "type": return "Type into \(element)\(place)\(submission)"
         case "press": return "Press \u{201C}\(quoted(arguments["keys"]?.stringValue ?? ""))\u{201D} in \(element)\(place)\(submission)"
         case "select_option": return "Choose \((strings(arguments["values"]) ?? []).map { "\u{201C}\(quoted($0))\u{201D}" }.joined(separator: ", ")) in \(element)\(place)"

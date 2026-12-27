@@ -10,7 +10,7 @@ import Foundation
 /// Checks and runs the tool calls of every client against the browser host.
 @MainActor struct AgentToolHost {
     /// The tools this build runs; `tools/list` lists only these, and the others answer that they are not available yet.
-    nonisolated static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "press",
+    nonisolated static let servedTools = ["session_info", "begin_stage", "list_spaces", "list_tabs", "request_tab", "open_tab", "navigate", "close_tab", "snapshot", "read_text", "screenshot", "click", "type", "fill_input", "press",
                               "select_option", "scroll", "hover", "drag", "run_script", "read_cookies", "set_cookie", "delete_cookies", "choose_files", "answer_sign_in", "answer_dialog", "wait_for", "list_downloads", "search_history", "ask_user", "request_approval", "hand_to_user", "approval_wait", "guide",
                               "list_sidebar", "move_tab", "create_folder", "rename_folder", "move_folder", "delete_folder", "close_sidebar_tab",
                               "create_space", "rename_space", "delete_space", "show_space", "add_favorite", "remove_favorite", "move_favorite",
@@ -199,7 +199,7 @@ import Foundation
         if privateTab || privateOpen { outcome.site = nil }
         // A result that would still pass its limit, as a page's very long address can make one, says so in its place, so that no result takes a client's connection past the frame limit.
         if outcome.result.text.utf8.count > AgentLimits.resultTextBytes { outcome.result = Self.tooLong(outcome.result, tool: call.name) }
-        attachEvents(to: &outcome, since: start, state: state)
+        if call.name != "fill_input" { attachEvents(to: &outcome, since: start, state: state) }
         return outcome
     }
 
@@ -262,7 +262,7 @@ import Foundation
         case "search_history": return await searchHistory(arguments, client)
         case "snapshot": return await snapshot(arguments, client, state: state, box: box)
         case "screenshot": return await screenshot(arguments, client, state: state, box: box)
-        case "click", "type", "press", "select_option", "scroll", "hover", "drag": return await act(tool.name, arguments, client, state: state, box: box)
+        case "click", "type", "fill_input", "press", "select_option", "scroll", "hover", "drag": return await act(tool.name, arguments, client, state: state, box: box)
         case "request_tab": return await requestTab(arguments, client, state: state, box: box)
         case "ask_user": return await askUser(arguments, client, box: box)
         case "request_approval": return await requestApproval(arguments, client, state: state, box: box)
@@ -288,6 +288,10 @@ import Foundation
 
     /// Checks the arguments against the tool's parameters, as its schema states them: no unknown names, the required ones present, and values of the right kind.
     static func problem(with arguments: [String: AgentJSON], for tool: AgentTool) -> String? {
+        if tool.name == "fill_input" {
+            guard let input = arguments["input"]?.stringValue, AgentInputKind.isReference(input),
+                  Set(arguments.keys) == ["tab", "ref", "input"] else { return "fill_input needs tab, ref and a reference from provide-input." }
+        }
         for name in arguments.keys.sorted() where !tool.parameters.contains(where: { $0.name == name }) {
             return "\(tool.name) takes no argument named \(name)."
         }

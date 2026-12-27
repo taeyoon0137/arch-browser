@@ -151,6 +151,13 @@ import Foundation
     private let file: AgentSettingsFile
     private var endpoint: AgentEndpoint?
     private var connections: [UUID: ClientConnection] = [:]
+    private struct PendingInput {
+        let origin: String
+        let kind: AgentInputKind
+        let value: String
+        let deadline: ContinuousClock.Instant
+    }
+    private var pendingInputs: [String: PendingInput] = [:]
     /// The Persona that `agent.json` names while its seal cannot be checked, which stays agent-only: an unverified ID only restricts a Persona, never widens one.
     private var unverifiedAgentsPersonaID: UUID?
     /// The grant sheet each client waits on, so that its calls share one sheet.
@@ -504,6 +511,7 @@ import Foundation
     func updateListening() {
         // A grant sheet open when outside access goes off closes without a decline.
         if !acceptsOutsideClients {
+            pendingInputs.removeAll()
             dependencies.prompt.cancelAll()
             endClientSessions(of: nil, because: "Outside access was turned off in Arch.")
         }
@@ -579,6 +587,7 @@ import Foundation
 
     /// At quit: closes the grant sheets as Don't Allow, writes the grants' last-use dates, and removes the socket. Grants exist only once the key is in, so a launch without one writes nothing, and no write waits for the Keychain past quit. The Keychain may not record this last write's generation before Arch exits; the file before it then still opens, and it differs only in those dates, since every other change writes at once.
     public func stop() {
+        pendingInputs.removeAll()
         for id in Array(pluginAccesses.keys) { endPluginAccess(id) }
         acting.clear()
         keepAwake.endAll()
@@ -1577,6 +1586,7 @@ import Foundation
 
     /// Stop All Agents: every session's turn stops, its queued messages go, its running calls are cancelled, and its cards are denied; every outside client's running call is cancelled, every card that waits for the user is denied, which ends the calls waiting on it, and every outside client is disconnected; the grants stay.
     public func stopAllAgents() {
+        pendingInputs.removeAll()
         for id in Array(pluginAccesses.keys) { stopPluginAccess(id) }
         acting.clear()
         keepAwake.endHolds()
@@ -2478,6 +2488,13 @@ import Foundation
             let grant = connection.identity.flatMap { grant(for: $0, connectionID: connection.id) }
             let tools = grant.map { AgentToolHost.tools(for: $0.level, scopes: $0.scopes) } ?? AgentToolHost.toolsBeforeGrant
             reply(connection, requestID, Self.json(AgentToolList(tools: tools.map(\.name) + Self.programTools(for: grant))))
+        case (.ready, AgentControlMethod.provideInput):
+            // Only the checked CLI may supply a value. This method grants no page access and has no read counterpart.
+            guard acceptsOutsideClients, connection.hello?.client == .cli, connection.identity != nil, connection.sessionID == nil,
+                  let input = provideInput(params) else {
+                return replyError(connection, requestID, .invalidParams("Arch could not accept the input. Check the HTTPS origin and field type, or try again later."))
+            }
+            reply(connection, requestID, ["input": .string(input)])
         case (.ready, AgentControlMethod.toolsCall):
             if let sessionID = connection.sessionID {
                 if let hook = hookCLIs[sessionID] { return callHook(hook, params: params, on: connection, requestID: requestID) }
@@ -2514,6 +2531,29 @@ import Foundation
         default:
             replyError(connection, requestID, .methodNotFound(method))
         }
+    }
+
+    /// Kept out of tool calls, settings and activity. Expiry work captures the reference alone.
+    private func provideInput(_ params: AgentJSON?) -> String? {
+        guard let kind = params?["kind"]?.stringValue.flatMap(AgentInputKind.init(rawValue:)),
+              let origin = params?["origin"]?.stringValue.flatMap(AgentInputKind.origin),
+              let value = params?["value"]?.stringValue, AgentInputKind.accepts(value),
+              pendingInputs.count < 16, let random = AgentSessionTicket.make() else { return nil }
+        let input = "input_" + random.text
+        let deadline = ContinuousClock.now.advanced(by: .seconds(outsideApprovalWindow))
+        pendingInputs[input] = PendingInput(origin: origin, kind: kind, value: value, deadline: deadline)
+        Task { [weak self] in
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            self?.pendingInputs[input] = nil
+        }
+        return input
+    }
+
+    /// Called only after the normal permission and target checks. No suspension between validation and removal.
+    func takeInput(_ input: String, for url: URL, kind: AgentInputKind) -> String? {
+        guard let pending = pendingInputs[input], pending.deadline > .now,
+              pending.kind == kind, pending.origin == AgentInputKind.origin(of: url) else { return nil }
+        return pendingInputs.removeValue(forKey: input)?.value
     }
 
     /// Answers `hello`: another protocol version, a ticket that binds no session, and outside access off are refused and the connection closes; otherwise the client learns its grant, or that its first call asks for one.
