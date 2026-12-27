@@ -1,0 +1,120 @@
+/* The light behind the first page of Arch. Everything else there is in guide.css and scenes.css.
+   Pink and violet are those of resources/dmg/background.svg. Under a mouse glow.js paints it on the canvas. On phones, with less motion and without scripts it is the picture of .glow::before. Only one of the two is ever there. */
+
+.glow { display: none }
+
+@media screen and (not (prefers-contrast: more)) and (not (forced-colors: active)) {
+  body:has(> main.home > .layers) {
+    background: none; /* the page has its ground from html, so the light can lie below all text without a z-index on anything else */
+
+    & > .glow {
+      display: block;
+      position: fixed;
+      z-index: -1;
+      inset: 0;
+      overflow: clip;
+      pointer-events: none;
+      transition: opacity .3s ease-out;
+    }
+    & > .glow > canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    & > .glow::before {
+      --pink: 245 77 139;
+      --violet: 118 32 224;
+      content: "";
+      position: absolute;
+      inset: 0 auto auto 0;
+      width: 37.333rem;
+      height: 32rem;
+      /* Three ovals of different size and tilt make one uneven shape. Each is gone before the edge of the box, and its steps follow a soft curve, so no line shows where it ends. */
+      background:
+        radial-gradient(12.667rem 8.667rem at 40% 42%, rgb(var(--pink) / 7.2%), rgb(var(--pink) / 5.8%) 25%, rgb(var(--pink) / 3%) 50%, rgb(var(--pink) / .8%) 75%, rgb(var(--pink) / 0%)),
+        radial-gradient(10.667rem 13.333rem at 61% 53%, rgb(var(--violet) / 5.6%), rgb(var(--violet) / 4.4%) 25%, rgb(var(--violet) / 2.4%) 50%, rgb(var(--violet) / .6%) 75%, rgb(var(--violet) / 0%)),
+        radial-gradient(15.333rem 7.333rem at 53% 68%, rgb(var(--pink) / 4.8%), rgb(var(--pink) / 3.8%) 25%, rgb(var(--pink) / 2%) 50%, rgb(var(--pink) / .6%) 75%, rgb(var(--pink) / 0%));
+      translate: calc(50vw - 50%) calc(38vh - 50%);
+      rotate: -14deg;
+    }
+    & > .glow.flows::before { opacity: 0 } /* at once, with the first picture on the canvas, so the two never add up */
+  }
+  .telling body > .glow { opacity: 0 !important } /* About is read on a plain ground */
+}
+
+/* The canvas is for a mouse only. */
+@media (pointer: coarse), (hover: none), (prefers-reduced-motion: reduce) {
+  body:has(> main.home > .layers) > .glow > canvas { display: none }
+  body:has(> main.home > .layers) > .glow::before { opacity: 1 }
+}
+/* On a phone the light drifts by itself. Each of its movements goes to and fro without a stop that shows, and takes its own time, so together they make a path that does not seem to repeat. The browser rests them while the page is not in sight. */
+@media ((pointer: coarse) or (hover: none)) and (prefers-reduced-motion: no-preference) {
+  body:has(> main.home > .layers) > .glow::before {
+    animation: drift-across 17s, drift-down 23s, drift-turn 31s, drift-swell 13s;
+    animation-timing-function: cubic-bezier(.37, 0, .63, 1);
+    animation-direction: alternate;
+    animation-iteration-count: infinite;
+  }
+  .telling body > .glow::before { animation-play-state: paused !important }
+}
+@keyframes drift-across { from { translate: calc(26vw - 50%) calc(34vh - 50%) } to { translate: calc(74vw - 50%) calc(44vh - 50%) } }
+@keyframes drift-down { from { transform: translateY(-13vh) } to { transform: translateY(15vh) } }
+@keyframes drift-turn { from { rotate: -38deg } to { rotate: 24deg } }
+@keyframes drift-swell { from { scale: .82 .96 } to { scale: 1.04 .78 } }
+
+/* ---------- The first page: the mark, the title and the download ---------- */
+
+/* Their sizes and their place are those of the page before. #reading outweighs what guide.css says about the names and the links there.
+   They stood between two bars of 72px, a little above the middle. The bar and the footer are lower now, so main fills up what is missing. */
+body > #reading.home:has(> .layers > .layer > #mark) {
+  --bars: max(72px, 4.5rem);
+  padding-block:
+    max(0px, var(--bars) - max(var(--design-space-3), env(safe-area-inset-top)) - var(--design-size-control))
+    calc(max(0px, var(--bars) - max(var(--design-space-5), env(safe-area-inset-bottom)) - var(--design-size-control)) + 3svh);
+
+  & > .layers { flex: 1 0 auto }
+  & > .layers > .layer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-content: safe center;
+    justify-items: center;
+    gap: 24px;
+    text-align: center;
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: manipulation;
+  }
+  & > .layers > .layer > * { margin: 0 !important }
+  #mark { width: 48px; height: 48px }
+  h1 {
+    max-width: 100%;
+    color: #171717;
+    font-size: 1.375rem;
+    font-weight: 500;
+    line-height: 1.3;
+    text-box: normal;
+    text-wrap: balance;
+  }
+  .download {
+    display: grid;
+    place-items: center;
+    max-width: 100%;
+    min-height: 44px;
+    padding: .5rem 1.5rem;
+    border-radius: 2rem;
+    background: #171717;
+    color: #fff;
+    font-size: .875rem;
+    font-weight: 500;
+    line-height: 1.5;
+    text-decoration: none;
+    text-wrap: balance;
+    transition: scale .2s;
+  }
+  .download:focus-visible { outline-offset: 3px }
+  .download:active { background: #171717; box-shadow: none; color: #fff }
+  @media (prefers-reduced-motion: no-preference) { .download:active { scale: .97 } }
+}
+/* On arrival they wait for their turn as the title does. */
+.arriving:not(.arrives) .home :is(#mark, .download) { opacity: 0 }

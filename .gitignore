@@ -5,3 +5,6 @@ Packages/ARCHKit/Sources/CEFBridge/cefroot/
 build/
 Packages/ARCHKit/Sources/CEFBridge/wrapper_src/
 .release.env
+
+/services/landing/dist/
+/services/landing/node_modules/

@@ -1,0 +1,12 @@
+{
+  "en": [
+    "Arch is a sidebar-first browser for the Mac, developed in the open on GitHub.",
+    "Arch is inspired by Arc. We deeply regret that Arc's service ends on December 22, 2026. Arch started as an open-source home for the features we loved in Arc, so that the features we need can arrive quickly and anyone can customize the browser for themselves. Its defining features from the start are WebKit support alongside Chromium and the fullest possible use of Apple's native APIs.",
+    "We also recommend Dia, the new browser from the team behind Arc, and we are cheering them on."
+  ],
+  "ko": [
+    "Arch는 사이드바를 중심으로 설계한 Mac용 브라우저입니다. 개발 과정은 GitHub에 공개하고 있습니다.",
+    "Arch는 Arc에서 영감을 받아 만들었습니다. 2026년 12월 22일을 끝으로 Arc가 서비스를 종료한다는 소식을 듣고 무척 아쉬웠습니다. Arc에서 즐겨 쓰던 기능들을 계속 쓰고 싶다는 마음에서 Arch를 시작했습니다. 필요한 기능을 빠르게 추가하고 누구나 취향에 맞게 브라우저를 고쳐 쓸 수 있도록 오픈 소스로 개발하고 있습니다. 처음부터 Chromium과 WebKit을 모두 지원하고 Apple의 네이티브 API를 최대한 활용해 왔습니다.",
+    "Arc 개발팀이 새로 선보인 브라우저 Dia도 추천합니다. 저희도 이 팀의 새로운 도전을 응원합니다."
+  ]
+}
