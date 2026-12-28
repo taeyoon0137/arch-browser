@@ -6,12 +6,12 @@
 
 <!-- Hero Image -->
 <!--
-  The hero image comes from resources/assets/img_hero_light.png and resources/assets/img_hero_dark.png.
-  After changing them, run ./scripts/readme_update.sh; it embeds both into resources/readme-hero.svg as base64.
+  The hero image comes from resources/readme-hero.preset.svg, which draws Arch's logo and its light for both appearances.
+  After changing it, run ./scripts/readme_update.sh; it writes resources/readme-hero.svg.
 -->
 <p align="center">
   <a href="https://github.com/taeyoon0137/arch-browser">
-    <img src="./resources/readme-hero.svg" alt="Arch hero image" width="100%" />
+    <img src="./resources/readme-hero.svg" alt="Arch’s logo over a soft pink and violet light" width="100%" />
   </a>
 </p>
 
@@ -196,7 +196,7 @@ No workflow runs for a pull request or for a push to a work branch. GitHub runs 
 | Command | Description |
 | :-- | :-- |
 | `./scripts/setup_cef.sh` | Downloads the pinned CEF distribution, a release of the private `taeyoon0137/arch-chromium` repository, with the GitHub CLI into `Frameworks/cef` and copies its wrapper sources into the `CEFBridge` target. Run once per checkout and again after the pin changes. `ARCH_CEF_ARCHIVE` installs a local archive instead, to try an engine build before its release (see Getting started). |
-| `./scripts/bundle_app.sh` | Assembles `build/Arch.app` from the build products and resource bundles, among them SwiftMath's math fonts, the CEF framework, the Sparkle framework for updates, the helper apps, `arch-cli` with its `arch-mcp` link, the app icon, the scripting definition, and the App Intents metadata, which it writes with Apple's metadata processor, and signs it. Sparkle's parts are signed from the inside out. It runs `scripts/opaque_icon.swift` to prepare the icon. With a provisioning profile that suits the signing identity, it embeds the profile and gives the app the iCloud and push entitlements the profile grants. |
+| `./scripts/bundle_app.sh` | Assembles `build/Arch.app` from the build products and resource bundles, among them SwiftMath's math fonts, the CEF framework, the Sparkle framework for updates, the helper apps, `arch-cli` with its `arch-mcp` link, the app icon, the scripting definition, and the App Intents metadata, which it writes with Apple's metadata processor, and signs it. Sparkle's parts are signed from the inside out. It compiles the icon from `resources/assets/Arch.icon` with Xcode's asset compiler. With a provisioning profile that suits the signing identity, it embeds the profile and gives the app the iCloud and push entitlements the profile grants. |
 | `./scripts/release_app.sh` | Creates a DMG with `Arch.app` and a link to `/Applications` in a laid-out window, using dmgbuild, codesigns it, signs it for Sparkle, and writes `appcast.xml` in `build/release/`. It notarizes and staples the app and DMG when `ARCH_NOTARY_PROFILE` names a `notarytool` profile. Only `--publish` uploads the DMG and appcast as the latest GitHub release, through `publish_release.sh`; otherwise it prints what it would upload. A dry run without a notary profile works offline (`docs/updates.md`). |
 | `./scripts/changeset.py` | Manages changesets and the release notes (`docs/updates.md`, Changesets). `status` lists the pending changesets and the version they make; `release` writes them into the English and Korean notes of Arch Changes with their screenshots, under the release date and the next version (1.0.0 next, then minor for features and patch for fixes), sets `VERSION` in `bundle_app.sh`, and deletes them. `--dry-run` prints the notes. |
 | `./scripts/publish_release.sh` | Publishes the DMG and appcast that `release_app.sh` made as the latest GitHub release, tagged `v<version>-<build>` on the build's commit. The release workflow runs it as its own step after notarization; `--dry-run` prints the command. |
