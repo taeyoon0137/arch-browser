@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CONFIG="${1:-debug}"
 BIN="$ROOT/.build/$CONFIG"
 CEF="$ROOT/Frameworks/cef/Release/Chromium Embedded Framework.framework"
-ICON_SOURCE="$ROOT/resources/assets/sym_arch.png"
+ICON_SOURCE="$ROOT/resources/assets/Arch.icon"
 SDEF="$ROOT/Packages/ARCHApp/Sources/Arch/Arch.sdef"
 APP="$ROOT/build/Arch.app"
 VERSION="1.4.0"
@@ -31,7 +31,7 @@ SPARKLE_PUBLIC_KEY="${ARCH_SPARKLE_PUBLIC_KEY:-qcqorQoz1m8ybNW/E6Z6AQuSWvWip65LJ
 [ -x "$BIN/ArchHelper" ] || { echo "missing $BIN/ArchHelper" >&2; exit 1; }
 [ -x "$BIN/arch-cli" ] || { echo "missing $BIN/arch-cli" >&2; exit 1; }
 [ -d "$CEF" ] || { echo "missing CEF framework at $CEF" >&2; exit 1; }
-[ -f "$ICON_SOURCE" ] || { echo "missing app icon source at $ICON_SOURCE" >&2; exit 1; }
+[ -d "$ICON_SOURCE" ] || { echo "missing app icon source at $ICON_SOURCE" >&2; exit 1; }
 [ -f "$SDEF" ] || { echo "missing scripting definition at $SDEF" >&2; exit 1; }
 [ -d "$BIN/ArchBrowser_Arch.bundle" ] || { echo "missing the modules' resource bundles in $BIN; run swift build -c $CONFIG first" >&2; exit 1; }
 [ -d "$SPARKLE" ] || { echo "missing Sparkle framework at $SPARKLE; run swift build -c $CONFIG first" >&2; exit 1; }
@@ -67,6 +67,7 @@ PLIST
 
 # The languages the app lists are the ones its modules' string catalogs translate into; the system picks the app's language among them (`docs/localization.md`). The main app registers to handle web links so the system can offer it as the default browser. It also declares web browsing activities, so that a page handed off from another device can continue in Arch. Usage descriptions are required before the system requests camera, microphone, location, or Bluetooth access on a page's behalf; without one, macOS ends the app when Chromium reaches for that device, as it does for Bluetooth when a page signs in with a passkey on a phone. AppleScript reads the app's terms from the scripting definition in Resources. App Transport Security would leave every page at an `http` address blank in WebKit tabs, though not in Chromium tabs, so web content is exempt from it. Names under `localhost`, which stay on this Mac, are exempt for Arch's own requests as well, such as those to a model server. All of Arch's other requests stay under it.
 APP_KEYS='	<key>CFBundleIconFile</key><string>Arch</string>
+	<key>CFBundleIconName</key><string>Arch</string>
 	<key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
 	<key>NSAppleScriptEnabled</key><true/>
 	<key>NSUserActivityTypes</key><array><string>INSendMessageIntent</string><string>NSUserActivityTypeBrowsingWeb</string></array>
@@ -147,19 +148,11 @@ cat > "$APP/Contents/Resources/ko.lproj/InfoPlist.strings" <<'STRINGS'
 STRINGS
 cp -R "$CEF" "$APP/Contents/Frameworks/"
 
-# Build the icon set from the 1024-pixel symbol. `opaque_icon.swift` fills its transparent corners so that macOS clips it to the system shape instead of placing it on a gray plate. Each size appears at 1x and 2x, as `iconutil` requires.
+# Compile the layered icon, which Icon Composer edits, with Xcode's asset compiler: `Assets.car` holds the glass icon with its dark, clear and tinted looks for macOS 26 and later, and `Arch.icns` the flat one for earlier versions.
 ICON_TEMP="$(mktemp -d)"
 trap 'rm -rf "$ICON_TEMP"' EXIT
-ICON_OPAQUE="$ICON_TEMP/icon.png"
-swift "$ROOT/scripts/opaque_icon.swift" "$ICON_SOURCE" "$ICON_OPAQUE"
-ICONSET="$ICON_TEMP/Arch.iconset"
-mkdir -p "$ICONSET"
-for size in 16 32 128 256 512; do
-  sips -z "$size" "$size" "$ICON_OPAQUE" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-  double=$((size * 2))
-  sips -z "$double" "$double" "$ICON_OPAQUE" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
-done
-iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Arch.icns"
+xcrun actool "$ICON_SOURCE" --compile "$ICON_TEMP" --app-icon Arch --platform macosx --target-device mac --minimum-deployment-target "$MIN_MACOS" --output-partial-info-plist "$ICON_TEMP/icon.plist" --output-format human-readable-text --errors --warnings >"$ICON_TEMP/actool.log" 2>&1 || { cat "$ICON_TEMP/actool.log" >&2; exit 1; }
+cp "$ICON_TEMP/Assets.car" "$ICON_TEMP/Arch.icns" "$APP/Contents/Resources/"
 
 # App Intents (`AppIntents.swift`): Shortcuts, Spotlight, and Siri list an app's actions from `Contents/Resources/Metadata.appintents`, which Xcode writes with Apple's metadata processor. SwiftPM's build already has the compiler write the constant values the processor reads, as a `.swiftconstvalues` file per source file (one for the module in a release build) in the Arch target's intermediates, but it does not run the processor, so the script does, with the arguments Xcode gives it (checked with Xcode 27.2). Without the metadata the actions never show, so a failed step stops the script. The system reads the actions' and App Shortcuts' text from the app's own `Localizable` and `AppShortcuts` tables, so their Korean tables, which `swift build` compiles from the Arch target's catalogs, are copied from the module's bundle into `ko.lproj`.
 case "$CONFIG" in release) CONFIG_DIR=Release ;; *) CONFIG_DIR=Debug ;; esac
