@@ -1,56 +1,6 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "1Password asks you to allow Arch the first time the extension connects." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1Password는 확장 프로그램이 처음 연결될 때 Arch를 허용할지 묻습니다."
-          }
-        }
-      }
-    },
-    "An agent model is connected." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트 모델이 연결되어 있습니다."
-          }
-        }
-      }
-    },
-    "An agent works in your tabs for you. Add an API key for a provider you subscribe to, or sign in to Claude Code or Codex in Arch’s terminal." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트가 탭에서 작업을 대신합니다. 구독 중인 제공자의 API 키를 추가하거나, Arch 터미널에서 Claude Code 또는 Codex에 로그인하세요."
-          }
-        }
-      }
-    },
-    "Arch has no password manager of its own, so your passwords stay in one place instead of being split across apps. Install the official extension of the one you use." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arch는 자체 암호 관리자를 제공하지 않습니다. 암호가 여러 앱에 흩어지지 않고 한곳에 남도록 하기 위해서입니다. 사용 중인 암호 관리자의 공식 확장 프로그램을 설치하세요."
-          }
-        }
-      }
-    },
-    "Arch is a sidebar-first browser for the Mac, developed in the open on GitHub." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arch는 사이드바 중심의 Mac용 브라우저이며, GitHub에서 공개적으로 개발됩니다."
-          }
-        }
-      }
-    },
     "Back" : {
       "localizations" : {
         "ko" : {
@@ -121,42 +71,12 @@
         }
       }
     },
-    "Found a problem or have an idea? Open an issue on GitHub." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "문제를 발견했거나 아이디어가 있다면 GitHub에 이슈를 남겨 주세요."
-          }
-        }
-      }
-    },
     "Found on this Mac" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 Mac에서 찾음"
-          }
-        }
-      }
-    },
-    "If you like Arch, give it a star on GitHub. It helps others find it." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arch가 마음에 든다면 GitHub에서 스타를 눌러 주세요. 다른 사람들이 Arch를 찾는 데 도움이 됩니다."
-          }
-        }
-      }
-    },
-    "Import bookmarks, spaces, history, and search shortcuts from another browser. Each profile goes to a Persona you choose or to a new one." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "다른 브라우저의 북마크, Space, 방문 기록, 검색 단축어를 가져옵니다. 각 프로필은 선택한 Persona나 새 Persona로 들어갑니다."
           }
         }
       }
@@ -231,42 +151,12 @@
         }
       }
     },
-    "No agent model is connected yet." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "아직 연결된 에이전트 모델이 없습니다."
-          }
-        }
-      }
-    },
     "Not found" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "찾을 수 없음"
-          }
-        }
-      }
-    },
-    "Once a model is connected, press %@ twice to start an agent task." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모델을 연결한 뒤 %@ 키를 두 번 누르면 에이전트 작업을 시작합니다."
-          }
-        }
-      }
-    },
-    "Open an Issue" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이슈 남기기"
           }
         }
       }
@@ -281,32 +171,12 @@
         }
       }
     },
-    "Open tabs, the reading list, cookies, site permissions, and extensions from the Web Store can come along too. Passwords, passkeys, cards, and addresses stay with the Passwords app or 1Password." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "열린 탭, 읽기 목록, 쿠키, 사이트 권한, 웹 스토어 확장 프로그램도 함께 가져올 수 있습니다. 암호, 패스키, 카드, 주소는 암호 앱이나 1Password에 맡깁니다."
-          }
-        }
-      }
-    },
     "Skip Setup" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "설정 건너뛰기"
-          }
-        }
-      }
-    },
-    "Star on GitHub" : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "GitHub에서 스타 누르기"
           }
         }
       }
@@ -321,52 +191,12 @@
         }
       }
     },
-    "The agent panel opens when you finish, with tasks that help you set up Arch." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정을 마치면 Arch 설정을 돕는 작업과 함께 에이전트 패널이 열립니다."
-          }
-        }
-      }
-    },
-    "Until iCloud Passwords works in Arch, right-click a password field and choose AutoFill ▸ Passwords… to fill a password from the Passwords app." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud Passwords를 Arch에서 쓸 수 있기 전까지는 암호 입력란을 우클릭하고 자동 완성 ▸ 암호…를 선택해 암호 앱의 암호를 채우세요."
-          }
-        }
-      }
-    },
     "Welcome to Arch" : {
       "localizations" : {
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Arch에 오신 것을 환영합니다"
-          }
-        }
-      }
-    },
-    "You can merge Spaces and Personas later with Merge Space Into… and Merge Persona Into…, and move tabs to another Space with Move to Space." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Space와 Persona는 나중에 ‘다른 Space에 합치기…’와 ‘다른 Persona에 합치기…’로 합칠 수 있고, 탭은 ‘Space로 이동’으로 다른 Space에 옮길 수 있습니다."
-          }
-        }
-      }
-    },
-    "macOS starts iCloud Passwords for Arch once Apple lists Arch among its browsers in a macOS update. Install the extension now, and it works after that update." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "iCloud Passwords는 Apple이 macOS 업데이트로 Arch를 지원 브라우저 목록에 넣은 뒤부터 Arch에서 작동합니다. 지금 확장 프로그램을 설치해 두면 그 업데이트 후 바로 쓸 수 있습니다."
           }
         }
       }
@@ -407,6 +237,196 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "에이전트가 작업하는 동안 Mac이 저절로 잠자기에 들지 않아, 자리를 비운 사이에도 긴 작업을 마칠 수 있습니다. 디스플레이는 꺼질 수 있습니다. 설정 ▸ AI ▸ 에이전트 작업에서 바꿀 수 있습니다."
+          }
+        }
+      }
+    },
+    "Start fresh or bring your bookmarks and history." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새로 시작하거나 책갈피와 방문 기록을 가져오세요."
+          }
+        }
+      }
+    },
+    "Choose which profiles and data to bring to Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arch로 가져올 프로필과 데이터를 선택하세요."
+          }
+        }
+      }
+    },
+    "Install the extension for the password manager you use." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용하는 암호 관리자의 확장 프로그램을 설치하세요."
+          }
+        }
+      }
+    },
+    "Requires a macOS update that adds support for Arch." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple이 macOS 업데이트로 Arch를 지원하면 사용할 수 있습니다."
+          }
+        }
+      }
+    },
+    "Allow Arch the first time you connect." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "처음 연결할 때 Arch를 허용하세요."
+          }
+        }
+      }
+    },
+    "You can also right-click a password field and choose AutoFill ▸ Passwords…" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "암호 입력란을 우클릭하고 자동 완성 ▸ 암호…를 선택해도 됩니다."
+          }
+        }
+      }
+    },
+    "Sign in to Claude Code or Codex, or add an API key." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code나 Codex에 로그인하거나 API 키를 추가하세요."
+          }
+        }
+      }
+    },
+    "After connecting, press %@ twice to start a task." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결 후 %@ 키를 두 번 누르면 작업을 시작합니다."
+          }
+        }
+      }
+    },
+    "No model connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "연결된 모델 없음"
+          }
+        }
+      }
+    },
+    "Model connected" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "모델 연결됨"
+          }
+        }
+      }
+    },
+    "Passwords and passkeys stay in your password manager." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "암호와 패스키는 기존 암호 관리자에 그대로 남습니다."
+          }
+        }
+      }
+    },
+    "Tasks keep running even if the display turns off." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "디스플레이가 꺼져도 작업을 계속합니다."
+          }
+        }
+      }
+    },
+    "Choose a Theme" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테마 선택"
+          }
+        }
+      }
+    },
+    "System follows the appearance of your Mac." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템을 선택하면 Mac의 화면 모드를 따릅니다."
+          }
+        }
+      }
+    },
+    "Light" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "라이트"
+          }
+        }
+      }
+    },
+    "Dark" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다크"
+          }
+        }
+      }
+    },
+    "System" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템"
+          }
+        }
+      }
+    },
+    "Pause background motion" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배경 움직임 일시 정지"
+          }
+        }
+      }
+    },
+    "Resume background motion" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "배경 움직임 재개"
           }
         }
       }

@@ -219,12 +219,9 @@ extension BrowserAgentHost: AgentSidebarHost {
         return true
     }
 
-    /// The key that View ▸ Appearance and Settings write, which the app observes.
-    static let appearanceDefaultsKey = "ARCHAppearance"
-
     public func setAppearance(_ value: String) -> Bool {
-        guard ["system", "light", "dark"].contains(value) else { return false }
-        UserDefaults.standard.set(value, forKey: Self.appearanceDefaultsKey)
+        guard AppearanceSetting(rawValue: value) != nil else { return false }
+        UserDefaults.standard.set(value, forKey: AppearanceSetting.defaultsKey)
         return true
     }
 

@@ -136,11 +136,6 @@ public enum ArchColor {
     public static let idleSymbol = ArchPrimitiveColor.primary35
     /// The bar beside a quote, of the page's text or in an answer: the secondary color at 40%.
     public static let quoteBar = ArchPrimitiveColor.secondary40
-    /// The dot of a step in a row of step dots: the primary color at 70% for the current step and 20% for the others.
-    public static func stepDot(isCurrent: Bool) -> Color {
-        isCurrent ? ArchPrimitiveColor.primary70 : ArchPrimitiveColor.primary20
-    }
-
 
     // MARK: Media
 

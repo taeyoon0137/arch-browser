@@ -1,9 +1,10 @@
-// The onboarding's steps, the movement between them, whether it shows at launch, and the links it gives (`docs/onboarding.md`).
+// The onboarding's steps, the movement between them, and whether it shows at launch (`docs/onboarding.md`).
 import Foundation
 
 /// A page of onboarding, in the order it shows them.
 public enum OnboardingStep: Int, CaseIterable, Sendable {
     case welcome
+    case theme
     case importing
     case passwords
     case agent
@@ -12,6 +13,7 @@ public enum OnboardingStep: Int, CaseIterable, Sendable {
     var symbol: String {
         switch self {
         case .welcome: return "hand.wave"
+        case .theme: return "circle.lefthalf.filled"
         case .importing: return "square.and.arrow.down.on.square"
         case .passwords: return "key"
         case .agent: return "sparkles"
@@ -22,6 +24,7 @@ public enum OnboardingStep: Int, CaseIterable, Sendable {
     var illustrationName: String {
         switch self {
         case .welcome: return "OnboardingWelcome"
+        case .theme: return "OnboardingTheme"
         case .importing: return "OnboardingImport"
         case .passwords: return "OnboardingPasswords"
         case .agent: return "OnboardingAgent"
@@ -77,10 +80,7 @@ public struct OnboardingRecord {
     }
 }
 
-/// The repository's pages that the welcome step links to.
+/// The project link in Settings ▸ About Arch.
 public enum OnboardingLinks {
-    /// The repository, where the user can star Arch.
     public static let repository = URL(string: "https://github.com/taeyoon0137/arch-browser")!
-    /// The repository's issues, where the user reports a problem or asks for a feature.
-    public static let issues = repository.appendingPathComponent("issues")
 }

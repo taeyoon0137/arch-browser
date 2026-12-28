@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor public final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let session: BrowserSession
     private let actions: OnboardingActions
+    private let introduction = OnboardingIntroduction()
     private var window: NSWindow?
     private var model: OnboardingModel?
     /// Models of closed windows whose copies have not finished.
@@ -20,21 +21,23 @@ import SwiftUI
     }
 
     /// Shows onboarding from its first step, or brings its window forward while it shows.
-    public func show() {
+    public func show(introducing: Bool = false) {
         if let window {
+            introduction.finish()
             window.makeKeyAndOrderFront(nil)
             return
         }
         let model = OnboardingModel(session: session, actions: actions)
-        let size = OnboardingMetrics.size
+        let main = session.lastMainWindow?.nsWindow.flatMap { $0.isVisible ? $0 : nil }
+        let size = main?.frame.size ?? OnboardingMetrics.standaloneSize
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-        // As the browser windows do: the content reaches under a clear title bar, the traffic lights float over the rail, and the title shows only in the Window menu.
+        // As the browser windows do: the content reaches under a clear title bar, the traffic lights float over the page, and the title shows only in the Window menu.
         window.title = localized("Welcome to Arch")
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        let host = NSHostingController(rootView: OnboardingView(model: model, window: { [weak window] in window }, finish: { [weak self] in self?.end() }))
+        let host = NSHostingController(rootView: OnboardingView(model: model, introduction: introduction, window: { [weak window] in window }, finish: { [weak self] in self?.end() }))
         // The view fills the card container that holds it, as a browser window's view does, so the hosting controller sets no size of its own on the window.
         host.sizingOptions = []
         // Cards over the window, as the import's summary, need a layer of their own above the SwiftUI content.
@@ -44,9 +47,8 @@ import SwiftUI
         window.delegate = self
         self.window = window
         self.model = model
-        if let main = session.lastMainWindow?.nsWindow, main.isVisible {
-            let frame = main.frame
-            window.setFrameOrigin(NSPoint(x: frame.midX - window.frame.width / 2, y: frame.midY - window.frame.height / 2))
+        if let main {
+            window.setFrame(main.frame, display: false)
             // A child window stays in front of the browser window and moves with it, so a click on the browser window never hides onboarding behind it.
             main.addChildWindow(window, ordered: .above)
             parentCloseObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: main, queue: .main) { [weak self] _ in
@@ -55,12 +57,14 @@ import SwiftUI
         } else {
             window.center()
         }
+        if introducing { introduction.begin(in: window) }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     /// Lets onboarding's window stand alone, as when its browser window closes or onboarding ends.
     private func detachFromParent() {
+        introduction.finish()
         if let parentCloseObserver { NotificationCenter.default.removeObserver(parentCloseObserver) }
         parentCloseObserver = nil
         guard let window, let parent = window.parent else { return }

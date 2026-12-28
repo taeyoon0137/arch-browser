@@ -1,12 +1,12 @@
-// Sound effects: short macOS system sounds for moments the user should notice (docs/features.md, row 42).
-// Arch ships no audio files of its own. Settings ▸ General turns them off, and so does the system's "Play user interface sound effects", whose undocumented preference key Arch reads behind `flags://` (Private APIs).
+// The introduction and agent sounds share the same preference (docs/features.md, row 42).
+// Settings ▸ General turns them off, and so does the system's "Play user interface sound effects", whose undocumented preference key Arch reads behind `flags://` (Private APIs).
 import AppKit
 import ARCHPrivateAPI
 
 public enum SoundEffects {
     /// Settings ▸ General ▸ Play sound effects.
     public static let defaultsKey = "ARCHSoundEffects"
-    /// On, since the sounds play only for moments the user does not see (`AgentSounds`) and the system's setting turns them off as it does other apps' interface sounds.
+    /// The introduction and agent cues share the app’s switch and the system preference.
     public static let enabledByDefault = true
     /// System Settings' "Play user interface sound effects", which the global domain keeps; an absent key leaves it on. The key is undocumented, so Arch reads it only while `flags://` allows `featureID`.
     static let systemInterfaceSoundsKey = "com.apple.sound.uiaudio.enabled"

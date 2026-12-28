@@ -283,6 +283,10 @@ import Terminal
         }
         // The sidebar takes the place of window tabs, so AppKit offers no tab bar or tab menu items.
         NSWindow.allowsAutomaticWindowTabbing = false
+        let isFirstRun = OnboardingRecord().showsAtLaunch(hadSavedSession: hadSavedSession)
+        if isFirstRun, UserDefaults.standard.object(forKey: AppearanceSetting.defaultsKey) == nil {
+            UserDefaults.standard.set(AppearanceSetting.light.rawValue, forKey: AppearanceSetting.defaultsKey)
+        }
         NSApp.appearance = AppearanceSetting.current.appearance
         NSApp.mainMenu = makeMainMenu()
         installUndoCloseShortcut()
@@ -316,12 +320,11 @@ import Terminal
         acceptsRunningLinks = true
         NSApp.activate(ignoringOtherApps: true)
         // The default browser question waits until onboarding ends, so that its sheet does not show beside onboarding's window.
-        let isFirstRun = OnboardingRecord().showsAtLaunch(hadSavedSession: hadSavedSession)
         // New release notes open once after an update, unless links from another app opened at launch, which they would cover; they then wait for a later launch.
         let opensWhatsNew = !opensLaunchLinks && WhatsNewRecord().opensAtLaunch(.bundled, isFirstRun: isFirstRun)
         if isFirstRun {
             onboardingIsFirstRun = true
-            showOnboarding()
+            onboarding.show(introducing: !opensLaunchLinks)
         } else {
             if opensWhatsNew { showWhatsNew() }
             promptForDefaultBrowserIfNeeded()
