@@ -2,6 +2,15 @@
 
 Read for an actual entry. Skip for internal work.
 
+## The reader
+
+The reader already uses Arch, has just updated and sees these notes once. A new profile does not get the page, and setup is behind everyone who does. Before writing, ask what this person will see or do differently from today, and write only that.
+
+- Lead with what they will notice first or need to act on.
+- Leave out instructions for a screen they are already past, such as how to skip the introduction. Give a change to first launch or setup one line at most.
+- Leave out what changes nothing for someone using the app, such as link preview images for the website.
+- Reread the finished entry as this person. Cut every sentence they could skip without missing anything.
+
 ## Voice
 
 The notes announce the release to the people who use Arch. Write each line as news about what this release brings them. Avoid general descriptions of what Arch can do. Name the feature and say whether it was added, was redesigned, or now works differently. Use the same voice in the summary and the body.
@@ -31,7 +40,7 @@ Use the same voice in English. "Arch now introduces what changed after each upda
 
 ## The how-to guide
 
-Give every feature one to three `> ` lines explaining how to start using it.
+A guide is optional. Add one to three `> ` lines only when the reader must turn the feature on or could not find it from the text. Write none for a change that applies by itself, such as a new icon, or for a screen they are already past.
 
 - Show where to find or enable the feature. Use the names shown in the interface and separate levels with ▸, as in Settings ▸ AI ▸ Agent Tasks, View ▸ Developer ▸ Show Developer Tools, or ⌥⌘I.
 - Tell users what to do first. Use imperative verbs such as "Choose", "Press", or "Turn off".
