@@ -284,6 +284,8 @@ struct SidebarSpaceContent: View {
                 }
             }
             .onPreferenceChange(FavoriteBarFramesKey.self) { sidebarDrag.favoriteBarFrames = $0 }
+            // Resolve the page translation once, above the header and the two independently scrolling lists.
+            .geometryGroup()
             .offset(x: -position)
             .frame(width: width, alignment: .leading)
             .frame(maxHeight: .infinity, alignment: .top)
