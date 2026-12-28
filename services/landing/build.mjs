@@ -156,13 +156,14 @@ for (const language of ['en', 'ko']) {
   const change = url => `<a href="${other(url)}" hreflang="${ko ? 'en' : 'ko'}" lang="${ko ? 'en' : 'ko'}" data-language>${ko ? 'English' : '한국어'}</a>`
   const pictured = t('Arch’s logo over a soft pink and violet light')
   const shell = ({ title, share = title, description, url, body, raw, type = 'website', index = true, wait, extra = '' }) => spoken(`<!doctype html>
-  <html lang="${ko ? 'ko' : 'en'}" data-design-theme="light" data-design-gray="neutral">
+  <html lang="${ko ? 'ko' : 'en'}" data-design-gray="neutral">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>${escape(title)}</title>
   <meta name="description" content="${escape(description)}">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   ${index ? `<link rel="canonical" href="${site}${url}">
   <link rel="alternate" hreflang="en" href="${site}${ko ? other(url) : url}">
   <link rel="alternate" hreflang="ko" href="${site}${ko ? url : other(url)}">
