@@ -9,7 +9,7 @@
   "installCommand": "npm ci --ignore-scripts",
   "buildCommand": "python3 -B ../../scripts/build_site.py",
   "outputDirectory": "dist",
-  "ignoreCommand": "git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . ../../scripts/build_site.py ../../scripts/package_guide.py ../../scripts/guide_reader.py ../../resources/assets/arch-logo.svg ../../LICENSE '../../Packages/ARCH/Sources/Browsing/Resources/WhatsNew*' '../../Packages/ARCH/Sources/Browsing/Resources/ko.lproj/WhatsNew*' || exit 1",
+  "ignoreCommand": "git diff --quiet \"$VERCEL_GIT_PREVIOUS_SHA\" HEAD -- . :/scripts/build_site.py ':/scripts/*guide*.py' :/resources/assets/arch-logo.svg :/LICENSE ':/Packages/ARCH/Sources/Browsing/Resources/*WhatsNew*' || exit 1",
   "headers": [
     {
       "source": "/(.*)",
