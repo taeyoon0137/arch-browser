@@ -1,25 +1,29 @@
 <!doctype html>
-<!-- The picture that a shared link shows: the first page of the website without what can be pressed. share/render.sh makes assets/share.png of it.
-     The mark, the title and their distance are those of home.css, three times as large. glow.js paints the light with the colors and strength of the page. -->
-<html lang="en" data-design-theme="light" data-design-gray="neutral">
+<!-- The moving picture that a shared link shows: Arch's logo over the light of the website's first page. share/render.sh makes assets/share.gif of it.
+     #FIRST,COUNT,TOTAL stacks COUNT of the loop's TOTAL frames from FIRST on, one below the other. glow.js paints the light with the colors and strength of the page. Everything that moves it goes around a circle, so the last frame leads into the first. -->
+<html lang="en">
 <meta charset="utf-8">
 <title>Arch share picture</title>
-<link rel="stylesheet" href="../assets/tokens.css">
 <style>
-  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; background: #fff }
-  canvas { position: absolute; inset: 0 }
-  main { position: relative; display: grid; place-content: center; justify-items: center; gap: 72px; height: 100%; font-family: var(--design-font-family); -webkit-font-smoothing: antialiased }
-  img { width: 144px; height: 144px }
-  h1 { margin: 0; color: #171717; font-size: 66px; font-weight: 500; line-height: 1.3 }
+  html, body { margin: 0; background: #fff }
+  div { position: relative; width: 1200px; height: 630px; overflow: hidden }
+  canvas { position: absolute; inset: 0; filter: blur(4px); scale: 1.02 } /* without the grain of glow.js, which a GIF cannot pack */
+  img { position: absolute; inset: 0; margin: auto; height: 264px }
 </style>
-<div><canvas width="1200" height="630"></canvas></div>
-<main>
-  <img src="../../../resources/assets/sym_arch.png" alt="">
-  <h1>Arch. Outlasting.</h1>
-</main>
 <script src="../assets/glow.js"></script>
+<body>
 <script>
-  const width = 1200, height = 630, still = new Float32Array(width * height)
-  paintGlow(document.querySelector('canvas').getContext('2d'), { width, height, dx: still, dy: still, x: width / 2, y: height / 2, time: 0 })
+  const width = 1200, height = 630, [first, count, total] = (location.hash.slice(1) || '0,1,1').split(',').map(Number)
+  const dx = new Float32Array(width * height), dy = new Float32Array(width * height)
+  for (let frame = first; frame < first + count; frame++) {
+    const turn = 2 * Math.PI * frame / total
+    const box = document.body.appendChild(document.createElement('div')), canvas = box.appendChild(document.createElement('canvas'))
+    canvas.width = width
+    canvas.height = height
+    box.appendChild(new Image()).src = '../../../resources/assets/arch-logo.svg'
+    dx.fill(46 * Math.sin(turn))
+    dy.fill(34 * Math.cos(turn))
+    paintGlow(canvas.getContext('2d'), { width, height, dx, dy, x: width / 2 + 190 * Math.sin(turn), y: height / 2 + 70 * Math.sin(2 * turn), time: 5 * Math.cos(turn) })
+  }
 </script>
 </html>
