@@ -57,10 +57,13 @@ const said = {
   "Revision": "판본 ID",
   "Agents": "에이전트",
   "Plugins": "플러그인",
-  "Page not found - Arch": "페이지를 찾을 수 없음 - Arch"
+  "Page not found - Arch": "페이지를 찾을 수 없음 - Arch",
+  "Arch – A sidebar-first browser for the Mac": "Arch – 사이드바 중심의 Mac용 브라우저",
+  "The Arch icon above the words “Arch. Outlasting.” on a soft pink and violet glow": "분홍빛과 보랏빛이 은은하게 번지는 배경 위에 놓인 Arch 아이콘과 “Arch. Outlasting.” 문구"
 }
 const out_ = {} // file: its text
 const asset = path => `/plugins/assets/${path}?v=${stamp(readFileSync(join(here, 'assets', path)))}`
+const picture = readFileSync(join(here, 'assets/share.png')) // what a shared link shows. share/render.sh makes it. A PNG has its width and height at bytes 16 and 20
 
 for (const language of ['en', 'ko']) {
   const ko = language === 'ko', order = chapters[language]
@@ -151,7 +154,8 @@ for (const language of ['en', 'ko']) {
   }).join('')
   const other = url => ko ? url.replace(/^\/ko/, '') || '/' : `/ko${url}` // the same page in the other language
   const change = url => `<a href="${other(url)}" hreflang="${ko ? 'en' : 'ko'}" lang="${ko ? 'en' : 'ko'}" data-language>${ko ? 'English' : '한국어'}</a>`
-  const shell = ({ title, description, url, body, raw, type = 'website', index = true, wait, extra = '' }) => spoken(`<!doctype html>
+  const pictured = t('The Arch icon above the words “Arch. Outlasting.” on a soft pink and violet glow')
+  const shell = ({ title, share = title, description, url, body, raw, type = 'website', index = true, wait, extra = '' }) => spoken(`<!doctype html>
   <html lang="${ko ? 'ko' : 'en'}" data-design-theme="light" data-design-gray="neutral">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -164,12 +168,19 @@ for (const language of ['en', 'ko']) {
   <link rel="alternate" hreflang="ko" href="${site}${ko ? url : other(url)}">
   <link rel="alternate" hreflang="x-default" href="${site}${ko ? other(url) : url}">
   <meta property="og:locale" content="${ko ? 'ko_KR' : 'en_US'}">
-  <meta property="og:title" content="${escape(title)}">
+  <meta property="og:locale:alternate" content="${ko ? 'en_US' : 'ko_KR'}">
+  <meta property="og:title" content="${escape(share)}">
   <meta property="og:description" content="${escape(description)}">
   <meta property="og:type" content="${type}">
   <meta property="og:url" content="${site}${url}">
   <meta property="og:site_name" content="Arch">
-  <meta property="og:image" content="${site}/icon.png">` : '<meta name="robots" content="noindex">'}
+  <meta property="og:image" content="${site}${asset('share.png')}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="${picture.readUInt32BE(16)}">
+  <meta property="og:image:height" content="${picture.readUInt32BE(20)}">
+  <meta property="og:image:alt" content="${escape(pictured)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image:alt" content="${escape(pictured)}">` : '<meta name="robots" content="noindex">'}
   <link rel="icon" href="/icon.png" type="image/png">
   ${raw ? `<link rel="alternate" type="text/markdown" href="${raw}" title="Markdown">\n` : ''}<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto } }</style>
   <link rel="stylesheet" href="${asset('tokens.css')}">
@@ -243,7 +254,7 @@ for (const language of ['en', 'ko']) {
   </div>
   </div>
   </main>`
-  const landing = { title: 'Arch – Arch. Outlasting.', description: summary, url: front }
+  const landing = { title: 'Arch – Arch. Outlasting.', share: t('Arch – A sidebar-first browser for the Mac'), description: summary, url: front }
   out_[`${folder}home.json`] = JSON.stringify({ ...landing, other: other(front), home: spoken(home) })
   out_[`${folder}book.json`] = JSON.stringify({ book: spoken(book(null, '', '')) })
 

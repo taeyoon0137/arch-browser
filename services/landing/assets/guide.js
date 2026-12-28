@@ -423,12 +423,12 @@ SOFTWARE.
   const describe = (url, page) => {
     document.title = page.title
     for (const meta of $$('meta[name="description"], meta[property="og:description"]')) meta.content = page.description
-    $('meta[property="og:title"]').content = page.title
+    $('meta[property="og:title"]').content = page.share ?? page.title
     $('meta[property="og:type"]').content = page.home ? 'website' : 'article'
-    const canonical = $('link[rel="canonical"]')
-    canonical.pathname = url.pathname
+    const canonical = $('link[rel="canonical"]'), at = path => new URL(path, canonical.href).href // a link element has no pathname to set, unlike an anchor
+    canonical.href = at(url.pathname)
     $('meta[property="og:url"]').content = canonical.href
-    for (const link of $$('link[hreflang]')) link.pathname = (link.hreflang === 'ko') === korean ? url.pathname : page.other
+    for (const link of $$('link[hreflang]')) link.href = at((link.hreflang === 'ko') === korean ? url.pathname : page.other)
     $('.foot [data-language]').href = page.other
     $('link[type="text/markdown"]')?.remove()
     if (page.raw) document.head.append(Object.assign(document.createElement('link'), { rel: 'alternate', type: 'text/markdown', title: 'Markdown', href: page.raw }))
