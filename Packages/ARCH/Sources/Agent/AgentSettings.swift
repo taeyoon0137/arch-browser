@@ -68,6 +68,8 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public var handOffPlace = AgentHandOffPlace.agentPanel
     /// Keep Codex's Copy of Agent Conversations: deleting a session then leaves its thread in Codex's folder.
     public var keepsCodexCopy = false
+    /// Allow new agent tasks to load the global instruction file from Codex's home.
+    public var readsCodexInstructions = false
     /// Let In-App Agents Use the Tool's Own MCP Servers: Claude Code sessions also load the servers the user connected to Claude Code, and their calls follow the session's mode: Read Only refuses them, Ask Before Acting asks on a card, and the other modes run them. On until the user turns it off.
     public var inAppAgentsUseToolServers = true
     /// Instructions: the user's text for every in-app task, and texts for pages that a pattern matches (`AgentInstructions.swift`).
@@ -89,7 +91,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, newSessionModel, newSessionEffort, inAppAgentsSearchHistory, keepsCodexCopy, inAppAgentsUseToolServers, instructions, siteInstructions, handOffPlace
+        case allowsOutsideClients, grants, scopedGrants, pluginGrants, configuredPluginGrants, agentsPersonaID, newSessionMode, newSessionTabRange, newSessionModel, newSessionEffort, inAppAgentsSearchHistory, keepsCodexCopy, readsCodexInstructions, inAppAgentsUseToolServers, instructions, siteInstructions, handOffPlace
         case outsideApprovalMinutes, inAppApprovalMinutes, callAnswerSeconds, toolServerStartSeconds, grantsAskForTouchID, keepsMacAwake
         case hasNewSessionModeDefault, hasNewSessionTabRangeDefault, hasNewSessionEffortDefault
     }
@@ -113,6 +115,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         hasNewSessionEffortDefault = try container.decodeIfPresent(Bool.self, forKey: .hasNewSessionEffortDefault) ?? container.contains(.newSessionEffort)
         inAppAgentsSearchHistory = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsSearchHistory) ?? false
         keepsCodexCopy = try container.decodeIfPresent(Bool.self, forKey: .keepsCodexCopy) ?? false
+        readsCodexInstructions = try container.decodeIfPresent(Bool.self, forKey: .readsCodexInstructions) ?? false
         handOffPlace = (try? container.decodeIfPresent(AgentHandOffPlace.self, forKey: .handOffPlace)) ?? .agentPanel
         inAppAgentsUseToolServers = try container.decodeIfPresent(Bool.self, forKey: .inAppAgentsUseToolServers) ?? true
         instructions = try container.decodeIfPresent(String.self, forKey: .instructions) ?? ""
@@ -142,6 +145,7 @@ public struct AgentSettings: Codable, Equatable, Sendable {
         try container.encode(hasNewSessionEffortDefault, forKey: .hasNewSessionEffortDefault)
         try container.encode(inAppAgentsSearchHistory, forKey: .inAppAgentsSearchHistory)
         try container.encode(keepsCodexCopy, forKey: .keepsCodexCopy)
+        try container.encode(readsCodexInstructions, forKey: .readsCodexInstructions)
         try container.encode(handOffPlace, forKey: .handOffPlace)
         try container.encode(inAppAgentsUseToolServers, forKey: .inAppAgentsUseToolServers)
         try container.encode(instructions, forKey: .instructions)

@@ -45,6 +45,11 @@ struct AgentTasksGroups: View {
                     Text(localized("Codex\u{2019}s copy includes pages the agent read. Arch deletes that copy with the session unless this is on."))
                 }
                 .settingsAnchor("agentTasks.codexCopy")
+                Toggle(isOn: Binding(get: { service.settings.readsCodexInstructions }, set: service.setReadsCodexInstructions)) {
+                    Text(localized("Let Codex Read Your Personal Instructions"))
+                    Text(localized("New agent tasks can include your global AGENTS.md or AGENTS.override.md in the prompt sent to Codex."))
+                }
+                .settingsAnchor("agentTasks.codexInstructions")
                 Toggle(isOn: Binding(get: { service.settings.inAppAgentsUseToolServers }, set: service.setInAppAgentsUseToolServers)) {
                     Text(localized("Let Agents Use Claude Code\u{2019}s Connected Apps"))
                     Text(localized("Connected apps become available when a new Claude Code session or process starts. Their calls follow the session\u{2019}s mode."))

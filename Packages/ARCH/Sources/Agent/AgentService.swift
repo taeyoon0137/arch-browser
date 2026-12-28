@@ -1411,6 +1411,7 @@ import Foundation
                                        startupTimeoutSeconds: settings.toolServerStartSeconds)
         var request = AIAgentSessionRequest(model: session.requestedModel, instructions: sessionInstructions(for: session), toolServer: server, id: session.id, folder: folder, effort: session.effort, skills: skills)
         request.usesToolServers = settings.inAppAgentsUseToolServers
+        request.readsCodexInstructions = canChangeSettings && settings.readsCodexInstructions
         var runner = try dependencies.startRunner(request)
         if var commandLine = runner as? any AgentCommandLineRunning {
             commandLine.toolPermission = { [weak self, weak session] permission in
@@ -1793,6 +1794,12 @@ import Foundation
     public func setSiteInstructions(_ rules: [AgentSiteInstruction]) {
         guard canChangeSettings else { return }
         settings.siteInstructions = rules
+        save()
+    }
+
+    public func setReadsCodexInstructions(_ isOn: Bool) {
+        guard canChangeSettings else { return }
+        settings.readsCodexInstructions = isOn
         save()
     }
 

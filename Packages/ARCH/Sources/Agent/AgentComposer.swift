@@ -345,9 +345,6 @@ public struct AgentComposer: View {
                 Text(localized("The selected model is no longer available. Choose another model to continue."))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            if let warning = codexInstructionsWarning {
-                Text(warning).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
             VStack(alignment: .leading, spacing: 10) {
                 attachment
                 AgentDraftAttachments(attachments: $context.attachments)
@@ -532,21 +529,6 @@ public struct AgentComposer: View {
             self.model = model
             self.tool = tool
         }
-    }
-
-    /// Codex adds a non-empty `AGENTS.md` (or `AGENTS.override.md`) in its home folder to every turn, which no argument keeps out.
-    private var codexInstructionsWarning: String? {
-        guard let selectedModel, let provider = settings.providers.first(where: { $0.id == selectedModel.provider }),
-              case .commandLine(let tool) = provider.kind, tool.agent == .codex else { return nil }
-        let home = tool.environment["CODEX_HOME"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex", isDirectory: true)
-        for name in ["AGENTS.override.md", "AGENTS.md"] {
-            let file = home.appendingPathComponent(name)
-            if let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber, size.intValue > 0 {
-                return localized("Codex adds your own instructions from \(file.path) to Arch\u{2019}s sessions. Arch\u{2019}s rules apply whatever the model was told.")
-            }
-        }
-        return nil
     }
 
     /// Starts a session with the selected task and attachments, leaving errors in the draft.
