@@ -88,7 +88,7 @@ struct OnboardingView: View {
             }
         }
         .background {
-            SetupGlow(step: model.flow.step, centered: introduction.phase == .center, pointer: pointer, paused: backgroundPaused)
+            SetupGlow(step: model.flow.step, pointer: pointer, paused: backgroundPaused)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .ignoresSafeArea()
@@ -211,20 +211,19 @@ struct OnboardingView: View {
         let phase = introduction.phase
         return VStack(spacing: 28) {
             WelcomeMark()
-            if phase != .center {
-                VStack(spacing: 10) {
-                    stepTitle(localized("Welcome to Arch"))
-                        .opacity(phase == .rise ? 0 : 1)
-                    Text(localized("Start fresh or bring your bookmarks and history."))
-                        .font(.system(size: OnboardingMetrics.bodySize))
-                        .foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
-                        .opacity(phase == .detail || phase == .ready ? 1 : 0)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    introduction.markMiddle = CGPoint(x: frame.midX, y: frame.midY)
                 }
-                .transition(.identity)
-                navigationButtons
-                    .opacity(phase == .ready ? 1 : 0)
-                    .transition(.identity)
+            VStack(spacing: 10) {
+                stepTitle(localized("Welcome to Arch"))
+                    .opacity(phase == .hidden ? 0 : 1)
+                Text(localized("Start fresh or bring your bookmarks and history."))
+                    .font(.system(size: OnboardingMetrics.bodySize))
+                    .foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
+                    .opacity(phase == .detail || phase == .ready ? 1 : 0)
             }
+            navigationButtons
+                .opacity(phase == .ready ? 1 : 0)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
