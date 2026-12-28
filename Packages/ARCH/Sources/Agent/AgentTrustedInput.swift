@@ -295,16 +295,16 @@ extension AgentToolHost {
         showPointer(on: tabID, at: point, in: viewport, kind: kind)
     }
 
-    /// Shows the agent's cursor at a point of the page, in CSS pixels of the main frame's layout viewport, mapped through the visual viewport; without one, the layout viewport's own points (`AgentActingState.point(on:at:kind:travel:)`).
+    /// Shows the agent's cursor at a point of the page, in CSS pixels of the main frame's layout viewport, mapped through the visual viewport; without one, the layout viewport's own points (`AgentActingState.point(on:ownerID:at:kind:travel:)`).
     func showPointer(on tabID: UUID, at point: AgentPoint, in viewport: AgentVisualViewport?, kind: AgentActingState.Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
         let viewport = viewport ?? AgentVisualViewport(left: 0, top: 0, scale: 1, w: 0, h: 0)
-        acting?.point(on: tabID, at: Self.viewPoint(point, in: viewport, zoomFactor: 1), kind: kind, travel: travel)
+        acting?.point(on: tabID, ownerID: actingOwnerID, at: Self.viewPoint(point, in: viewport, zoomFactor: 1), kind: kind, travel: travel)
     }
 
     /// Shows the agent's cursor at a point of the page's view at `zoomFactor`, as trusted input sends it.
     private func showPointer(on tabID: UUID, atView point: CGPoint, zoomFactor: Double, kind: AgentActingState.Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
         guard zoomFactor > 0 else { return }
-        acting?.point(on: tabID, at: CGPoint(x: point.x / zoomFactor, y: point.y / zoomFactor), kind: kind, travel: travel)
+        acting?.point(on: tabID, ownerID: actingOwnerID, at: CGPoint(x: point.x / zoomFactor, y: point.y / zoomFactor), kind: kind, travel: travel)
     }
 
     /// How long a glide's moves take in all.

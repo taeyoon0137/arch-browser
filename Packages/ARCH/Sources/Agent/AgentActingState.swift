@@ -3,6 +3,11 @@ import Combine
 import CoreGraphics
 import Foundation
 
+/// The colors that tell agents apart while they use tabs, in an order that keeps neighbors easy to distinguish. `Browsing` draws them with the tints a Space can take.
+public enum AgentColor: Int, CaseIterable, Sendable {
+    case blue, orange, purple, green, pink, teal
+}
+
 /// The tabs agents are using now, shared by every tool transport and both engines.
 @MainActor public final class AgentActingState: ObservableObject {
     @Published public private(set) var tabIDs: Set<UUID> = []
@@ -11,6 +16,7 @@ import Foundation
     public struct Actor: Identifiable, Equatable {
         public let id: UUID
         public let name: String
+        public let color: AgentColor
     }
 
     public func actors(on tabID: UUID) -> [Actor] { actorsByTab[tabID] ?? [] }
@@ -35,6 +41,8 @@ import Foundation
         /// The point in the page's view, in points from its top-left corner at a zoom factor of 1: `(x - visualViewport.offsetLeft) * visualViewport.scale` for a CSS point of the layout viewport, and likewise for `y`. The overlay multiplies it by the page's zoom factor (`EngineInput`).
         public let point: CGPoint
         public let kind: Kind
+        /// The color of the agent that sent it.
+        public let color: AgentColor
         /// How long the pointer takes to get there, as the real pointer's glide or a drag's moves do.
         public let travel: TimeInterval
         /// Counts the tab's pointer actions, so that a second click at the same point is a change too.
@@ -48,10 +56,24 @@ import Foundation
     private var pointerSerial = 0
 
     /// Records where an agent's input in a tab goes, right when it goes; ignored for a tab no agent uses now, so that a late action cannot bring the cursor back. Cleared with the tab's last activity.
-    func point(on tabID: UUID, at point: CGPoint, kind: Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
-        guard tabIDs.contains(tabID), point.x.isFinite, point.y.isFinite else { return }
+    func point(on tabID: UUID, ownerID: UUID?, at point: CGPoint, kind: Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
+        guard let ownerID, tabIDs.contains(tabID), point.x.isFinite, point.y.isFinite else { return }
         pointerSerial += 1
-        pointersByTab[tabID] = Pointer(point: point, kind: kind, travel: max(0, travel), serial: pointerSerial)
+        pointersByTab[tabID] = Pointer(point: point, kind: kind, color: color(of: ownerID), travel: max(0, travel), serial: pointerSerial)
+    }
+
+    /// By owner: its color, which it keeps while Arch runs.
+    private var colors: [UUID: AgentColor] = [:]
+
+    /// The owner's color. A new owner takes one that the fewest others have, looking from a place its ID sets, so that agents differ as long as the colors last and an agent tends to get the same one again.
+    private func color(of ownerID: UUID) -> AgentColor {
+        if let color = colors[ownerID] { return color }
+        let all = AgentColor.allCases
+        let first = withUnsafeBytes(of: ownerID.uuid) { $0.reduce(0) { $0 + Int($1) } } % all.count
+        let uses = Dictionary(colors.values.map { ($0, 1) }, uniquingKeysWith: +)
+        let color = (all[first...] + all[..<first]).min { uses[$0, default: 0] < uses[$1, default: 0] } ?? .blue
+        colors[ownerID] = color
+        return color
     }
 
     private struct Activity {
@@ -147,12 +169,13 @@ import Foundation
         let tabs = Set(activities.values.map(\.tabID))
         var owners: [UUID: [UUID: Actor]] = [:]
         for activity in activities.values {
-            owners[activity.tabID, default: [:]][activity.ownerID] = Actor(id: activity.ownerID, name: activity.name)
+            owners[activity.tabID, default: [:]][activity.ownerID] = Actor(id: activity.ownerID, name: activity.name, color: color(of: activity.ownerID))
         }
         let actors = owners.mapValues { $0.values.sorted { $0.id.uuidString < $1.id.uuidString } }
         if actors != actorsByTab { actorsByTab = actors }
         if tabs != tabIDs { tabIDs = tabs }
-        let pointers = pointersByTab.filter { tabs.contains($0.key) }
+        // A cursor goes with its agent, also while another agent stays on the tab.
+        let pointers = pointersByTab.filter { tab, pointer in actors[tab]?.contains { $0.color == pointer.color } ?? false }
         if pointers.count != pointersByTab.count { pointersByTab = pointers }
         expiryTask?.cancel()
         expiryTask = nil

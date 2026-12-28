@@ -2,16 +2,17 @@ import Agent
 import Controls
 import SwiftUI
 
-/// The agent's cursor over a pane's page: an arrow in the space's tint whose tip sits where the agent's last pointer action in the tab went (`AgentActingState.Pointer`), at the page's zoom. It grows in at its first point and glides from point to point as long as the real pointer's glide or drag takes, leaving a short faint trail. When it reaches a click or a drag's start it presses: the arrow shrinks a little into its tip, and lets go with a spring, a click a moment later and a drag at its end, while the page's glow ripples from the point at each (`AgentActingGlow`). A drag draws a ribbon of the tint behind the arrow along its path, strongest at the arrow and fading behind it. The cursor shrinks back into its tip when no agent uses the tab any more. Reduce Motion moves it at once and shows none of these effects. It never takes input.
+/// The agent's cursor over a pane's page: the shape of Arch's logo as an arrow in the agent's color over a shadow of the same color, whose tip sits where the agent's last pointer action in the tab went (`AgentActingState.Pointer`), at the page's zoom. It grows in at its first point and glides from point to point as long as the real pointer's glide or drag takes, leaving a short faint trail. When it reaches a click or a drag's start it presses: the arrow shrinks a little into its tip, and lets go with a spring, a click a moment later and a drag at its end, while the page's glow ripples from the point at each (`AgentActingGlow`). A drag draws a ribbon of that color behind the arrow along its path, strongest at the arrow and fading behind it. The cursor shrinks back into its tip when no agent uses the tab any more. Reduce Motion moves it at once and shows none of these effects. It never takes input.
 struct AgentActingCursor: View {
     @ObservedObject var acting: AgentActingState
     let tabID: UUID
     /// The page's zoom factor now, which maps the pointer's points at a zoom of 1 to the view; read as the cursor draws, so that a zoom since the last action counts at the next one.
     let zoomFactor: () -> Double
-    @Environment(\.spaceTheme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Where the cursor's tip is or is gliding to, at a zoom of 1; nil while it is gone.
     @State private var position: CGPoint?
+    /// The color of the agent that acted last, which the cursor keeps as it shrinks away.
+    @State private var color = Color.clear
     /// How far the cursor has grown out of its tip, 0 to 1.
     @State private var size: CGFloat = 0
     /// The arrow's scale while it presses, 1 when it does not.
@@ -32,16 +33,19 @@ struct AgentActingCursor: View {
             ZStack(alignment: .topLeading) {
                 if !trails.isEmpty {
                     Canvas { canvas, _ in
-                        for trail in trails { trail.draw(in: &canvas, at: context.date, zoom: zoom, color: theme.tint) }
+                        for trail in trails { trail.draw(in: &canvas, at: context.date, zoom: zoom) }
                     }
                 }
                 if let position {
                     let tip = glide.map { $0.point(at: context.date) } ?? position
                     AgentCursorArrow()
-                        .fill(theme.tint)
-                        .overlay(AgentCursorArrow().stroke(ArchColor.pointerEdge, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round)))
+                        .fill(color)
+                        // Half of the line lies behind the fill, so the edge adds 1.5 points around the shape and takes nothing from it.
+                        .background(AgentCursorArrow().stroke(ArchColor.pointerEdge, style: StrokeStyle(lineWidth: 3, lineJoin: .round)))
                         .frame(width: AgentCursorArrow.size.width, height: AgentCursorArrow.size.height)
-                        .archShadow(.soft)
+                        // One shadow for the whole mark, so that the fill casts none on its edge.
+                        .compositingGroup()
+                        .shadow(color: color.opacity(0.5), radius: 3, y: 1)
                         .scaleEffect(size * press, anchor: .topLeading)
                         .offset(x: tip.x * zoom, y: tip.y * zoom)
                 }
@@ -72,6 +76,7 @@ struct AgentActingCursor: View {
             }
             return
         }
+        color = pointer.color.color
         // A glide cut short starts the next one where the arrow is now.
         let previous = size > 0 ? (glide.map { $0.point(at: .now) } ?? position) : nil
         let wasDragging = presses.isDragging
@@ -84,7 +89,7 @@ struct AgentActingCursor: View {
             position = pointer.point
             // Eased in and out over exactly the travel, as the real drag's moves go, so that a press or a release lands as the arrow arrives.
             if animates, hypot(previous.x - pointer.point.x, previous.y - pointer.point.y) > 1 {
-                let trail = AgentCursorTrail(id: pointer.serial, start: .now, from: previous, to: pointer.point, travel: max(pointer.travel, 0.12), isDrag: wasDragging && pointer.kind == .drag)
+                let trail = AgentCursorTrail(id: pointer.serial, start: .now, from: previous, to: pointer.point, travel: max(pointer.travel, 0.12), color: pointer.color.color, isDrag: wasDragging && pointer.kind == .drag)
                 glide = trail
                 if hypot(previous.x - pointer.point.x, previous.y - pointer.point.y) > 6 { add(trail) }
                 Task { @MainActor in
@@ -160,13 +165,14 @@ struct AgentPointerPresses: Equatable {
     }
 }
 
-/// A glide of the cursor from where it was toward a new point, eased in and out over its travel by the clock, and the faint trail of the tint behind it: a drag's is a wide soft ribbon, a glide's a short thin streak. The trail's head is the arrow's tip, and its tail follows a moment later, so that it ends at the point.
+/// A glide of the cursor from where it was toward a new point, eased in and out over its travel by the clock, and the faint trail of the agent's color behind it: a drag's is a wide soft ribbon, a glide's a short thin streak. The trail's head is the arrow's tip, and its tail follows a moment later, so that it ends at the point.
 private struct AgentCursorTrail: Identifiable {
     let id: Int
     let start: Date
     let from: CGPoint
     let to: CGPoint
     let travel: TimeInterval
+    let color: Color
     let isDrag: Bool
 
     /// How far the tail lags behind the head, in seconds.
@@ -193,7 +199,7 @@ private struct AgentCursorTrail: Identifiable {
     /// Where the arrow's tip is at `date`, at a zoom of 1.
     func point(at date: Date) -> CGPoint { point(along: along(date.timeIntervalSince(start))) }
 
-    func draw(in context: inout GraphicsContext, at date: Date, zoom: CGFloat, color: Color) {
+    func draw(in context: inout GraphicsContext, at date: Date, zoom: CGFloat) {
         let elapsed = date.timeIntervalSince(start)
         guard elapsed >= 0, elapsed < duration else { return }
         let head = along(elapsed), tail = along(elapsed - lag)
@@ -212,22 +218,33 @@ private struct AgentCursorTrail: Identifiable {
     }
 }
 
-/// The cursor's arrow, its tip at the top-leading corner of its frame.
+/// The cursor's arrow: the shape of Arch's logo, turned so that its left side stands upright and its tip sits in the top-leading corner of its frame, as a pointer's does. Its size leaves room for the edge drawn around it.
 private struct AgentCursorArrow: Shape {
-    static let size = CGSize(width: 13, height: 20)
+    static let size = CGSize(width: 14.5, height: 18)
+
+    /// The logo in its own measures, centered on x = 0: three corners of one radius joined by two straight sides and a base that curves inward.
+    private static let corner: CGFloat = 40
+    private static let tip = CGPoint(x: 0, y: 40)
+    private static let foot = CGPoint(x: 128.19, y: 320.78)
+    private static let baseCenter = CGPoint(x: 0, y: 545.44)
+    /// The base meets each foot without a corner, which takes exactly what the foot leaves of the distance between their centers.
+    private static let baseRadius = hypot(foot.x - baseCenter.x, foot.y - baseCenter.y) - corner
 
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / Self.size.width, sy = rect.height / Self.size.height
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy) }
-        var path = Path()
-        path.move(to: p(0, 0))
-        path.addLine(to: p(0, 16.5))
-        path.addLine(to: p(4, 12.8))
-        path.addLine(to: p(6.8, 19.2))
-        path.addLine(to: p(9.4, 18))
-        path.addLine(to: p(6.7, 11.8))
-        path.addLine(to: p(12, 11.8))
-        path.closeSubpath()
-        return path
+        let foot = Self.foot, leftFoot = CGPoint(x: -foot.x, y: foot.y)
+        // The angle between a side and the upright, and the one at which a foot meets the base.
+        let side = Angle(radians: atan2(foot.x, foot.y - Self.tip.y))
+        let base = Angle(radians: atan2(Self.baseCenter.y - foot.y, foot.x))
+        let half = Angle(degrees: 180)
+        var logo = Path()
+        logo.addArc(center: Self.tip, radius: Self.corner, startAngle: half + side, endAngle: half + half - side, clockwise: false)
+        logo.addArc(center: foot, radius: Self.corner, startAngle: .zero - side, endAngle: half - base, clockwise: false)
+        logo.addArc(center: Self.baseCenter, radius: Self.baseRadius, startAngle: .zero - base, endAngle: base - half, clockwise: true)
+        logo.addArc(center: leftFoot, radius: Self.corner, startAngle: base, endAngle: half + side, clockwise: false)
+        logo.closeSubpath()
+        let turned = logo.applying(CGAffineTransform(rotationAngle: -side.radians))
+        let bounds = turned.boundingRect
+        let scale = min(rect.width / bounds.width, rect.height / bounds.height)
+        return turned.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY).scaledBy(x: scale, y: scale).translatedBy(x: -bounds.minX, y: -bounds.minY))
     }
 }
