@@ -1,5 +1,5 @@
-// Arch's internal pages open by address: `flags://` shows the private API flags, and `whats-new://` Arch Changes, the bundled release notes (`WhatsNewNotes`).
-// Each is a page of the tab that shows it, like any other page: an HTML file in this module's resources (`Resources/InternalPage-<name>.html`) that the tab's engine loads, with the style sheet and the page script beside it (`InternalPage.css`, `InternalPage.js`), and the app gives the script what the page shows (`InternalPageBridge`).
+// Arch's internal pages open by address: `flags://` shows the private API flags, and `whats-new://` Arch Changes, the release notes on the Arch website.
+// Flags and previously saved local notes use an HTML file in this module's resources (`Resources/InternalPage-<name>.html`) that the tab's engine loads, with the style sheet and the page script beside it (`InternalPage.css`, `InternalPage.js`), and the app gives the script what the page shows (`InternalPageBridge`).
 // The address pill, the window's title, the small window, the palette, and the tab's row name the page by its address, title, and symbol, never by its file.
 import Controls
 import Foundation
@@ -59,6 +59,16 @@ public enum InternalPage: CaseIterable {
 
     /// The page's file in this copy of the app, which a tab loads to show the page. SwiftPM puts the module's resources side by side at the top of its resource bundle, so the page reaches its style sheet by its name alone.
     public var url: URL { Self.files[resourceName]! }
+
+    /// Keep website navigation separate from the local files trusted by InternalPageBridge.
+    var destination: URL {
+        switch self {
+        case .flags: return url
+        case .whatsNew:
+            let korean = Bundle.module.preferredLocalizations.first == "ko"
+            return URL(string: korean ? "https://arch.taeyoon.xyz/ko/changes/" : "https://arch.taeyoon.xyz/changes/")!
+        }
+    }
 
     /// Each page's file by its resource name, found once, as the files do not move while Arch runs: tab rows and the address pill ask for them often.
     private static let files: [String: URL] = Dictionary(uniqueKeysWithValues: allCases.map(\.resourceName).map { name in

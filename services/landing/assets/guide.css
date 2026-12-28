@@ -17,7 +17,7 @@ html:not(.scripting) .scripted { display: none !important }
 
 /* ---------- The first page ---------- */
 
-/* The name, About and GitHub are one line of text in one size. */
+/* The site name and navigation share a baseline and type size. */
 .site { display: flex; flex-flow: row nowrap; align-items: center; gap: 0; container-type: inline-size; justify-content: space-between; width: 100%; max-width: var(--frame, 100%); margin-inline: auto; padding: max(var(--design-space-3), env(safe-area-inset-top)) var(--edge) 0; font: var(--design-type-label) }
 .site nav { display: flex; margin-inline-start: auto; gap: var(--design-gap-item) }
 .site a { position: relative; display: inline-flex; align-items: center; min-height: var(--design-size-control); color: var(--design-muted); text-decoration: none; text-underline-offset: .2em; transition: color var(--design-motion-fade) }
@@ -208,8 +208,8 @@ body:has(> .home) { display: flex; flex-direction: column; min-height: 100dvh }
 body > .home { width: 100%; flex: 1 0 auto }
 .foot { width: 100%; max-width: var(--frame, 100%); margin-inline: auto; padding: 0 var(--edge) max(var(--design-space-5), env(safe-area-inset-bottom)) }
 /* On a phone the bar keeps the two that people need most, and the button at its end has the others. */
-@container (width >= 38rem) { .site .others { display: none } }
-@container (width < 38rem) { .site .wide { display: none } .site nav { align-items: center; gap: 0; margin-inline-end: -14px } } /* the dots end where the text below ends */
+@container (width >= 30rem) { .site .others { display: none } }
+@container (width < 30rem) { .site .wide { display: none } .site nav { align-items: center; gap: 0; margin-inline-end: -14px } } /* the dots end where the text below ends */
 @container (width < 23rem) { .site nav > [data-guides] { display: none } }
 @container (width >= 23rem) { .site > [popover] > [data-guides] { display: none } }
 .site > [popover] { width: 12rem; inset-inline: auto max(8px, anchor(end)); transform-origin: 100% 0 }

@@ -1,0 +1,121 @@
+/* Arch Changes on the website: the timeline of whats-new:// in the app. The measures are those of InternalPage.css there, in rem so they follow the reader's text size. The colors are the variables of tokens.css. */
+
+.changes {
+  --ends: 4rem;
+  --page: 46.5rem; /* 132 for the dates, 32 between and 580 for the notes, as in the app */
+  --dates: 8.25rem;
+  --measure: 35rem;
+  --round: 12px;
+  --rail: var(--design-line);
+  --pale: var(--design-gray-15);
+  --days: 7.5rem;
+  --versions: 5.5rem;
+  --dot-top: calc(1.4375rem - 8px); /* the dot sits 1px above the baseline of the version number, which is 23px below the top of the day */
+  --type-text: .9375rem/1.5rem var(--design-font-family);
+  --type-line: .875rem/1.3125rem var(--design-font-family);
+  --type-date: 500 .8125rem/1rem var(--design-font-family);
+  --type-small: .6875rem/.8125rem var(--design-font-family);
+  display: block;
+}
+.changes :is(h1, h2, h3, h4, p, figcaption) { margin: 0; text-box: normal }
+.changes h1 { display: flex; align-items: baseline; gap: .5rem; font: 700 1.875rem/1.2 var(--design-font-family); letter-spacing: -.5px }
+.changes h1::after { content: ""; flex: none; width: 1.5625rem; height: 1.6875rem; translate: 0 2px; background: #ff8d28; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 25 27'%3E%3Cpath d='M10 5c.8 6.4 3 9.2 9.5 10-6.5.8-8.7 3.6-9.5 10-.8-6.4-3-9.2-9.5-10C7 14.2 9.2 11.4 10 5zM20 1.5c.4 2.9 1.5 4 4.5 4.5-3 .5-4.1 1.6-4.5 4.5-.4-2.9-1.5-4-4.5-4.5 3-.5 4.1-1.6 4.5-4.5zM20 19.5c.3 2.3 1.2 3.2 3.5 3.5-2.3.3-3.2 1.2-3.5 3.5-.3-2.3-1.2-3.2-3.5-3.5 2.3-.3 3.2-1.2 3.5-3.5z'/%3E%3C/svg%3E") center / contain no-repeat }
+
+/* ---------- The days ---------- */
+
+.timeline { margin-block-start: 2.5rem }
+.changes .day { position: relative; display: flex; flex-direction: row; align-items: baseline; gap: 2rem; padding-block-end: var(--days) }
+.changes .day:last-child { padding-block-end: 0 }
+.day-date { flex: none; display: flex; align-items: baseline; gap: 10px; width: var(--dates); color: var(--design-muted); font: var(--type-date); font-variant-numeric: tabular-nums }
+.day-date::before { content: ""; flex: none; position: relative; top: -1px; width: 7px; height: 7px; border-radius: 50%; background: var(--design-muted) }
+/* From 5px under this dot to 5px above the next one, which lies as deep in its day. */
+.day::before { content: ""; position: absolute; inset: calc(var(--dot-top) + 12px) auto calc(5px - var(--dot-top)) 3px; width: 1px; background: var(--rail); pointer-events: none }
+.day:last-child::before { inset-block-end: 0 }
+.day-versions { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--versions) }
+
+/* ---------- A version ---------- */
+
+.changes .version { display: flex; flex-direction: column; gap: 2.5rem }
+.changes h2 { margin-block-end: -.75rem; font: 700 1.5rem/1.8125rem var(--design-font-family); letter-spacing: -.4px }
+.changes h2 a { text-decoration: none }
+.changes h2 a::after { content: "#" / ""; margin-inline-start: .3em; color: var(--design-control); font-weight: var(--design-font-weight-regular); opacity: 0; transition: opacity var(--design-motion-fade) } /* the sign of a link to a section, as .here in the guide */
+.changes h2 a:focus-visible::after { opacity: 1 }
+@media (hover: hover) { .changes h2:hover a::after { opacity: 1 } }
+
+.changes .note-name { color: var(--design-muted); font: 600 var(--type-small); letter-spacing: .6px; text-transform: uppercase }
+.changes .note-box { display: flex; flex-direction: column; gap: .5rem; padding: 1rem; border-radius: var(--round); background: var(--design-fill) }
+.changes ul { display: flex; flex-direction: column; gap: .5rem; margin: 0; padding: 0; list-style: none }
+.changes li { position: relative; padding-inline-start: 1rem }
+.changes li::before { content: "•" / ""; position: absolute; inset-inline-start: 0; color: var(--design-control) }
+
+.changes .sum { margin-block: -.75rem; font: var(--type-line) }
+.changes .sum h3 { display: flex; align-items: center; gap: .5rem }
+.changes .sum h3::before { content: ""; flex: none; width: .75rem; height: .625rem; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 10' fill='none' stroke='%23000' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M.7 1h10.6M.7 3.7h6.6M.7 6.3h10.6M.7 9h6.6'/%3E%3C/svg%3E") center / contain no-repeat }
+
+.changes .item { display: flex; flex-direction: column; gap: .875rem }
+.changes .item > h3 { font: 600 1.125rem/1.375rem var(--design-font-family); letter-spacing: -.2px }
+.changes .item > p { max-width: var(--measure); font: var(--type-text) }
+.changes figure { gap: .5rem; padding-block: .25rem }
+.changes img { display: block; width: 100%; height: auto; border-radius: var(--round) }
+.changes figcaption { max-width: none; color: var(--pale); font: var(--type-small) }
+.changes .note-guide { margin-block-start: .25rem; font: var(--type-line) }
+.changes .note-guide p { max-width: none }
+
+/* ---------- The fixes ---------- */
+
+/* A quiet button. Its words start where the paragraphs do and say what a press does. */
+.fixes > summary { display: flex; align-items: center; gap: .5rem; width: fit-content; min-height: 1.75rem; margin-inline-start: -.75rem; padding-inline: .75rem; border-radius: 8px; color: var(--design-muted); font: 500 .8125rem/1.125rem var(--design-font-family); list-style: none; cursor: default; user-select: none; -webkit-user-select: none; touch-action: manipulation }
+.fixes > summary::-webkit-details-marker { display: none }
+.fixes > summary::after { content: ""; flex: none; width: .4375rem; height: .625rem; background: currentColor; mask: var(--glyph-go) center / contain no-repeat; transition: rotate .2s ease }
+.fixes[open]:not(.closing) > summary::after { rotate: 90deg }
+.fixes:is(:not([open]), .closing) .hide, .fixes[open]:not(.closing) .show, .fixes .note-name { display: none }
+@media (hover: hover) { .fixes > summary:hover { background: var(--design-hover); color: var(--design-text) } }
+.fixes > summary:active { background: var(--design-chosen) }
+.fixes-body { overflow: hidden }
+.changes .fixes ul { margin-block-start: .625rem; padding-block-start: .75rem; border-block-start: 1px solid var(--rail) }
+.changes .fixes li { max-width: var(--measure); font: var(--type-text) }
+
+/* ---------- Fingers and phones ---------- */
+
+/* Held closer or pressed by a finger, the small sizes go up and keep their order. */
+@media (pointer: coarse), (width < 40rem) {
+  .changes { --type-text: 1rem/1.625rem var(--design-font-family); --type-line: .9375rem/1.4375rem var(--design-font-family); --type-date: 500 .875rem/1.25rem var(--design-font-family); --type-small: .75rem/1rem var(--design-font-family) }
+  .fixes > summary { min-height: var(--design-size-control); margin-block: -.5rem; font-size: .9375rem }
+}
+/* The dates leave their column and stand above their versions. The dots and the line stay on the left, so what belongs to a day still hangs from its date. */
+@media (width < 40rem) {
+  .changes { --ends: var(--design-space-7); --days: 5rem; --versions: 4rem; --gutter: 1.375rem; --dot-top: calc(.9375rem - 8px) }
+  .timeline { margin-block-start: var(--design-space-6) }
+  .changes .day { display: block; padding-inline-start: var(--gutter) }
+  .day-date { gap: calc(var(--gutter) - 7px); width: auto; margin: 0 0 .75rem calc(-1 * var(--gutter)) }
+}
+
+/* ---------- Coming into view ---------- */
+
+/* The blocks settle one after another, as in the app. changes.js sets .revealing, so without it everything is there from the start. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  .revealing .changes :is(.day-date, .version > *) { transition: opacity .45s, filter .45s, transform .45s; transition-timing-function: cubic-bezier(.22, 1, .36, 1); transition-delay: var(--wait, 0ms) }
+  .revealing .changes :is(.day-date, .version > *):not(.shown) { opacity: 0; filter: blur(8px); transform: translateY(12px); transition: none }
+  .revealing .day::before { transition: opacity .45s cubic-bezier(.22, 1, .36, 1) var(--wait, 0ms) }
+  .revealing .day:has(> .day-date:not(.shown))::before { opacity: 0; transition: none }
+}
+@media (prefers-reduced-motion: reduce) { .fixes > summary::after { transition: none } }
+
+/* ---------- Contrast and paper ---------- */
+
+@media (prefers-contrast: more) {
+  .changes { --rail: var(--design-control); --pale: var(--design-text) }
+  .changes .note-box { box-shadow: inset 0 0 0 1px var(--design-control) }
+}
+@media (forced-colors: active) {
+  .day-date::before, .day::before, .fixes > summary::after, .changes h1::after, .changes .sum h3::before { forced-color-adjust: none; background: CanvasText }
+  .changes .note-box { border: 1px solid CanvasText }
+}
+@media print {
+  .changes { --days: 3rem; --versions: 2.5rem }
+  .fixes::details-content { content-visibility: visible; display: block }
+  .fixes > summary { min-height: 0; margin: 0; padding: 0 }
+  .fixes > summary::after, .fixes > summary > :is(.show, .hide) { display: none !important }
+  .fixes > summary > .note-name { display: inline }
+  .changes :is(img, .note-box) { break-inside: avoid }
+}

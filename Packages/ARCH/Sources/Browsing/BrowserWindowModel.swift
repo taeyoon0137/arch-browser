@@ -1486,14 +1486,18 @@ public enum BrowserWindowKind {
     /// Shows an internal page, as Help ▸ Arch Changes, the launch's Arch Changes, and an agent's step do: selects a tab of the window's Persona, or of its private session, that already shows it, one in the current space first, or else opens the page in a new tab of the window.
     public func showInternalPage(_ page: InternalPage) {
         let tabs = isPrivate ? privateTabs : kind == .main ? session.tabs.filter { $0.isListedInSidebar && $0.agentOwnerID == nil && $0.personaID == personaID && !$0.isPrivate } : []
-        let showing = tabs.filter { InternalPage(url: $0.url) == page }
+        let destination = page.destination
+        let showing = tabs.filter { tab in
+            if page == .flags { return InternalPage(url: tab.url) == page }
+            return tab.url?.withoutFragment == destination
+        }
         // A tab of the current space before one of another space, which selecting would switch to.
         if let tab = showing.first(where: { $0.spaceID == currentSpaceID }) ?? showing.first {
             selectTab(tab.id)
             focusPage()
             return
         }
-        openTab(url: page.url)
+        openTab(url: destination)
     }
 
     /// Ends the fullscreen of the page that fills the window, as Escape does.

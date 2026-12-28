@@ -99,7 +99,7 @@ import SwiftUI
 
     /// The address a page's link opens: a web page, or an internal page by its address.
     static func openableURL(_ text: String) -> URL? {
-        if let page = InternalPage(address: text) { return page.url }
+        if let page = InternalPage(address: text) { return page.destination }
         guard let url = URL(string: text), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host?.isEmpty == false else { return nil }
         return url
     }
