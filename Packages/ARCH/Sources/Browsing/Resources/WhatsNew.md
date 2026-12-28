@@ -8,51 +8,32 @@ Arch opens the page once after an update whose newest version the user has not s
 
 ### 1.5.0
 
-* Arch now introduces a redesigned setup flow with a new sound, animation, and theme choice.
-* Arch now adds release notes on the website after updates, with earlier notes and shareable version links.
-* Arch now gives each agent its own color and updates the logo across Arch and the website.
-
-#### Welcome to Arch
-
-Arch now opens setup across the browser window with a short animation and a new sound. Choose Light, Dark or System, then bring over your browsing data or start fresh. New profiles start in Light unless you already chose an appearance.
-
-> Click during the introduction to skip it. Use the pause button at the top right to stop the background motion.
-> Turn off Play Sound Effects in Settings ▸ General ▸ Sound to silence Arch’s sound effects.
-> Choose Help ▸ Welcome to Arch to reopen setup.
-
-#### A Color for Each Agent
-
-Each agent now has a color of its own. The glow around the tab it uses and its cursor on the page share that color, so you can tell agents apart when several work at once. The cursor also takes the shape of Arch’s new logo.
-
-When agents share a tab, the glow shows all their colors and the cursor takes the color of the agent that acted last. Colors repeat once more than six agents have worked since Arch opened.
-
-> Ask an agent to work in a tab, then look at the tab in the sidebar and the edge of the page.
+* Arch has a new logo and a redesigned app icon.
+* Each agent now has a color of its own, so you can tell agents apart when several work at once.
+* You can now choose whether Codex reads your personal instructions.
 
 #### A New Logo for Arch
 
 ![A New Logo for Arch](arch-logo)
 
-Arch has a new logo, and the app icon is redesigned to match. You’ll see the new icon in the Dock and in Settings.
+Arch has a new logo, and the app icon is redesigned to match.
 
-> Choose Settings ▸ About Arch to see the new icon up close.
+#### A Color for Each Agent
+
+Each agent now has a color of its own. The glow around the tab it uses and its cursor on the page share that color, so you can tell agents apart when several work at once. The cursor also takes the shape of Arch’s new logo.
+
+#### Personal Instructions in Codex
+
+Arch blocks Codex from automatically reading your global AGENTS.md or AGENTS.override.md by default. You can now let Codex include those instructions in new agent tasks.
+
+> Turn on Let Codex Read Your Personal Instructions in Settings ▸ AI ▸ Agent Tasks.
 
 #### Release History on the Website
 
 Arch now opens release notes on the Arch website after an update. You can read earlier notes there and share a link to a specific version.
 
-> Choose Changes on the website or Help ▸ Arch Changes in Arch.
-> Click a version number and copy the page address.
-
-#### Personal Instructions in Codex
-
-Arch blocks Codex from automatically reading your global AGENTS.md or AGENTS.override.md by default. You can let Codex include those instructions in new agent tasks.
-
-> Turn on Let Codex Read Your Personal Instructions in Settings ▸ AI ▸ Agent Tasks.
-
-- The introduction at first launch now begins with a pointer that stops at the center of the screen and clicks. The Arch window opens from that point as the pointer turns into the logo.
 - When you switch Spaces in the sidebar, the Persona and Space names now move with the tabs.
-- The Arch website and its link previews now show the new logo. In apps that play animated previews, the light behind the logo moves.
-- The Arch website now provides a wide image for link previews. When you move between the homepage and the plugin guide, the preview title and address follow the page you’re reading.
+- The introduction and setup at first launch are redesigned. Choose Help ▸ Welcome to Arch to see them.
 
 ### 1.4.0
 
