@@ -1,4 +1,4 @@
-// Arch Changes (`whats-new://`, Help ▸ Arch Changes) shows the release notes bundled in this module's resources: `Resources/WhatsNew.md` in English and `Resources/ko.lproj/WhatsNew.md` in Korean, with their screenshots, which `scripts/changeset.py release` writes from `.changeset/` (docs/updates.md, Changesets). The page's script draws them as a timeline from what `InternalPageBridge` reads here, and reads nothing from the network.
+// The update check and saved local tabs use the release notes bundled in this module's resources: `Resources/WhatsNew.md` in English and `Resources/ko.lproj/WhatsNew.md` in Korean, with their screenshots, which `scripts/changeset.py release` writes from `.changeset/` (docs/updates.md, Changesets). The page's script draws them as a timeline from what `InternalPageBridge` reads here, and reads nothing from the network.
 import AppKit
 import Foundation
 

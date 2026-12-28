@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { changes } from './changes.mjs'
 import { createHighlighter } from 'shiki'
 
 // The words of code, colored by what they are, in the groups of Xcode. site.css has the colors. The last scope of a word is the most exact one.
@@ -37,6 +38,8 @@ const about = JSON.parse(readFileSync(join(here, 'about.json'), 'utf8'))
 const said = {
   "Copy": "복사",
   "Text": "텍스트",
+  "Release notes": "패치 노트",
+  "New features and fixes in each version of Arch.": "Arch 버전별 새 기능과 수정 사항입니다.",
   "About": "소개",
   "Close": "닫기",
   "Skip to the text": "본문으로 건너뛰기",
@@ -148,7 +151,7 @@ for (const language of ['en', 'ko']) {
   }).join('')
   const other = url => ko ? url.replace(/^\/ko/, '') || '/' : `/ko${url}` // the same page in the other language
   const change = url => `<a href="${other(url)}" hreflang="${ko ? 'en' : 'ko'}" lang="${ko ? 'en' : 'ko'}" data-language>${ko ? 'English' : '한국어'}</a>`
-  const shell = ({ title, description, url, body, raw, type = 'website', index = true, wait }) => spoken(`<!doctype html>
+  const shell = ({ title, description, url, body, raw, type = 'website', index = true, wait, extra = '' }) => spoken(`<!doctype html>
   <html lang="${ko ? 'ko' : 'en'}" data-design-theme="light" data-design-gray="neutral">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -176,7 +179,7 @@ for (const language of ['en', 'ko']) {
   <link rel="stylesheet" href="${asset('home.css')}">${wait ? `
   <link rel="expect" href="#${wait}" blocking="render">` : ''}
   <script src="${asset('moves.js')}"></script><script src="${asset('scenes.js')}"></script>
-  <script src="${asset('glow.js')}" defer></script><script src="${asset('home.js')}" defer></script>
+  <script src="${asset('glow.js')}" defer></script><script src="${asset('home.js')}" defer></script>${extra}
   <body data-chapters="${order.map(page => page.url).join(' ')}" data-index="${base_}/search.json?v=INDEX" data-text="${base_}/search-text.json?v=TEXT">
   <div class="glow" aria-hidden="true"><canvas aria-hidden="true"></canvas></div>
   ${body}
@@ -187,8 +190,8 @@ for (const language of ['en', 'ko']) {
   const sheet = (id, title, inside) => `<dialog class="sheet" id="${id}" closedby="any" aria-labelledby="${id}-title"><div class="top"><h2 lang="en" id="${id}-title" tabindex="-1" autofocus>${title}</h2><button class="icon" type="button" aria-label="${t('Close')}" commandfor="${id}" command="close">${symbol('s-close')}</button></div>${inside}</dialog>`
 
   // The year stands in LICENSE only.
-  const github = kind => `<a${kind} href="${repo}">GitHub<svg class="symbol out" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#s-out"/></svg></a>`
-  const rights = url => `<div class="rights"><p>Copyrights ${load('LICENSE').match(/Copyright \(c\) (\d+)/)[1]} Taeyoon Lee. <a href="${repo}/blob/main/LICENSE">MIT License</a>.</p><span>${change(url)}${github('')}</span></div>`
+  const github = `<a href="${repo}">GitHub<svg class="symbol out" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#s-out"/></svg></a>`
+  const rights = url => `<div class="rights"><p>Copyrights ${load('LICENSE').match(/Copyright \(c\) (\d+)/)[1]} Taeyoon Lee. <a href="${repo}/blob/main/LICENSE">MIT License</a>.</p><span>${change(url)}${github}</span></div>`
   const foot = url => `<footer class="foot">${rights(url)}</footer>`
 
   const book = (page, article, sections) => `<main class="split book">
@@ -225,7 +228,7 @@ for (const language of ['en', 'ko']) {
     const lead = words.match(/^.+?[.](?=\s|$)/)?.[0] ?? words
     return `<p><b>${escape(lead)}</b>${escape(words.slice(lead.length))}</p>`
   }).join('')
-  const ways = kind => `<a data-guides href="${base_}/plugins/">Plugins</a><a${kind} href="${download}">Download</a><a${kind} href="${base_}/plugins/agents/">Agents</a>${github(kind)}`
+  const ways = kind => `<a data-guides href="${base_}/plugins/">Plugins</a><a${kind} href="${base_}/changes/">Changes</a><a${kind} href="${download}">Download</a>`
   const bar = `<header class="site" lang="en"><a class="name" href="${front}"><span>Arch Browser</span></a><nav aria-label="Site"><a class="scripted" data-about href="#about" aria-expanded="false" aria-controls="told" aria-label="About"><span class="swap"><span>About</span><span>Close</span></span></a>${ways(' class="wide"')}<button class="icon others" type="button" aria-label="More" popovertarget="others">${symbol('s-more')}</button></nav><div popover id="others">${ways('')}</div></header>
   <section class="told" id="told" aria-label="${t('About')}" tabindex="-1" inert>${told}</section>`
   const chooser = `<div class="results" hidden></div><div class="names minor" id="names">${names(null, true)}</div>`
@@ -251,6 +254,18 @@ for (const language of ['en', 'ko']) {
   ${bar}
   ${scripts}
   ${home}${foot(front)}` }),
+    'changes/index.html': shell({
+      title: t('Release notes') + ' – Arch', description: t('New features and fixes in each version of Arch.'), url: base_ + '/changes/',
+      extra: `
+  <link rel="stylesheet" href="${asset('changes.css')}">
+  <script src="${asset('changes.js')}"></script>`,
+      body: `${skip}${sprite}
+  ${bar}
+  ${scripts}
+  <main class="changes" id="reading" tabindex="-1">
+    <h1 lang="en">Arch Changes</h1>
+    ${changes(join(root, 'Packages/ARCH/Sources/Browsing/Resources'), out, ko, escape)}
+  </main>${foot(base_ + '/changes/')}` }),
     '404.html': shell({
       title: t('Page not found - Arch'), description: t('Check the address, or find the page here.'), url: `${base_}/404`, index: false,
       body: `${skip}${sprite}
