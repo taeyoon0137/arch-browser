@@ -1,12 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640">
-  <!-- Arch's logo (resources/assets/arch-logo.svg) over the light of the welcome window (WelcomeGlow). The panel is black at 6 percent on a light page and white at 12 percent on a dark one. The light fills the panel and is cut at its edge. Each oval drifts to and fro in its own time, so the light does not seem to repeat. Once, as the picture opens, the logo is a black pointer whose color comes in from its base like light, as in onboarding. Without motion it has its colors from the start. -->
+  <!-- Arch's logo (resources/assets/arch-logo.svg) over the light of the welcome window (WelcomeGlow). The panel is black at 6 percent on a light page and white at 12 percent on a dark one. The light fills the panel and is cut at its edge. Each oval drifts to and fro in its own time, so the light does not seem to repeat. Once, as the picture opens, the logo is a pale see-through shape whose color comes in from its base like light. Without motion it has its colors from the start. -->
   <style>
     #panel { fill: #000; fill-opacity: .06 }
     #light { opacity: .88 }
-    #ink, #glint { transform: translateY(-640px) }
-    #edge-line, #glint { opacity: 0 }
+    #ghost { fill: #000; fill-opacity: .1; opacity: 0 }
+    #glint { opacity: 0 }
     @media (prefers-color-scheme: dark) {
       #panel { fill: #fff; fill-opacity: .12 }
+      #ghost { fill: #fff; fill-opacity: .14 }
       #light { opacity: 1 }
     }
     @media (prefers-reduced-motion: no-preference) {
@@ -15,25 +16,26 @@
       #e0 { animation-name: low }
       #e1 { animation-name: right; animation-duration: 11s }
       #e2 { animation-name: left; animation-duration: 7s }
-      #ink, #glint, #edge-line { animation: 1.6s cubic-bezier(.3, .1, .3, 1) .7s both }
-      #ink { animation-name: rise }
+      #lit, #glint, #ghost { animation: 1.6s cubic-bezier(.3, .1, .3, 1) .7s both }
+      #lit { animation-name: rise }
       #glint { animation-name: rise, glint }
-      #edge-line { animation-name: fade }
+      #ghost { animation-name: fade }
     }
     @keyframes turn { from { transform: rotate(-5deg) } to { transform: rotate(6deg) } }
     @keyframes low { from { transform: translate(140px, 30px) } to { transform: translate(-150px, -10px) } }
     @keyframes right { from { transform: translate(100px, -50px) } to { transform: translate(-60px, 90px) } }
     @keyframes left { from { transform: translate(-120px, 90px) } to { transform: translate(60px, -110px) } }
-    @keyframes rise { from { transform: none } }
-    @keyframes glint { 0%, 100% { opacity: 0 } 50% { opacity: .7 } }
-    @keyframes fade { 0% { opacity: 1 } 60%, 100% { opacity: 0 } }
+    @keyframes rise { from { transform: translateY(580px) } to { transform: none } }
+    @keyframes glint { 0%, 100% { opacity: 0 } 50% { opacity: .6 } }
+    @keyframes fade { 0%, 60% { opacity: 1 } 100% { opacity: 0 } }
   </style>
   <defs>
     <radialGradient id="o0"><stop offset="0" stop-color="#F54D8B" stop-opacity="0.0816"/><stop offset="0.25" stop-color="#F54D8B" stop-opacity="0.0646"/><stop offset="0.5" stop-color="#F54D8B" stop-opacity="0.034"/><stop offset="0.75" stop-color="#F54D8B" stop-opacity="0.0102"/><stop offset="1" stop-color="#F54D8B" stop-opacity="0.0"/></radialGradient>
     <radialGradient id="o1"><stop offset="0" stop-color="#7620E0" stop-opacity="0.0952"/><stop offset="0.25" stop-color="#7620E0" stop-opacity="0.0748"/><stop offset="0.5" stop-color="#7620E0" stop-opacity="0.0408"/><stop offset="0.75" stop-color="#7620E0" stop-opacity="0.0102"/><stop offset="1" stop-color="#7620E0" stop-opacity="0.0"/></radialGradient>
     <radialGradient id="o2"><stop offset="0" stop-color="#F54D8B" stop-opacity="0.1224"/><stop offset="0.25" stop-color="#F54D8B" stop-opacity="0.0986"/><stop offset="0.5" stop-color="#F54D8B" stop-opacity="0.051"/><stop offset="0.75" stop-color="#F54D8B" stop-opacity="0.0136"/><stop offset="1" stop-color="#F54D8B" stop-opacity="0.0"/></radialGradient>
     <clipPath id="shape"><path d="M36.39 23.39L164.58 304.17A40 40 0 0 1 108.37 355.52A218.66 218.66 0 0 0 -108.37 355.52A40 40 0 0 1 -164.58 304.17L-36.39 23.39A40 40 0 0 1 36.39 23.39Z"/></clipPath>
-    <linearGradient id="inks" x1="0" y1="0" x2="0" y2="1"><stop offset=".655"/><stop offset="1" stop-opacity="0"/></linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".33" stop-color="#fff"/></linearGradient>
+    <mask id="fill" maskUnits="userSpaceOnUse" x="-170" y="-10" width="340" height="380"><rect id="lit" x="-170" y="-210" width="340" height="600" fill="url(#front)"/></mask>
     <linearGradient id="glints" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
     <clipPath id="edge"><use href="#panel"/></clipPath>
   </defs>
@@ -49,15 +51,16 @@
   <radialGradient id="g" gradientUnits="userSpaceOnUse" cx="0" cy="545.44" r="546"><stop offset="0.4" stop-color="#FDCDE4"/><stop offset="0.47" stop-color="#FBA9CB"/><stop offset="0.56" stop-color="#F54B8B"/><stop offset="0.72" stop-color="#B330B8"/><stop offset="0.88" stop-color="#751DDE"/><stop offset="1" stop-color="#751DDE"/></radialGradient>
   <filter id="n" filterUnits="userSpaceOnUse" x="-220" y="-50" width="440" height="470" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4.4"/></filter><filter id="m" filterUnits="userSpaceOnUse" x="-220" y="-50" width="440" height="470" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="18"/></filter><linearGradient id="w" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="361"><stop offset="0" stop-color="#fff" stop-opacity="0.8"/><stop offset="1" stop-color="#fff" stop-opacity="0.8"/></linearGradient>
   </defs>
-  <path id="edge-line" d="M36.39 23.39L164.58 304.17A40 40 0 0 1 108.37 355.52A218.66 218.66 0 0 0 -108.37 355.52A40 40 0 0 1 -164.58 304.17L-36.39 23.39A40 40 0 0 1 36.39 23.39Z" stroke="#fff" stroke-width="10" stroke-linejoin="round"/>
+  <path id="ghost" d="M36.39 23.39L164.58 304.17A40 40 0 0 1 108.37 355.52A218.66 218.66 0 0 0 -108.37 355.52A40 40 0 0 1 -164.58 304.17L-36.39 23.39A40 40 0 0 1 36.39 23.39Z"/>
+  <g mask="url(#fill)">
   <g mask="url(#k)">
   <rect x="-200" y="-20" width="400" height="420" fill="url(#g)" />
   <path d="M36.39 23.39L164.58 304.17A40 40 0 0 1 108.37 355.52A218.66 218.66 0 0 0 -108.37 355.52A40 40 0 0 1 -164.58 304.17L-36.39 23.39A40 40 0 0 1 36.39 23.39Z" stroke="url(#w)" stroke-opacity="0.32" stroke-width="32" filter="url(#m)"/>
   <path d="M36.39 23.39L164.58 304.17A40 40 0 0 1 108.37 355.52A218.66 218.66 0 0 0 -108.37 355.52A40 40 0 0 1 -164.58 304.17L-36.39 23.39A40 40 0 0 1 36.39 23.39Z" stroke="url(#w)" stroke-opacity="0.14" stroke-width="10" filter="url(#n)"/>
   </g>
+  </g>
   <g clip-path="url(#shape)">
-    <rect id="ink" x="-170" y="-10" width="340" height="580" fill="url(#inks)"/>
-    <rect id="glint" x="-170" y="400" width="340" height="200" fill="url(#glints)"/>
+    <rect id="glint" x="-170" y="-210" width="340" height="200" fill="url(#glints)"/>
   </g>
 </svg>
 </svg>
