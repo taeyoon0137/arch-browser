@@ -9,10 +9,10 @@ Changesets in `.changeset/` become the public notes in Arch Changes ([updates](.
 
 ## Write the changeset
 
-1. Add one changeset per user-facing change, on the same branch and pull request. A `Feat` or `Fix` pull request adds one besides `.changeset/README.md`. `scripts/open_prs.py` checks only that a `.md` file is added; the [arch-pr](../arch-pr/SKILL.md) review checks that every user-visible change is covered. Omit internal work users cannot notice (refactors, tests, scripts, documentation). A significant performance improvement may have one.
+1. Add one changeset per user-facing change, on the same branch and pull request. A `Feat` or `Fix` pull request adds one besides `.changeset/README.md`. `scripts/open_prs.py` checks only that a `.md` file is added; the [arch-pr](../arch-pr/SKILL.md) review checks that every user-visible change is covered. Omit internal work users cannot notice (refactors, tests, scripts, documentation) and anything that changes nothing for [the reader](writing.md#the-reader). A significant performance improvement may have one.
 2. Copy `.changeset/templates/feature.md` or `fix.md` into `.changeset/`, one file per change, named in lowercase hyphenated words, as in `keep-mac-awake.md`. Leave out the rank number.
 3. Set `bump`: `minor` when users gain a feature, a setting, a command or a new place to find something, `patch` for a fix, `major` only when the maintainer requests a major release. The first release after 0.x is 1.0.0 regardless of the bumps.
-4. Feature: in both `## en` and `## ko`, a `### ` title, one or two paragraphs and a how-to guide. The script rejects a feature if either language lacks the title. Never repeat the page name, Arch Changes or the version heading in it.
+4. Feature: in both `## en` and `## ko`, a `### ` title, one or two paragraphs and, only when the reader needs it, a [how-to guide](writing.md#the-how-to-guide). The script rejects a feature if either language lacks the title. Never repeat the page name, Arch Changes or the version heading in it.
 5. Fix: one or two plain sentences per language, with the names shown in the interface. No title, screenshot or guide.
 6. `## en` and `## ko` must say the same thing. Describe what the build does and check it against the code.
 

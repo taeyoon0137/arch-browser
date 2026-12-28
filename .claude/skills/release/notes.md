@@ -4,7 +4,7 @@ Read this with [Releasing Arch](SKILL.md), step 2. Before a release the pending 
 
 ## Order and summary
 
-1. Rank the changesets by how much they benefit users or how strongly users feel them: features before fixes, plain bug fixes last.
+1. Rank the changesets for [the reader](../changeset/writing.md#the-reader), who already uses Arch and has just updated, by how much they benefit from each or how strongly they feel it. Changes to first launch and setup come last among the features: features before fixes, plain bug fixes last.
 2. Write a summary users understand at a glance: one to three single-line items in each language, in the notes' [voice](../changeset/writing.md), saying only what the changesets say.
 
 `scripts/release_notes.py` holds the prompt for both and checks the model's JSON answer as data before it changes a file: each pending changeset has one score from 0 to 1000, which sets the order, and the summary has single-line items in both languages.
