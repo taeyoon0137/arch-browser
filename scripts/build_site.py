@@ -207,7 +207,7 @@ def build(out):
     chapters = {lang: [page.render(pages) for page in pages.values() if page.language == lang] for lang in ("en", "ko")}
 
     out.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT.parents[1] / "resources/assets/sym_arch.png", out / "icon.png")
+    shutil.copyfile(ROOT.parents[1] / "resources/assets/arch-logo.svg", out / "logo.svg")
     shutil.copytree(ROOT / "assets", out / "plugins/assets")
     shutil.copyfile(ROOT / "guide/LICENSE-design", out / "plugins/assets/LICENSE.txt")
     revision = package_guide(out / ARCHIVE[1:])
