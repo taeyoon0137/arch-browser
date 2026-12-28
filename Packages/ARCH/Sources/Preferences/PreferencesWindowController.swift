@@ -12,28 +12,9 @@ import Plugins
 import SwiftUI
 import Sync
 
-/// An appearance choice stored as a raw string under `ARCHAppearance`.
-public enum AppearanceSetting: String, CaseIterable {
-    case system
-    case light
-    case dark
+public typealias AppearanceSetting = Browsing.AppearanceSetting
 
-    public static let defaultsKey = "ARCHAppearance"
-
-    /// The saved appearance choice, or `system` if none is saved.
-    public static var current: AppearanceSetting {
-        UserDefaults.standard.string(forKey: defaultsKey).flatMap(AppearanceSetting.init(rawValue:)) ?? .system
-    }
-
-    /// The value for `NSApp.appearance`; `nil` follows the system appearance.
-    public var appearance: NSAppearance? {
-        switch self {
-        case .system: return nil
-        case .light: return NSAppearance(named: .aqua)
-        case .dark: return NSAppearance(named: .darkAqua)
-        }
-    }
-
+extension AppearanceSetting {
     var title: String {
         switch self {
         case .system: return localized("System")

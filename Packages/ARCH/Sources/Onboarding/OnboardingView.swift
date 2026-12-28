@@ -1,66 +1,118 @@
-// Onboarding's window content on the browser sidebar's glass: the space's translucent behind-window material and tint across the whole window, with one centered column for the step's illustration, title, and controls above a row with Skip Setup, the step dots, Back, and Continue.
+// Welcome fills the browser frame. Subsequent steps keep the same window and navigation.
 import AI
 import AppKit
 import Browsing
 import Controls
 import SwiftUI
 
-/// The onboarding window's sizes, from the sidebar and the agent panel.
+/// The standalone window size and the content shared by all steps.
 enum OnboardingMetrics {
-    static let size = CGSize(width: 620, height: 560)
+    static let standaloneSize = CGSize(width: 620, height: 560)
     /// The step column's width, centered in the window.
-    static let columnWidth: CGFloat = 520
+    static let columnWidth: CGFloat = 620
     /// Room above the column for the window's traffic lights, which float over the material.
     static let topInset: CGFloat = 56
-    /// The agent panel's box corner radius and inset.
-    static let boxRadius: CGFloat = 12
-    static let boxPadding: CGFloat = 12
-    static let titleSize: CGFloat = 24
-    static let bodySize: CGFloat = 13
-    static let supportingSize: CGFloat = 12
-    static let illustrationSide: CGFloat = 64
-    /// The narrowest Continue or Done label, so the default button keeps its width across steps.
-    static let primaryLabelWidth: CGFloat = 64
+    /// Inset choices and status messages from the edges of their group.
+    static let boxRadius: CGFloat = 18
+    static let boxPadding: CGFloat = 20
+    static let titleSize: CGFloat = 36
+    static let bodySize: CGFloat = 16
+    static let supportingSize: CGFloat = 14
+    static let illustrationSide: CGFloat = 88
 }
 
 struct OnboardingView: View {
     @ObservedObject var model: OnboardingModel
+    @ObservedObject var introduction: OnboardingIntroduction
+    @State private var pointer: CGPoint?
+    @AppStorage(AppearanceSetting.defaultsKey) private var appearance = AppearanceSetting.system
     /// Agent models appear as providers connect, so the agent step follows the AI settings.
     @ObservedObject private var settings = AIService.shared.settings
     /// The window that shows the view, where the import sheet attaches.
     let window: () -> NSWindow?
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
     /// Which way the last step change went, so that the next step slides in from that side.
     @State private var movesForward = true
 
+    @State private var backgroundPaused = false
+    @State private var themeTransitionEnd: CFTimeInterval = 0
+
     var body: some View {
-        page
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // Text, icons, and fills follow the appearance the theme picks for the sidebar, so they keep their contrast over a strong tint.
-            .modifier(SidebarAppearance())
-            .background(SpaceBackgroundView().ignoresSafeArea())
-            .modifier(LastWindowSpaceTheme(session: model.session))
-            .ignoresSafeArea()
+        let ready = introduction.phase == .ready
+        GeometryReader { window in
+            let height = min(window.size.height, 600)
+            VStack(spacing: 0) {
+                page
+                if !model.flow.isFirstStep {
+                    navigationButtons
+                        .padding(.vertical, 24)
+                }
+            }
+            .frame(height: height)
+            .frame(maxHeight: .infinity)
+            .overlay(alignment: .topTrailing) {
+                if ready {
+                    HStack(spacing: 4) {
+                        if !model.flow.isLastStep {
+                            Button(localized("Skip Setup")) { finish() }
+                                .buttonStyle(.arch(.quiet))
+                        }
+                        if !reduceMotion {
+                            let label = backgroundPaused ? localized("Resume background motion") : localized("Pause background motion")
+                            Button {
+                                backgroundPaused.toggle()
+                            } label: {
+                                Image(systemName: backgroundPaused ? "play.fill" : "pause.fill")
+                                    .font(.system(size: 12, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.arch(.icon()))
+                            .help(label)
+                            .accessibilityLabel(label)
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+            .disabled(!ready)
+            .allowsHitTesting(ready)
+            .accessibilityHidden(!ready)
+            .onContinuousHover { event in
+                guard ready, !reduceMotion, !backgroundPaused, model.flow.isFirstStep else { return }
+                withAnimation(.easeOut(duration: 0.3)) {
+                    if case let .active(point) = event { pointer = point } else { pointer = nil }
+                }
+            }
+        }
+        .background {
+            SetupGlow(step: model.flow.step, centered: introduction.phase == .center, pointer: pointer, paused: backgroundPaused)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .ignoresSafeArea()
     }
 
     // MARK: Page
 
-    /// The step directly on the glass, with Back and Continue at its foot.
     private var page: some View {
-        VStack(spacing: 0) {
-            ZStack {
+        ZStack {
+            GeometryReader { area in
+                let first = model.flow.isFirstStep
+                let top = max(OnboardingMetrics.topInset, (area.size.height - 392) / 2)
                 ScrollViewReader { proxy in
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 20) {
-                            illustration
+                        VStack(spacing: 20) {
+                            if !first { illustration }
                             content
                         }
-                        // A fixed width, so that every step starts on the same leading edge whatever its content's width.
-                        .frame(width: OnboardingMetrics.columnWidth, alignment: .leading)
+                        .frame(maxWidth: OnboardingMetrics.columnWidth)
+                        .padding(.horizontal, 20)
                         .frame(maxWidth: .infinity)
-                        .padding(.top, OnboardingMetrics.topInset)
-                        .padding(.bottom, 20)
+                        .padding(.top, first ? OnboardingMetrics.topInset : top)
+                        .padding(.bottom, first ? OnboardingMetrics.topInset : 20)
+                        .frame(minHeight: first ? area.size.height : nil)
                     }
                     // A scroll bar, even one the system settings always show, would take room from the column and move it; the column scrolls without one.
                     .scrollIndicators(.never)
@@ -74,13 +126,12 @@ struct OnboardingView: View {
                         proxy.scrollTo(Self.importStatusID, anchor: .bottom)
                     }
                 }
-                .id(model.flow.step)
-                .transition(stepTransition)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .clipped()
-            footer
+            .id(model.flow.step)
+            .transition(stepTransition)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
     }
 
     /// Slide and fade toward the step's direction; Reduce Motion keeps only the fade.
@@ -98,7 +149,7 @@ struct OnboardingView: View {
 
     // MARK: Parts
 
-    /// The step's image from the module's resources, or its symbol on a box tile until one is added; the welcome step shows the app icon.
+    /// A setup step uses its bundled illustration or a symbol.
     @ViewBuilder private var illustration: some View {
         let step = model.flow.step
         let side = OnboardingMetrics.illustrationSide
@@ -106,22 +157,13 @@ struct OnboardingView: View {
             Image(nsImage: image)
                 .resizable()
                 .scaledToFit()
-                .frame(height: 96)
-                .accessibilityHidden(true)
-        } else if step == .welcome, let icon = NSApp.applicationIconImage {
-            // The icon's artwork fills 824 of its 1,024-point canvas, so it is scaled up to fill the tiles' frame, which keeps its place.
-            Image(nsImage: icon)
-                .resizable()
-                .scaledToFit()
-                .scaleEffect(1024 / 824)
-                .frame(width: side, height: side)
+                .frame(height: OnboardingMetrics.illustrationSide)
                 .accessibilityHidden(true)
         } else {
             Image(systemName: step.symbol)
-                .font(.system(size: 26, weight: .medium))
-                .foregroundStyle(.primary)
+                .font(.system(size: 62, weight: .semibold))
+                .foregroundStyle(contrast == .increased ? Color.primary : Color.primary.opacity(0.72))
                 .frame(width: side, height: side)
-                .archBox(cornerRadius: 14)
                 .accessibilityHidden(true)
         }
     }
@@ -129,99 +171,155 @@ struct OnboardingView: View {
     @ViewBuilder private var content: some View {
         switch model.flow.step {
         case .welcome: welcome
+        case .theme: theme
         case .importing: importing
         case .passwords: passwords
         case .agent: agent
         }
     }
 
+    private func stepTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: OnboardingMetrics.titleSize, weight: .bold))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityValue(localized("Step \(model.flow.step.rawValue + 1) of \(OnboardingStep.allCases.count)"))
+    }
+
     private func heading(_ title: String, _ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: OnboardingMetrics.titleSize, weight: .bold))
-                .accessibilityAddTraits(.isHeader)
+        VStack(spacing: 10) {
+            stepTitle(title)
             Text(message)
                 .font(.system(size: OnboardingMetrics.bodySize))
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
         }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.bottom, 12)
     }
 
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.system(size: OnboardingMetrics.supportingSize))
-            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Steps
 
     private var welcome: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            heading(localized("Welcome to Arch"), localized("Arch is a sidebar-first browser for the Mac, developed in the open on GitHub."))
-            OnboardingCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    row(symbol: "star", text: localized("If you like Arch, give it a star on GitHub. It helps others find it."),
-                        button: localized("Star on GitHub"), url: OnboardingLinks.repository)
-                    Divider()
-                    row(symbol: "exclamationmark.bubble", text: localized("Found a problem or have an idea? Open an issue on GitHub."),
-                        button: localized("Open an Issue"), url: OnboardingLinks.issues)
+        let phase = introduction.phase
+        return VStack(spacing: 28) {
+            WelcomeMark()
+            if phase != .center {
+                VStack(spacing: 10) {
+                    stepTitle(localized("Welcome to Arch"))
+                        .opacity(phase == .rise ? 0 : 1)
+                    Text(localized("Start fresh or bring your bookmarks and history."))
+                        .font(.system(size: OnboardingMetrics.bodySize))
+                        .foregroundStyle(contrast == .increased ? Color.primary : Color.secondary)
+                        .opacity(phase == .detail || phase == .ready ? 1 : 0)
                 }
+                .transition(.identity)
+                navigationButtons
+                    .opacity(phase == .ready ? 1 : 0)
+                    .transition(.identity)
             }
-            Link(OnboardingLinks.repository.absoluteString.replacingOccurrences(of: "https://", with: ""), destination: OnboardingLinks.repository)
-                .font(.system(size: OnboardingMetrics.supportingSize))
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var theme: some View {
+        VStack(spacing: 16) {
+            heading(localized("Choose a Theme"), localized("System follows the appearance of your Mac."))
+            HStack(alignment: .top, spacing: 16) {
+                themeChoice(.light, localized("Light"))
+                themeChoice(.dark, localized("Dark"))
+                themeChoice(.system, localized("System"))
+            }
+            .frame(maxWidth: 540)
         }
     }
 
-    private func row(symbol: String, text: String, button: String, url: URL) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol)
-                .frame(width: 18)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(text)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 8)
-            Button(button) { NSWorkspace.shared.open(url) }
-                .buttonStyle(.arch(.secondary))
+    private func themeChoice(_ choice: AppearanceSetting, _ title: String) -> some View {
+        let selected = appearance == choice
+        return Button {
+            guard !selected else { return }
+            let previous = NSApp.effectiveAppearance
+            appearance = choice
+            NSApp.appearance = choice.appearance
+            if !reduceMotion, previous.name != NSApp.effectiveAppearance.name, let layer = window()?.contentView?.layer {
+                // Reverse from the visible blend when the user changes their mind mid-fade.
+                let now = CACurrentMediaTime()
+                let transition = CATransition()
+                transition.type = .fade
+                let duration = 0.42
+                let remaining = min(1, max(0, (themeTransitionEnd - now) / duration))
+                transition.startProgress = Float(UnitCurve.easeInOut.value(at: remaining))
+                transition.duration = duration * (1 - remaining)
+                transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                themeTransitionEnd = now + transition.duration
+                layer.add(transition, forKey: kCATransition)
+            }
+        } label: {
+            VStack(spacing: 14) {
+                ThemePreview(choice: choice)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 15)
+                            .strokeBorder(selected ? Color.accentColor : Color.primary.opacity(0.16), lineWidth: selected ? 3 : 1)
+                    }
+                HStack(spacing: 6) {
+                    Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    Text(title)
+                }
+                .font(.system(size: OnboardingMetrics.bodySize, weight: .medium))
+            }
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var importing: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(spacing: 16) {
             heading(localized("Bring Your Browsing Data"),
-                    localized("Import bookmarks, spaces, history, and search shortcuts from another browser. Each profile goes to a Persona you choose or to a new one."))
+                    localized("Choose which profiles and data to bring to Arch."))
             // Once an import has ended, its summary takes the sources' place, so that its lines have the room.
             if model.importStatus.details.isEmpty {
                 OnboardingCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let sources = model.importSources {
-                            ForEach(sources) { source in
-                                HStack {
-                                    Text(source.name)
-                                    Spacer()
-                                    Text(source.isOnThisMac ? localized("Found on this Mac") : localized("Not found"))
-                                        .foregroundStyle(.secondary)
+                    if let sources = model.importSources {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach([true, false], id: \.self) { found in
+                                let names = sources.filter { $0.isOnThisMac == found }.map(\.name)
+                                if !names.isEmpty {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(found ? localized("Found on this Mac") : localized("Not found"))
+                                            .font(.system(size: OnboardingMetrics.supportingSize))
+                                            .foregroundStyle(.secondary)
+                                        Text(AppLocale.list(names))
+                                            .fontWeight(.medium)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                    .accessibilityElement(children: .combine)
                                 }
                             }
-                        } else {
-                            ProgressView()
-                                .controlSize(.small)
                         }
+                    } else {
+                        ProgressView().controlSize(.small)
                     }
                 }
             }
-            HStack {
-                Button(localized("Import from Browser\u{2026}")) {
-                    if let window = window() { model.importFromBrowser(in: window) }
-                }
-                .buttonStyle(.arch(.secondary))
-                .disabled(!model.canImport)
-                Spacer()
+            Button(localized("Import from Browser\u{2026}")) {
+                if let window = window() { model.importFromBrowser(in: window) }
             }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .disabled(!model.canImport)
             importStatus
-            note(localized("You can merge Spaces and Personas later with Merge Space Into\u{2026} and Merge Persona Into\u{2026}, and move tabs to another Space with Move to Space."))
-            note(localized("Open tabs, the reading list, cookies, site permissions, and extensions from the Web Store can come along too. Passwords, passkeys, cards, and addresses stay with the Passwords app or 1Password."))
+            note(localized("Passwords and passkeys stay in your password manager."))
         }
         .onAppear { model.loadImportSources() }
     }
@@ -286,9 +384,9 @@ struct OnboardingView: View {
     }
 
     private var passwords: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(spacing: 16) {
             heading(localized("Passwords"),
-                    localized("Arch has no password manager of its own, so your passwords stay in one place instead of being split across apps. Install the official extension of the one you use."))
+                    localized("Install the extension for the password manager you use."))
             OnboardingCard {
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(Array(OnboardingPasswordManager.all.enumerated()), id: \.element.id) { index, manager in
@@ -306,7 +404,7 @@ struct OnboardingView: View {
                      ? localized("Installs in the Persona of \u{201C}\(place)\u{201D}, then in your other Personas.")
                      : localized("Installs in the Persona of \u{201C}\(place)\u{201D}."))
             }
-            note(localized("Until iCloud Passwords works in Arch, right-click a password field and choose AutoFill \u{25B8} Passwords\u{2026} to fill a password from the Passwords app."))
+            note(localized("You can also right-click a password field and choose AutoFill \u{25B8} Passwords\u{2026}"))
         }
         .onAppear { model.watchPlugins() }
     }
@@ -335,8 +433,8 @@ struct OnboardingView: View {
                 }
             }
             Text(manager.waitsForMacOSList
-                 ? localized("macOS starts iCloud Passwords for Arch once Apple lists Arch among its browsers in a macOS update. Install the extension now, and it works after that update.")
-                 : localized("1Password asks you to allow Arch the first time the extension connects."))
+                 ? localized("Requires a macOS update that adds support for Arch.")
+                 : localized("Allow Arch the first time you connect."))
                 .font(.system(size: OnboardingMetrics.supportingSize))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -350,87 +448,74 @@ struct OnboardingView: View {
     }
 
     private var agent: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(spacing: 16) {
             heading(localized("Connect an Agent"),
-                    localized("An agent works in your tabs for you. Add an API key for a provider you subscribe to, or sign in to Claude Code or Codex in Arch\u{2019}s terminal."))
+                    localized("Sign in to Claude Code or Codex, or add an API key."))
             OnboardingCard {
                 HStack(spacing: 10) {
                     Image(systemName: model.hasAgentModel ? "checkmark.circle.fill" : "circle.dashed")
                         .foregroundStyle(model.hasAgentModel ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                         .accessibilityHidden(true)
-                    Text(model.hasAgentModel ? localized("An agent model is connected.") : localized("No agent model is connected yet."))
+                    Text(model.hasAgentModel ? localized("Model connected") : localized("No model connected"))
                     Spacer(minLength: 8)
                     Button(localized("Connect a Provider\u{2026}")) { model.connectProvider() }
                         .buttonStyle(.arch(.secondary))
                 }
             }
-            // The user approved the row's wording and the Recommended mark on December 15 (docs/onboarding.md, step 4).
+            // Keep the approved description available on hover.
             OnboardingCard {
                 Toggle(isOn: Binding(get: { model.keepAwake.isOn }, set: { model.keepAwake.set($0) })) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(spacing: 6) {
-                            Text(localized("Keep Mac Awake While Agents Work"))
+                            Text(localized("Keep Mac Awake While Agents Work")).fontWeight(.medium)
                             OnboardingRecommendedMark()
                         }
-                        Text(localized("Your Mac doesn\u{2019}t sleep on its own while an agent works, so a long task can finish while you\u{2019}re away. The display can still turn off. You can change this in Settings \u{25B8} AI \u{25B8} Agent Tasks."))
+                        Text(localized("Tasks keep running even if the display turns off."))
                             .font(.system(size: OnboardingMetrics.supportingSize))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .toggleStyle(.switch)
+                .help(localized("Your Mac doesn\u{2019}t sleep on its own while an agent works, so a long task can finish while you\u{2019}re away. The display can still turn off. You can change this in Settings \u{25B8} AI \u{25B8} Agent Tasks."))
                 .disabled(!model.keepAwake.canChange)
             }
-            note(localized("Once a model is connected, press \(model.actions.findShortcut()) twice to start an agent task."))
-            note(localized("The agent panel opens when you finish, with tasks that help you set up Arch."))
+            note(localized("After connecting, press \(model.actions.findShortcut()) twice to start a task."))
         }
         .task(id: settings.agentModelSources) { await AIService.shared.refreshAgentModels() }
     }
 
-    // MARK: Footer
+    // MARK: Navigation
 
-    /// Skip Setup on the left as a quiet button, the step dots in the middle, and Back and Continue on the right; only Continue, or Done on the last step, is prominent.
-    private var footer: some View {
-        HStack(spacing: 8) {
-            HStack {
-                if !model.flow.isLastStep {
-                    Button(localized("Skip Setup")) { finish() }
-                        .buttonStyle(.arch(.quiet))
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            stepDots
-            HStack(spacing: 8) {
-                if !model.flow.isFirstStep {
-                    Button(localized("Back")) { move(forward: false) { model.flow.goBack() } }
-                        .buttonStyle(.arch(.secondary))
-                }
+    private var navigationButtons: some View {
+        HStack(spacing: 12) {
+            if !model.flow.isFirstStep {
                 Button {
-                    move(forward: true) { model.flow.goForward() }
-                    if model.flow.isFinished { finish() }
+                    move(forward: false) { model.flow.goBack() }
                 } label: {
-                    Text(model.flow.isLastStep ? localized("Done") : localized("Continue"))
-                        .frame(minWidth: OnboardingMetrics.primaryLabelWidth)
+                    navigationLabel(localized("Back"))
                 }
-                .buttonStyle(.arch(.prominent))
-                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.bordered)
             }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+            Button {
+                move(forward: true) { model.flow.goForward() }
+                if model.flow.isFinished { finish() }
+            } label: {
+                navigationLabel(model.flow.isLastStep ? localized("Done") : localized("Continue"))
+                    .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.primary)
+            .keyboardShortcut(.defaultAction)
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
+        .controlSize(.large)
     }
 
-    private var stepDots: some View {
-        HStack(spacing: 6) {
-            ForEach(OnboardingStep.allCases, id: \.self) { step in
-                Circle()
-                    .fill(ArchColor.stepDot(isCurrent: step == model.flow.step))
-                    .frame(width: 6, height: 6)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(localized("Step \(model.flow.step.rawValue + 1) of \(OnboardingStep.allCases.count)"))
+    private func navigationLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 15, weight: .semibold))
+            .frame(minWidth: 100, minHeight: 24)
     }
 }
 
@@ -457,5 +542,51 @@ private struct OnboardingCard<Content: View>: View {
             .padding(OnboardingMetrics.boxPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .archBox(cornerRadius: OnboardingMetrics.boxRadius)
+    }
+}
+
+/// A miniature sidebar and page. System shows both appearances in the same window.
+private struct ThemePreview: View {
+    let choice: AppearanceSetting
+
+    var body: some View {
+        GeometryReader { area in
+            window(dark: choice == .dark)
+                .overlay {
+                    if choice == .system {
+                        window(dark: true)
+                            .mask(alignment: .trailing) { Rectangle().frame(width: area.size.width / 2) }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 15))
+        }
+        .aspectRatio(1.5, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+
+    private func window(dark: Bool) -> some View {
+        GeometryReader { area in
+            let ink = dark ? Color.white : .black
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 3) {
+                        ForEach(0..<3) { _ in Circle().frame(width: 4, height: 4) }
+                    }
+                    ForEach(0..<3) { row in
+                        Capsule().frame(height: 4).opacity(row == 0 ? 1 : 0.45)
+                    }
+                }
+                .foregroundStyle(ink.opacity(0.36))
+                .padding(.horizontal, 8)
+                .padding(.top, 12)
+                .frame(width: area.size.width * 0.3, height: area.size.height, alignment: .topLeading)
+                .background(ink.opacity(0.07))
+                Image(systemName: dark ? "moon.fill" : "sun.max.fill")
+                    .font(.system(size: area.size.width * 0.16))
+                    .foregroundStyle(ink.opacity(0.64))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .background(Color(white: dark ? 0.17 : 0.99))
+        }
     }
 }
