@@ -3521,16 +3521,6 @@
         }
       }
     },
-    "Codex adds your own instructions from %@ to Arch’s sessions. Arch’s rules apply whatever the model was told." : {
-      "localizations" : {
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Codex는 %@에 있는 사용자 지침을 Arch 세션에 추가합니다. 모델이 받은 지침과 관계없이 Arch의 규칙이 적용됩니다."
-          }
-        }
-      }
-    },
     "Connect an agent model in Settings ▸ AI" : {
       "localizations" : {
         "ko" : {

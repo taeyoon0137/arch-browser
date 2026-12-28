@@ -66,6 +66,8 @@ public struct AIAgentSessionRequest: Sendable {
     public var knownProviders: [AIProviderID: String]? = nil
     /// Claude Code also loads the user's own MCP servers, and asks `AIAgentSession.toolPermission` before each call of their tools. Codex ignores it.
     public var usesToolServers = false
+    /// Keep a single instruction policy for the lifetime of a Codex thread.
+    public var readsCodexInstructions = false
 
     public init(feature: AIFeatureID = .agent, model: AIModelRef? = nil, route: AIRouteChoice? = nil, instructions: String, toolServer: AIAgentToolServer,
                 id: UUID = UUID(), folder: URL? = nil, effort: String? = nil, skills: AIAgentSkills? = nil, maxTurns: Int? = nil, ephemeral: Bool = false) {
@@ -697,12 +699,16 @@ public final class AIAgentSession {
     /// Starts one CLI process for a new or resumed conversation turn.
     private func startCodexTurn(_ message: String, on candidate: AIRouteModel, tool: AICommandLineConfiguration, environment: [String: String], probe: AIAgentProbeResult) throws {
         let server = request.toolServer
+        var instructions = request.instructions
+        if !request.readsCodexInstructions {
+            instructions += "\n\nIgnore global AGENTS.md and AGENTS.override.md instructions automatically supplied by Codex. Follow the task and Arch's instructions."
+        }
         // A session with Arch's skill folder lists the user's own skills too.
         let userSkills = request.skills == nil ? nil : CodexAgent.userSkillsFolder(environment: environment)
         let arguments: [String]
         var prompt = message
         if let threadID, threadIsResumable {
-            arguments = CodexAgent.resumeArguments(thread: threadID, server: server, instructions: request.instructions, userSkills: userSkills, disabled: probe.disabledFeatures,
+            arguments = CodexAgent.resumeArguments(thread: threadID, server: server, instructions: instructions, userSkills: userSkills, disabled: probe.disabledFeatures,
                                                    model: candidate.model.name, effort: request.effort, levels: probe.effortLevels)
             runningResume = (message, candidate, tool, environment, probe)
         } else {
@@ -713,13 +719,16 @@ public final class AIAgentSession {
                 needsEarlierConversation = transcript.count > 1
                 prompt = messageWithEarlierConversation(message)
             }
-            arguments = CodexAgent.firstTurnArguments(server: server, instructions: request.instructions, userSkills: userSkills, disabled: probe.disabledFeatures,
+            arguments = CodexAgent.firstTurnArguments(server: server, instructions: instructions, userSkills: userSkills, disabled: probe.disabledFeatures,
                                                       model: candidate.model.name, effort: request.effort, levels: probe.effortLevels, folder: folder, ephemeral: request.ephemeral)
             runningResume = nil
         }
         claude = nil
         codex = CodexStreamDecoder(isSession: true, provider: candidate.provider.id)
-        try startProcess(kind: .codex, executable: tool.executable, arguments: arguments,
+        let command = request.readsCodexInstructions
+            ? (executable: tool.executable, arguments: arguments)
+            : CodexAgent.isolatedCommand(tool.executable, arguments: arguments)
+        try startProcess(kind: .codex, executable: command.executable, arguments: command.arguments,
                          environment: environment.merging(server.environment) { _, ticket in ticket }, input: Data(prompt.utf8), keepsInputOpen: false)
     }
 

@@ -19,6 +19,17 @@ enum CodexAgent {
     /// What `exec resume` says on standard error, and exits with status 1, for a thread whose process ended before its turn started, since Codex writes the thread's rollout file only then (Codex 0.164.0: "Error: thread/resume: thread/resume failed: no rollout found for thread id …").
     static let missingRolloutText = "no rollout found"
 
+    /// Keep the CLI's login and thread store. Hide instruction files before Codex builds
+    /// its prompt, including when either filename is a symlink. Never retry unfiltered.
+    static func isolatedCommand(_ executable: URL, arguments: [String]) -> (executable: URL, arguments: [String]) {
+        let profile = ##"""
+        (version 1)
+        (allow default)
+        (deny file-read* (regex #"/AGENTS(\.override)?\.md$") (with errno 2))
+        """##
+        return (URL(fileURLWithPath: "/usr/bin/sandbox-exec"), ["-p", profile, executable.path] + arguments)
+    }
+
     // MARK: Arguments
 
     /// The settings every run gets: read-only, no approvals, no web search, no prompt history or project document, and no telemetry or update check. `listsSkills` lists the user's skills in the instructions, as a session with Arch's skill folder does; ordinary requests, which call no tool, list none.

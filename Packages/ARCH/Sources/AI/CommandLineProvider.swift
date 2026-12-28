@@ -45,7 +45,10 @@ struct CommandLineProvider: AIProvider {
         defer { try? FileManager.default.removeItem(at: directory) }
         let process: CommandLineProcess
         do {
-            process = try CommandLineProcess(executable: tool.executable, arguments: invocation.arguments,
+            let command = tool.agent == .codex
+                ? CodexAgent.isolatedCommand(tool.executable, arguments: invocation.arguments)
+                : (executable: tool.executable, arguments: invocation.arguments)
+            process = try CommandLineProcess(executable: command.executable, arguments: command.arguments,
                                              environment: invocation.environment, directory: directory, input: input)
         } catch let error as POSIXError {
             throw AIError.providerUnavailable(configuration.id, detail: localized("\(tool.executable.lastPathComponent) could not start (\(String(cString: strerror(error.code.rawValue))))."))

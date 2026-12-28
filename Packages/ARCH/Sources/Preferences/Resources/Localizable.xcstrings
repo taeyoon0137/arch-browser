@@ -6691,6 +6691,26 @@
         }
       }
     },
+    "Let Codex Read Your Personal Instructions" : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Codex에서 개인 지침 읽기 허용"
+          }
+        }
+      }
+    },
+    "New agent tasks can include your global AGENTS.md or AGENTS.override.md in the prompt sent to Codex." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "새 에이전트 작업에서 Codex에 보내는 요청에 개인 AGENTS.md 또는 AGENTS.override.md 파일의 내용이 포함될 수 있습니다."
+          }
+        }
+      }
+    },
     "Last synced %@" : {
       "localizations" : {
         "ko" : {

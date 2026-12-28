@@ -393,6 +393,8 @@ import Sync
                   read: { .bool(agents.settings.inAppAgentsSearchHistory) }, write: { _ = bool($0).map(agents.setInAppAgentsSearchHistory) }),
             entry("agents.keepCodexCopy", localized("Keep a Copy of Agent Chats in Codex"), kind: .toggle,
                   read: { .bool(agents.keepsCodexCopy) }, write: { _ = bool($0).map(agents.setKeepsCodexCopy) }),
+            entry("agents.readCodexInstructions", localized("Let Codex Read Your Personal Instructions"), kind: .toggle,
+                  read: { .bool(agents.settings.readsCodexInstructions) }, write: { _ = bool($0).map(agents.setReadsCodexInstructions) }),
             entry("agents.useClaudeCodeMCPServers", localized("Let Agents Use Claude Code\u{2019}s Connected Apps"), kind: .toggle,
                   read: { .bool(agents.settings.inAppAgentsUseToolServers) }, write: { _ = bool($0).map(agents.setInAppAgentsUseToolServers) }),
             entry("agents.keepMacAwake", localized("Keep Mac Awake While Agents Work"), kind: .toggle,

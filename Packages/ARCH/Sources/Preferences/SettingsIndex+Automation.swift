@@ -95,6 +95,8 @@ extension SettingsIndex {
             item("agentTasks.searchHistory", localized("Let Agents Search Your History"), information, keywords: ["Let In-App Agents Search History", "history", "방문 기록"]),
             item("agentTasks.codexCopy", localized("Keep a Copy of Agent Chats in Codex"), information, keywords: ["Keep Codex’s Copy of Agent Conversations", "Codex", "conversations"],
                  detail: localized("Codex\u{2019}s copy includes pages the agent read. Arch deletes that copy with the session unless this is on.")),
+            item("agentTasks.codexInstructions", localized("Let Codex Read Your Personal Instructions"), information, keywords: ["Codex", "AGENTS.md", "AGENTS.override.md", "개인 지침"],
+                 detail: localized("New agent tasks can include your global AGENTS.md or AGENTS.override.md in the prompt sent to Codex.")),
             item("agentTasks.connectedApps", localized("Let Agents Use Claude Code\u{2019}s Connected Apps"), information, keywords: ["Let In-App Agents Use Claude Code’s Own MCP Servers", "MCP", "connectors", "Claude Code"],
                  detail: localized("Connected apps become available when a new Claude Code session or process starts. Their calls follow the session\u{2019}s mode.")),
             item("agentTasks.keepAwake", localized("Keep Mac Awake While Agents Work"), localized("While Agents Work"),
