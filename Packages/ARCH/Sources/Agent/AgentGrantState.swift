@@ -312,7 +312,10 @@ struct AgentTabActivity: Equatable {
     /// Cancels the calls that still run, or those of one connection: each answers that the client's work ended at its next step, and opens no card.
     func cancelCalls(onConnection connectionID: UUID? = nil) {
         if let actingOwnerID { acting?.clear(ownerID: actingOwnerID, connectionID: connectionID) }
-        for call in runningCalls where connectionID == nil || call.connectionID == connectionID { call.task?.cancel() }
+        for call in runningCalls where connectionID == nil || call.connectionID == connectionID {
+            acting?.clear(callID: call.activityID)
+            call.task?.cancel()
+        }
     }
 
     /// Stops this owner's calls on one tab, including calls waiting on cards, without ending its grant.

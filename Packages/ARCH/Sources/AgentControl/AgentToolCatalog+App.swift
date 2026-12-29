@@ -39,7 +39,7 @@ extension AgentToolCatalog {
             appSpace(), tab(required: false, "The tab whose page becomes the home page; left out with clear."),
             AgentToolParameter("clear", .boolean, "true clears the home page."),
         ]),
-        AgentTool("go_home", .interacts, [.waitsForUser], "Loads the home page of a tab's space in that tab, as Home does; a window shows the tab.", [tab(required: true, "A tab's handle.")]),
+        AgentTool("go_home", .interacts, [.waitsForUser], "Loads the home page of a tab's space without selecting the tab.", [tab(required: true, "A tab's handle.")]),
         AgentTool("move_space", .interacts, [.waitsForUser], "Moves a space to another space's place in its Persona's switcher, as dragging its icon does.", [
             appSpace(), AgentToolParameter("to", .string, required: true, "The handle of the space whose place it takes, in the same Persona."),
         ]),
@@ -57,7 +57,7 @@ extension AgentToolCatalog {
             AgentToolParameter("address", .string, "The saved address, for set_address."),
         ]),
         AgentTool("delete_pinned_tab", .interacts, [.waitsForUser, .destructive], "Takes a pinned tab out of its list into the closed tabs, as Delete Tab does; closing one only unloads it.", [tab(required: true, "A pinned tab's handle.")]),
-        AgentTool("page_command", .interacts, [.waitsForUser], "Runs a page command on a tab in the window that shows it, as the View and File menus do: stop, reload, hard_reload (Reload Ignoring Cache), empty_cache_and_reload, zoom_in, zoom_out, zoom_reset, set_zoom with zoom_percent, toggle_developer_tools, or print, which prints to the default printer without the print panel, as print_page does.", [
+        AgentTool("page_command", .interacts, [.waitsForUser], "Runs a page command without selecting the tab. Commands include stop, reload, hard_reload (Reload Ignoring Cache), empty_cache_and_reload, zoom_in, zoom_out, zoom_reset, set_zoom with zoom_percent, toggle_developer_tools, or print, which prints to the default printer without the print panel, as print_page does. Developer tools require a tab already selected and shown in a window.", [
             tab(required: true, "A tab's handle."),
             AgentToolParameter("command", .choice(["stop", "reload", "hard_reload", "empty_cache_and_reload", "zoom_in", "zoom_out", "zoom_reset", "set_zoom", "toggle_developer_tools", "print"]), required: true, "The command."),
             AgentToolParameter("zoom_percent", .integer, "The zoom for set_zoom, in percent.", minimum: 25, maximum: 500),
@@ -111,7 +111,7 @@ extension AgentToolCatalog {
         // Remote tabs
         AgentTool("list_remote_tabs", .reads, [], "Lists the tabs that the user's other Macs share for a space, by device, with their indexes, while sync and Show Tabs from Other Macs are on.", [appSpace(required: false, "The space; every space of the tab range when left out.")]),
         AgentTool("set_remote_tabs_shown", .interacts, [.waitsForUser], "Shows or hides tabs from other Macs in the sidebar, as Show Tabs from Other Macs does.", [AgentToolParameter("shown", .boolean, required: true, "true shows them.")]),
-        AgentTool("open_remote_tab", .interacts, [.waitsForUser], "Opens a tab from another Mac in its space, as clicking its row does, and returns the tab's handle.", [
+        AgentTool("open_remote_tab", .interacts, [.waitsForUser], "Opens a tab from another Mac in the background in its space and returns the tab's handle.", [
             appSpace(), AgentToolParameter("group", .string, required: true, "The device group's id from list_remote_tabs."),
             AgentToolParameter("index", .integer, required: true, "The tab's index from list_remote_tabs.", minimum: 0),
         ]),

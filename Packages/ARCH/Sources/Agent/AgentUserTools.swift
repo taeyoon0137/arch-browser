@@ -162,6 +162,7 @@ extension AgentToolHost {
             try? await Task.sleep(for: .milliseconds(50))
             if Task.isCancelled { return Self.ended }
         }
+        guard !Task.isCancelled, client.isCurrent else { return Self.ended }
         releaseInputCheck(in: tab.id)
         // An agent tab shows where Settings says, a small window of its own or the agent panel, and goes back to its folder however the step ends, a stopped turn among them. A tab of the user's, or an agent tab when Settings says Main Window, shows in the main window, which goes back to the tab and space it showed once the step ends with Done, Cancel, or a done_when condition, unless the user moved elsewhere meanwhile.
         // An outside call, which no conversation in the panel holds, never uses the agent panel: Agent Panel counts as Small Window, the default. The window that shows the tab comes forward as the key window with the keyboard focus in the page, and the card shows on that page (`AgentOutsideCard`).

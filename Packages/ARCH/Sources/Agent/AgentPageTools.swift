@@ -761,7 +761,7 @@ extension AgentToolHost {
         }
         guard beforeAction.documentID == document, beforeAction.url == address, state.activity(of: tab.id).pages == pages else { return Self.stale(handle) }
         tab = beforeAction
-        let activity = beginActing(on: tab.id)
+        let activity = beginActing(on: tab.id, drivesPage: true)
         defer { acting?.finish(activity) }
         // A page may open its file chooser some time after the click, as after a request; until then the chooser of a user's tab goes to this client (P7).
         if clicks { expectFileChooser(after: tab) }

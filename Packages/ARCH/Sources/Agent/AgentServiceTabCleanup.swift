@@ -142,11 +142,6 @@ extension AgentService {
         if tabClosings.minutes[id] != nil { tabClosings.minutes[id] = Int(Self.unusedTabLifetime / 60) }
     }
 
-    /// Whether the owner is at work now: a session's turn, or a client's call.
-    public func isWorking(_ ownerID: UUID) -> Bool {
-        session(withID: ownerID)?.isTurnRunning == true || workingClientIDs.contains(ownerID)
-    }
-
     /// Whether the owner still works or waits on something: a session's turn or a card.
     private func isWaiting(_ ownerID: UUID) -> Bool {
         session(withID: ownerID)?.isTurnRunning == true || pendingAttention(for: ownerID)

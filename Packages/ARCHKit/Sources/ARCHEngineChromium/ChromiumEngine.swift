@@ -1833,7 +1833,7 @@ extension ChromiumWebContents: ARCHCEFBrowserDelegate {
             pictureInPictureVideoID = nil
             let session = ChromiumPictureInPicture(browser: browser) { [weak self] in
                 guard let self else { return }
-                self.uiDelegate?.webContentsDidRequestActivation(self)
+                self.uiDelegate?.webContentsDidRequestPictureInPictureReturn(self)
             } refreshSource: { [weak self] completion in
                 guard let self else { return completion() }
                 self.refreshPictureInPictureGeometry(completion: completion)

@@ -48,6 +48,7 @@ public enum BrowserWindowKind {
     @Published public var currentSpaceID: UUID {
         didSet {
             if oldValue != currentSpaceID {
+                selectionRevision += 1
                 resetNumberShortcutScope()
                 closeSidebarPanel()
             }
@@ -55,6 +56,8 @@ public enum BrowserWindowKind {
     }
     /// The selected tab, or nil for the empty page. Only `selectTab(_:)` changes it, because a selection does more than show the tab.
     @Published public private(set) var selectedTabID: UUID?
+    /// Leaving a handed tab and returning to it is a new choice, even if the final IDs match.
+    private(set) var selectionRevision = 0
     /// Each window remembers its selected item separately for every space of each Persona.
     private enum SpaceSelection {
         case favorite(UUID), tab(UUID), empty
@@ -331,6 +334,7 @@ public enum BrowserWindowKind {
         let outgoing = previousID != id ? frozenCover : nil
         // A command search belongs to the tab it began on, so it ends before the tab is released or replaced.
         if previousID != id { endDevToolsCommandSearch() }
+        if previousID != id { selectionRevision += 1 }
         selectedTabID = id
         // 1. Another window that shows the tab lets go of its page fullscreen and docked tools, then the window shows its selected tab (`release` updates every window's panes, this one's too).
         focusesArrivingPage = false
@@ -552,7 +556,7 @@ public enum BrowserWindowKind {
 
     func firstFreeTab(inSpace id: UUID) -> Tab? {
         let tree = session.folderTree
-        let spaceTabs = (tree.tabs(in: id, pinned: false) + tree.tabs(in: id, pinned: true)).filter { $0.isListedInSidebar && !isShownInAnotherWindow($0) }
+        let spaceTabs = (tree.tabs(in: id, pinned: false) + tree.tabs(in: id, pinned: true)).filter { $0.agentOwnerID == nil && $0.isListedInSidebar && !isShownInAnotherWindow($0) }
         return spaceTabs.first { !tree.isInCollapsedFolder($0) } ?? spaceTabs.first
     }
 

@@ -158,8 +158,10 @@ public protocol EngineWebContentsUIDelegate: AnyObject {
     /// The engine cannot load a main frame navigation in this web contents and made `replacement`, in the same browser context and with the same page scripts, which loads it instead with a back-forward list of its own, as WebKit does for a navigation into or out of a web extension's pages. The delegate puts `replacement` in this web contents' place, hands it to its browser with `takeOwnership(of:)`, and closes this one, which keeps its page until then. Without a delegate, or with one that drops `replacement`, the navigation loads nothing.
     func webContents(_ webContents: any EngineWebContents, didCreateReplacement replacement: any EngineWebContents)
     func webContentsDidClose(_ webContents: any EngineWebContents)
-    /// The page asks to be shown, with its tab, its window, and the app in front, as the return button of its picture-in-picture window does.
+    /// The page asks to be shown, with its tab, its window, and the app in front.
     func webContentsDidRequestActivation(_ webContents: any EngineWebContents)
+    /// The user pressed Return in the system picture-in-picture window.
+    func webContentsDidRequestPictureInPictureReturn(_ webContents: any EngineWebContents)
     /// The page entered fullscreen, as through the Fullscreen API, and asks the app to fill the window with it. Only an engine that leaves the window's transition to the app sends this, as Chromium does; WebKit moves the element into a full-screen window of its own and sends nothing.
     func webContentsDidRequestEnterFullscreen(_ webContents: any EngineWebContents)
     /// The page left the fullscreen that `webContentsDidRequestEnterFullscreen` reported. Only Chromium sends this.
@@ -208,6 +210,9 @@ public extension EngineWebContentsUIDelegate {
     func webContents(_ webContents: any EngineWebContents, didCreateReplacement replacement: any EngineWebContents) {}
     func webContentsDidClose(_ webContents: any EngineWebContents) {}
     func webContentsDidRequestActivation(_ webContents: any EngineWebContents) {}
+    func webContentsDidRequestPictureInPictureReturn(_ webContents: any EngineWebContents) {
+        webContentsDidRequestActivation(webContents)
+    }
     func webContentsDidRequestEnterFullscreen(_ webContents: any EngineWebContents) {}
     func webContentsDidRequestExitFullscreen(_ webContents: any EngineWebContents) {}
     func webContents(_ webContents: any EngineWebContents, runJavaScriptAlert message: String, frameOrigin: URL?, completion: @escaping () -> Void) { completion() }

@@ -474,7 +474,7 @@ import Terminal
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard let session, !session.windows.contains(where: { $0.kind == .main }) else { return true }
+        guard let session, !session.isQuitting, !session.windows.contains(where: { $0.kind == .main && (!$0.isPrivate || $0.nsWindow?.isVisible == true || $0.nsWindow?.isMiniaturized == true) }) else { return true }
         // With no main window open, the sidebar target is a new one.
         _ = session.sidebarTarget()
         return false

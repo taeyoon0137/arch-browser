@@ -1,5 +1,5 @@
 // The app tools' browser side (docs/agents.md, Tools ▸ Arch's state): each change runs the session or window call that Arch's menus, buttons, and sidebar run for the user.
-// A page command that needs a window runs in the window that shows the tab, or selects the tab in a main window of its space or Persona first, as control_media does for picture in picture.
+// Commands on a page leave the user's selection alone. Showing developer tools needs the tab in a window.
 import Agent
 import AppKit
 import ARCHEngine
@@ -55,6 +55,7 @@ extension BrowserAgentHost: AgentAppHost {
     }
 
     public func perform(_ command: AgentAppCommand) async -> AgentAppResult {
+        guard !session.isQuitting else { return .failed("Arch is quitting.") }
         switch command {
         // Windows
         case let .openWindow(isPrivate, spaceID):
@@ -110,9 +111,22 @@ extension BrowserAgentHost: AgentAppHost {
             session.updateSpace(id) { $0.homeURL = url }
             return .done
         case .goHome(let tabID):
-            guard let tab = anyTab(tabID), let window = window(selecting: tab) else { return .failed("No window can show the tab.") }
-            guard window.canGoHome else { return .failed("The tab's space has no home page, or something covers the page.") }
-            window.goHome()
+            guard let tab = anyTab(tabID) else { return .failed("The tab is gone.") }
+            // A grid pin has no space of its own. Use the space its Persona would show it in.
+            guard !tab.isPrivate else { return .failed("A private tab has no home page.") }
+            let window = session.window(showing: tab)
+            let spaceID = tab.spaceID ?? window?.currentSpaceID
+                ?? session.windows.first(where: { $0.kind == .main && $0.personaID == tab.personaID })?.currentSpaceID
+                ?? session.preferredSpace(in: tab.personaID).id
+            guard window?.isSelectedPageCovered != true,
+                  let url = session.spaces.first(where: { $0.id == spaceID && $0.resolvedPersonaID == tab.personaID })?.homeURL else {
+                return .failed("The tab's space has no home page, or something covers the page.")
+            }
+            session.loadPage(of: tab)
+            guard tab.isLoaded else { return .failed("The tab has no page loaded.") }
+            tab.forgetExternalAppDecline()
+            tab.pendingCause = nil
+            tab.webContents.navigationController.load(URLRequest(url: url))
             return .done
         case let .moveSpace(id, targetID):
             guard let space = session.spaces.first(where: { $0.id == id }), let target = session.spaces.first(where: { $0.id == targetID }),
@@ -148,7 +162,7 @@ extension BrowserAgentHost: AgentAppHost {
         case let .page(id, command, percent):
             guard let tab = anyTab(id) else { return .failed("The tab is gone.") }
             if command == .print { return await printWithoutPanel(tab, printer: nil, copies: nil, to: nil) }
-            return pageCommand(command, on: tab, percent: percent)
+            return await pageCommand(command, on: tab, percent: percent)
         case let .printPage(id, printer, copies, file):
             guard let tab = anyTab(id) else { return .failed("The tab is gone.") }
             return await printWithoutPanel(tab, printer: printer, copies: copies, to: file)
@@ -172,8 +186,7 @@ extension BrowserAgentHost: AgentAppHost {
             guard case .success(let data) = rendered, let document = PDFDocument(data: data) else { return .failed("The page could not be rendered as PDF.") }
             return document.write(to: destination) ? .done : .failed("The PDF could not be saved at \(destination.path).")
         case .closeOtherTabs(let id):
-            guard let tab = anyTab(id), let space = tab.spaceID, !tab.isInSmallWindow,
-                  let window = window(selecting: tab), window.kind == .main, window.selectedTab === tab else { return .failed("No window can show the tab.") }
+            guard let tab = anyTab(id), let space = tab.spaceID, !tab.isInSmallWindow else { return .failed("No window can show the tab.") }
             let others = session.tabs.filter {
                 $0.spaceID == space && $0.isListedInSidebar && !$0.isPinned && $0.agentOwnerID == nil && $0 !== tab
             }
@@ -265,7 +278,7 @@ extension BrowserAgentHost: AgentAppHost {
         case let .openRemoteTab(spaceID, groupID, index, expectedURL):
             guard let space = session.spaces.first(where: { $0.id == spaceID }), let group = session.remoteTabs(in: space).first(where: { $0.id == groupID }),
                   group.orderedTabs.indices.contains(index), group.orderedTabs[index].url == expectedURL,
-                  let tab = session.openRemoteTab(group.orderedTabs[index], from: group) else { return .failed("The tab from the other Mac is gone.") }
+                  let tab = session.openRemoteTab(group.orderedTabs[index], from: group, select: false) else { return .failed("The tab from the other Mac is gone.") }
             return AgentAppResult(tabID: tab.id)
         // Plugin commands
         case let .runPluginCommand(plugin, commandID, personaID, tabID, spaceID, argument):
@@ -273,18 +286,20 @@ extension BrowserAgentHost: AgentAppHost {
                   let ref = session.plugins(in: personaID).contributions.allCommands.first(where: { $0.plugin.rawValue == plugin && $0.item.id == commandID })?.ref else {
                 return .failed("The command is gone.")
             }
+            let invocation: PluginInvocation
             if let tabID {
                 guard let tab = anyTab(tabID), tab.personaID == personaID else { return .failed("The tab is gone.") }
-                guard let window = session.windows.first(where: { $0.shows(tab) }) ?? window(selecting: tab) else { return .failed("No window can show the tab.") }
-                window.runPluginCommand(ref, onTab: tab, argument: argument)
-            } else if let spaceID {
-                guard let space = session.spaces.first(where: { $0.id == spaceID && $0.resolvedPersonaID == personaID }) else { return .failed("The space is gone.") }
-                let window = session.windows.first { $0.kind == .main && !$0.isPrivate && $0.currentSpaceID == spaceID } ?? session.regularWindow(in: spaceID)
-                window.runPluginCommand(ref, inSpace: space, argument: argument)
+                session.loadPage(of: tab)
+                invocation = PluginInvocation(tab: session.pluginTab(tab), source: .contextMenu, argument: argument)
             } else {
-                let window = session.windows.first { $0.kind == .main && !$0.isPrivate && $0.personaID == personaID } ?? session.regularWindow(in: session.preferredSpace(in: personaID).id)
-                window.runPluginCommand(ref, source: .palette, argument: argument)
+                if let spaceID, !session.spaces.contains(where: { $0.id == spaceID && $0.resolvedPersonaID == personaID }) {
+                    return .failed("The space is gone.")
+                }
+                let window = session.windows.first { $0.kind == .main && $0.personaID == personaID && (spaceID == nil || $0.currentSpaceID == spaceID) }
+                invocation = PluginInvocation(tab: window?.selectedPluginTab(of: personaID), spaceID: spaceID,
+                                              source: spaceID == nil ? .palette : .menu, argument: argument)
             }
+            await session.plugins(in: personaID).run(ref, invocation)
             return .done
         case .writeClipboard(let clipboard):
             let board = NSPasteboard.general
@@ -321,18 +336,7 @@ extension BrowserAgentHost: AgentAppHost {
         session.allTabs.first { $0.id == id }
     }
 
-    /// The window that selects the tab: one that shows it already, or a main window of its space or Persona that selects it now.
-    private func window(selecting tab: Tab) -> BrowserWindowModel? {
-        // A window that keeps the tab selected behind the placeholder does not count: selecting it there would take the page from the window that shows it.
-        if let window = session.windows.first(where: { $0.shownSelectedTab === tab }) { return window }
-        let candidates = session.windows.filter { $0.privateSessionID == tab.privateSessionID && ($0.kind == .main || $0.shows(tab)) }
-        guard let window = candidates.first(where: { $0.shows(tab) }) ?? candidates.first(where: { tab.spaceID != nil && $0.currentSpaceID == tab.spaceID })
-                ?? candidates.first(where: { $0.personaID == tab.personaID }) ?? (tab.isPrivate ? nil : session.lastMainWindow) else { return nil }
-        window.selectTab(tab.id)
-        return window.selectedTab === tab ? window : nil
-    }
-
-    private func pageCommand(_ command: AgentPageCommand, on tab: Tab, percent: Int?) -> AgentAppResult {
+    private func pageCommand(_ command: AgentPageCommand, on tab: Tab, percent: Int?) async -> AgentAppResult {
         switch command {
         case .zoomIn, .zoomOut, .zoomReset, .setZoom:
             let current = tab.webContents.zoomFactor
@@ -348,14 +352,28 @@ extension BrowserAgentHost: AgentAppHost {
             return .done
         default: break
         }
-        guard let window = window(selecting: tab) else { return .failed("No window can show the tab.") }
-        guard !window.isSelectedPageCovered else { return .failed("A preview covers the tab's page.") }
+        guard session.window(showing: tab)?.isSelectedPageCovered != true else { return .failed("A preview covers the tab's page.") }
         switch command {
-        case .stop: window.stopLoading()
-        case .reload: window.reload(.normal)
-        case .hardReload: window.reload(.ignoringCache)
-        case .emptyCacheAndReload: window.reload(.emptyingCache)
+        case .stop:
+            tab.webContents.navigationController.stop()
+        case .reload, .hardReload, .emptyCacheAndReload:
+            session.loadPage(of: tab)
+            guard tab.isLoaded else { return .failed("The tab has no page loaded.") }
+            if command == .emptyCacheAndReload {
+                let contents = tab.webContents, document = tab.documentID
+                await withCheckedContinuation { done in
+                    session.removeHTTPCache(engine: tab.engineKind, personaID: tab.personaID, privateSessionID: tab.privateSessionID) { done.resume() }
+                }
+                guard !Task.isCancelled, !session.isQuitting, anyTab(tab.id) === tab,
+                      tab.webContents === contents, tab.documentID == document else { return .failed("The reload ended or the page changed.") }
+            }
+            tab.pendingCause = nil
+            let navigation = tab.webContents.navigationController
+            if command == .reload { navigation.reload() } else { navigation.reloadWithoutCache() }
         case .toggleDeveloperTools:
+            guard let window = session.window(showing: tab), window.shownSelectedTab === tab else {
+                return .failed("Show the tab before toggling its developer tools.")
+            }
             guard window.canShowDeveloperTools else { return .failed("The tab's engine offers no developer tools for it.") }
             window.toggleDeveloperTools()
         default: break

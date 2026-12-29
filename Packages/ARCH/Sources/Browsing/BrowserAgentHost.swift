@@ -114,6 +114,7 @@ import Foundation
 
     /// Opens and follows an agent-owned tab, returning its current browser facts.
     public func openAgentTab(at url: URL, engine: EngineKind?, for owner: AgentTabOwner) -> AgentTabInfo? {
+        guard !session.isQuitting else { return nil }
         let opened: Tab?
         if owner.isPrivate {
             opened = session.openPrivateAgentTab(url: url, engine: engine, owner: owner)
@@ -316,6 +317,7 @@ import Foundation
 
     /// Shows a tab by the rule a step's tab button follows (`BrowserWindowModel.showAgentTab(_:)`): a small window's tab brings its small window forward, since the main window selecting it would close that window and leave the tab out of every list; any other tab is selected in the front main window, which comes forward. A tab that has closed shows nothing.
     public func showTab(_ tabID: UUID) {
+        guard !session.isQuitting else { return }
         let tabID = session.agentExtensionPopups.shownTabID(for: tabID)
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }) else { return }
         if tab.isPrivate {
@@ -334,7 +336,7 @@ import Foundation
     }
 
     public func showInternalPage(_ text: String) -> String? {
-        guard let page = InternalPage(address: text) else { return nil }
+        guard !session.isQuitting, let page = InternalPage(address: text) else { return nil }
         let window = session.sidebarTarget()
         window.showInternalPage(page)
         window.nsWindow?.makeKeyAndOrderFront(nil)
@@ -343,29 +345,37 @@ import Foundation
 
     /// `hand_to_user`'s `showTab`: a tab the front main window selects comes back with what that window showed before, its tab and space, once the step ends, unless the window has left the handed tab meanwhile; a remembered tab that closed or moved to a small window stays where it is. A small window's or private window's tab, and a tab the window already showed, need no restore.
     public func showTabRestorably(_ tabID: UUID) -> (@MainActor () -> Void)? {
+        guard !session.isQuitting else { return nil }
         guard let tab = agentVisibleTabs.first(where: { $0.id == tabID }), !tab.isPrivate, !tab.isInSmallWindow else {
             showTab(tabID)
             return nil
         }
         let window = session.sidebarTarget()
-        let previousTabID = window.selectedTabID, previousSpaceID = window.currentSpaceID
+        let previous = window.selectedTab, previousSpaceID = window.currentSpaceID
         window.showAgentTab(tabID)
         window.nsWindow?.makeKeyAndOrderFront(nil)
-        guard previousTabID != tabID, window.selectedTabID == tabID else { return nil }
-        return { [weak self, weak window] in
-            guard let self, let window, window.selectedTabID == tabID else { return }
-            if window.currentSpaceID != previousSpaceID, self.session.spaces.contains(where: { $0.id == previousSpaceID }) { window.switchToSpace(previousSpaceID) }
-            if let previousTabID {
-                if window.selectedTabID != previousTabID, self.session.allTabs.contains(where: { $0.id == previousTabID && !$0.isInSmallWindow }) { window.selectTab(previousTabID) }
-            } else if window.selectedTabID == tabID {
-                window.selectTab(nil)
+        guard previous !== tab, window.selectedTab === tab else { return nil }
+        let revision = window.selectionRevision
+        return { [weak self, weak window, weak tab, weak previous] in
+            guard let self, !self.session.isQuitting, let window, let tab,
+                  self.session.windows.contains(where: { $0 === window }),
+                  window.selectionRevision == revision, window.shownSelectedTab === tab,
+                  let space = self.session.spaces.first(where: { $0.id == previousSpaceID }) else { return }
+            let target = previous.flatMap { old in
+                self.session.allTabs.first {
+                    $0 === old && !$0.isInSmallWindow && $0.personaID == space.resolvedPersonaID &&
+                    ($0.spaceID == nil || $0.spaceID == space.id) && !window.isShownInAnotherWindow($0)
+                }
             }
+            window.currentSpaceID = space.id
+            window.selectTab(target?.id)
         }
     }
 
     /// `hand_to_user` on an agent tab, which keeps its folder and its place there throughout: `.smallWindow` shows it in a small window of its own (`BrowserSession.showAgentTabInSmallWindow(_:)`), whose closing the returned closure does once the step ends, unless the user moved or closed the tab meanwhile; `.agentPanel` shows it in the front main window's agent panel (`BrowserSession.showAgentTabInAgentPanel(_:in:)`), in the conversation of the session that hands it over, whose hold the closure ends, putting the tab back from a small window if the panel's Open in Small Window moved it there. Nil for `.mainWindow` and any other tab.
     /// A second hand-off of a tab that one already holds, as an outside client's second `hand_to_user`, shares it: the tab stays where the first put it, and only the last to end puts it back (`handOffs`).
     public func handAgentTab(_ tabID: UUID, to place: AgentHandOffPlace) -> (@MainActor () -> Void)? {
+        guard !session.isQuitting else { return nil }
         if handOffs[tabID] != nil {
             handOffs[tabID]?.count += 1
             return endingHandOff(of: tabID)
@@ -449,7 +459,14 @@ import Foundation
             tab.privateAgentOwnerID = nil
             followed[tab.id] = nil
         }
-        for window in session.windows where window.privateOwnerID == ownerID { window.privateOwnerID = nil }
+        for window in session.windows where window.privateOwnerID == ownerID {
+            // Empty windows still belong to the download cleanup path.
+            guard let first = window.privateTabs.first else { continue }
+            window.privateOwnerID = nil
+            guard !session.isQuitting, let native = window.nsWindow, !native.isVisible, !native.isMiniaturized else { continue }
+            if window.selectedTabID == nil { window.selectTab(first.id) }
+            native.orderBack(nil)
+        }
     }
 
     /// Lists downloads started by this owner's allowed source tabs, including its private sessions, without matching unrelated downloads of the same address.
@@ -468,12 +485,14 @@ import Foundation
     }
 
     public func showOutsideCard(_ approval: AgentApproval) {
+        guard !session.isQuitting else { return }
         // The page of the tab it names shows it while a window shows that tab (`AgentOutsideCardLayer`).
         if let tabID = approval.tabID, let tab = session.allTabs.first(where: { $0.id == tabID }), session.window(showing: tab) != nil { return }
         session.outsideCardWindowID = session.sidebarTarget().id
     }
 
     public func focusHandedTab(_ tabID: UUID) {
+        guard !session.isQuitting else { return }
         guard let tab = session.allTabs.first(where: { $0.id == tabID }), let window = session.window(showing: tab) else { return }
         if window.selectedTabID != tabID { window.selectTab(tabID) }
         if let nsWindow = window.nsWindow {

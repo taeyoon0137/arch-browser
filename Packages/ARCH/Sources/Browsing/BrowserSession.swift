@@ -125,6 +125,7 @@ final class EngineRuntime {
     /// The agents' service, which the app sets once it has made it; the agent panel and the bottom bar's indicator show its sessions.
     public var agents: AgentService? {
         didSet {
+            allTabs.forEach { $0.agentActivity = agents?.acting }
             guard agents != nil else { return }
             for id in pendingConversationRemovals { deleteConversations(in: id) }
             pendingConversationRemovals.removeAll()
@@ -381,7 +382,7 @@ final class EngineRuntime {
         privateRuntimes[id] = [:]
         let record = SessionSnapshot.WindowRecord(id: UUID(), frame: nil, currentSpaceID: id, selectedTabID: nil, isSidebarVisible: true)
         let window = BrowserWindowModel(session: self, record: record, kind: .main, privateSessionID: id, privateOwnerID: ownerID)
-        windows.insert(window, at: 0)
+        if ownerID == nil { windows.insert(window, at: 0) } else { windows.append(window) }
         if createsNativeWindow { windowControllers.append(BrowserWindowController(model: window, cascadingFrom: nil)) }
         updateFocusedTab()
         return window
@@ -404,7 +405,7 @@ final class EngineRuntime {
         guard let id = window.privateSessionID, privateRuntimes[id] != nil else { return nil }
         if ownerID != window.privateOwnerID {
             let isolated = makePrivateWindow(ownerID: ownerID, createsNativeWindow: window.nsWindow != nil)
-            isolated.nsWindow?.makeKeyAndOrderFront(nil)
+            if ownerID == nil { isolated.nsWindow?.makeKeyAndOrderFront(nil) }
             return openPrivateTab(url: url, in: isolated, ownerID: ownerID, engine: engine, select: select)
         }
         let preferred = engine ?? defaultEngine
@@ -485,8 +486,7 @@ final class EngineRuntime {
     func openPrivateAgentTab(url: URL, engine: EngineKind?, owner: AgentTabOwner) -> Tab? {
         let origin = spaces.first { $0.id == owner.spaceID }?.resolvedPersonaID ?? privateOrigin(of: owner.spaceID)
         let window = makePrivateWindow(ownerID: owner.id, createsNativeWindow: true, origin: origin, originSpace: owner.spaceID)
-        window.nsWindow?.makeKeyAndOrderFront(nil)
-        return openPrivateTab(url: url, in: window, ownerID: owner.id, engine: engine)
+        return openPrivateTab(url: url, in: window, ownerID: owner.id, engine: engine, select: false)
     }
 
     @discardableResult
@@ -651,7 +651,7 @@ final class EngineRuntime {
 
     /// Opens the saved session's main windows once at launch, after the app has built its menus.
     public func restoreWindows() {
-        if windows.isEmpty { reopenWindows(windowsToReopen) }
+        if !isQuitting, windows.allSatisfy({ $0.privateOwnerID != nil && $0.nsWindow?.isVisible != true }) { reopenWindows(windowsToReopen) }
     }
 
     /// New Window: opens a main window on the active window's current space, or on the last main window's while none is open, with no tab selected (open decision 8).
@@ -1795,23 +1795,27 @@ final class EngineRuntime {
         // A tab a page opens comes from the page's runtime, so it belongs to the page's Persona, and it keeps the page as its opener. The window that shows the page shows the new tab, in the page's space, which is that window's current space, or in another small window beside a small window. A page that no window shows opens it behind, marked unread, in the page's space or, for a favorite's page, its Persona's preferred space. A page of a tab that a script plugin opened, before the user acted in it, opens its tab held as theirs (`PageDownloadGate.holdUntilUserActs()`), so that their own pages cannot download through the tabs they open.
         tab.routeNewTabLink = { [weak self, weak tab] action in
             guard let self, let tab, self.allTabs.contains(where: { $0 === tab }) else { return .cancel }
+            guard !self.isQuitting else { return .cancel }
             guard !tab.isPrivate else { return .openLinkInNewTab }
             let source = self.window(showing: tab)
             let origin = source?.currentSpace ?? self.spaces.first { $0.id == tab.spaceID } ?? self.preferredSpace(in: tab.personaID)
             guard let destination = self.destination(forOpening: origin, url: action.url) else { return .openLinkInNewTab }
+            let automated = tab.isAgentDriven
             if destination.space.resolvedPersonaID == tab.personaID {
-                tab.pendingSiteRuleOpenings.append((action.url, action.disposition, destination, source?.id))
+                tab.pendingSiteRuleOpenings.append((action.url, action.disposition, destination, source?.id, automated))
                 return .openLinkInNewTab
             }
+            let background = automated || action.disposition == .newBackgroundTab
             // Cancel before the source engine creates or loads a page with its profile and referrer.
             DispatchQueue.main.async { [weak self, weak tab, weak source] in
-                guard let self, let tab, self.allTabs.contains(where: { $0 === tab }),
+                guard let self, !self.isQuitting, let tab, self.allTabs.contains(where: { $0 === tab }),
                       let space = self.siteRuleDestination(destination.rule), space.resolvedPersonaID == destination.rule.personaID else { return }
                 let resolved = SiteRuleDestination(rule: destination.rule, space: space, originSpaceID: destination.originSpaceID,
                                                    originPersonaID: destination.originPersonaID)
-                let source = source.flatMap { window in self.windows.contains { $0 === window } ? window : nil }
+                let source = source.flatMap { self.window(showing: tab) === $0 ? $0 : nil }
                 let opened = self.openRoutedTab(url: action.url, destination: resolved, source: source,
-                                                background: action.disposition == .newBackgroundTab || source == nil)
+                                                background: background || source == nil)
+                opened.openedByAutomation = automated
                 if tab.pageDownloads.isHeldUntilUserActs { opened.pageDownloads.holdUntilUserActs() }
             }
             return .cancel
@@ -1821,8 +1825,17 @@ final class EngineRuntime {
             // A Persona without a profile, such as one a synced deletion removed, cannot own the popup, which no tab then takes.
             guard let runtime = self.runtime(for: popup.engineKind, in: personaID) else { return }
             runtime.browser.takeOwnership(of: popup)
+            guard !self.isQuitting else { return self.retire(popup, of: personaID) }
+            // Trusted input also looks like a gesture to the engine. Keep the opener and policy checks.
+            var automated = tab.isAgentDriven
+            let isUserInitiated = isUserInitiated && !automated
             let isHeld = tab.pageDownloads.isHeldUntilUserActs
-            defer { if isHeld { self.tabs.first { $0.webContents === popup }?.pageDownloads.holdUntilUserActs() } }
+            defer {
+                if automated || isHeld, let opened = self.tabs.first(where: { $0.webContents === popup }) {
+                    opened.openedByAutomation = automated
+                    if isHeld { opened.pageDownloads.holdUntilUserActs() }
+                }
+            }
             if let id = tab.privateSessionID {
                 let opened = self.adoptPrivate(popup, sessionID: id, ownerID: tab.agentOwnerID, opener: tab.webContents)
                 if let owner = tab.agentOwnerID {
@@ -1837,20 +1850,21 @@ final class EngineRuntime {
                     if isUserInitiated, disposition != .newBackgroundTab, let window = self.windows.first(where: { $0.privateSessionID == id && $0.shows(tab) }) {
                         window.selectTab(opened.id)
                         window.focusPage()
-                    } else if isUserInitiated, disposition == .newBackgroundTab, self.agents?.isWorking(owner) != true {
+                    } else if isUserInitiated, disposition == .newBackgroundTab {
                         // Waits for the user, as in `adoptAgentPopup`.
                         opened.isUnread = true
                     }
                     return
                 }
-                if disposition != .newBackgroundTab { self.windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == opened.id } }?.selectTab(opened.id) }
+                if !automated, disposition != .newBackgroundTab { self.windows.first { $0.privateSessionID == id && $0.privateTabs.contains { $0.id == opened.id } }?.selectTab(opened.id) }
                 return
             }
             if let owner = tab.agentOwnerID { return self.adoptAgentPopup(popup, targetURL: targetURL, disposition: disposition, isUserInitiated: isUserInitiated, opener: tab, owner: owner) }
-            let window = self.window(showing: tab)
             if let index = tab.pendingSiteRuleOpenings.firstIndex(where: { $0.url == targetURL && $0.disposition == disposition }) {
                 let pending = tab.pendingSiteRuleOpenings.remove(at: index)
-                let source = self.windows.first { $0.id == pending.sourceWindowID }
+                automated = automated || pending.automated
+                let window = automated ? nil : self.window(showing: tab)
+                let source = window?.id == pending.sourceWindowID ? window : nil
                 // The space may have been deleted while the engine created the page. The page's profile is already fixed.
                 if let space = self.siteRuleDestination(pending.destination.rule), space.resolvedPersonaID == personaID {
                     let opened = self.adopt(popup, spaceID: space.id, personaID: personaID, pinned: false, select: false,
@@ -1871,6 +1885,7 @@ final class EngineRuntime {
                     return
                 }
             }
+            let window = automated ? nil : self.window(showing: tab)
             // A popup that a script opens, as `window.open` with a popup's features or a site's sign-in request does, shows in Peek over its tab, with the tab's page as its opener, so it can report back; it closes with the panel, and the panel with it when it closes itself. A popup to an address that a site rule names opens as a tab of the opener's space instead, as below, since its page already has the opener's profile; so does one of a tab held for a script plugin.
             if disposition == .newPopup, !isHeld, let window, window.shows(tab), let url = targetURL ?? popup.url,
                self.siteRule(for: url).flatMap(self.siteRuleDestination) == nil {
@@ -1958,13 +1973,13 @@ final class EngineRuntime {
         }
         // A leave-page card shows over its page. The window that shows the tab makes it the focused pane, and another window selects a tab that no window shows.
         tab.requestSelection = { [weak self, weak tab] in
-            guard let self, let tab else { return }
+            guard let self, !self.isQuitting, let tab else { return }
             guard let window = self.window(showing: tab) else { return self.selectUnshownTab(tab) }
             if window.selectedTabID != tab.id { window.selectTab(tab.id) }
         }
         // The page asks to be seen, as the return button of its picture-in-picture window does: the tab is selected as above, and its window comes forward, out of the Dock if it is minimized, with the app.
         tab.requestActivation = { [weak self, weak tab] in
-            guard let self, let tab else { return }
+            guard let self, !self.isQuitting, let tab, self.allTabs.contains(where: { $0 === tab }) else { return }
             tab.requestSelection?()
             guard let window = self.window(showing: tab)?.nsWindow else { return }
             if window.isMiniaturized { window.deminiaturize(nil) }
@@ -2024,7 +2039,7 @@ final class EngineRuntime {
         // The page fills the window that shows it. A page that no window shows leaves fullscreen; the engine is still in its callback, so that happens on the next turn of the run loop.
         tab.didChangeFullscreen = { [weak self, weak tab] isFullscreen in
             guard let self, let tab else { return }
-            if let window = self.window(showing: tab) {
+            if let window = self.window(showing: tab), !isFullscreen || (!tab.isAgentDriven && !self.isQuitting) {
                 window.setPageFullscreen(isFullscreen, of: tab)
             } else if isFullscreen {
                 DispatchQueue.main.async { [weak tab] in tab?.webContents.exitFullscreen() }
@@ -2032,7 +2047,7 @@ final class EngineRuntime {
         }
         // Context-menu links follow automatic Peek; other links open in the background in the source Persona and engine. Command-click and middle-click use `openNewTab`.
         tab.openURLInNewTab = { [weak self, weak tab] url in
-            guard let self, let tab, self.allTabs.contains(where: { $0 === tab }) else { return }
+            guard let self, !self.isQuitting, let tab, self.allTabs.contains(where: { $0 === tab }) else { return }
             if tab.isPrivate {
                 if let window = self.windows.first(where: { $0.privateSessionID == tab.privateSessionID && $0.privateTabs.contains { $0.id == tab.id } }) {
                     _ = self.openPrivateTab(url: url, in: window, engine: tab.preferredEngine, select: false)
@@ -2045,7 +2060,7 @@ final class EngineRuntime {
                 let opened = self.openRoutedTab(url: url, destination: destination, source: source, background: true,
                                                engine: destination.space.resolvedPersonaID == tab.personaID ? tab.preferredEngine : self.defaultEngine)
                 if opened.personaID == tab.personaID { opened.opener = tab.webContents }
-            } else if !tab.pageDownloads.isHeldUntilUserActs, let window = self.window(showing: tab),
+            } else if !tab.isAgentDriven, !tab.pageDownloads.isHeldUntilUserActs, let window = self.window(showing: tab),
                self.siteRule(for: url).flatMap(self.siteRuleDestination) == nil,
                PeekPolicy.shouldPeek(from: tab.url, to: url, isPinnedOrFavorite: tab.isPinned || tab.spaceID == nil,
                                      disposition: .newBackgroundTab, isUserInitiatedLink: true, enabled: PeekPolicy.automaticallyPeeks) {
@@ -2083,7 +2098,7 @@ final class EngineRuntime {
         }
         // Explicit Peek follows a matching site rule first; private pages never enter the preview panel.
         tab.previewLink = { [weak self, weak tab] url in
-            guard let self, let tab, !tab.isPrivate, tab.agentOwnerID == nil,
+            guard let self, !self.isQuitting, let tab, !tab.isPrivate, tab.agentOwnerID == nil,
                   self.allTabs.contains(where: { $0 === tab }), let window = self.window(showing: tab) else { return }
             if let destination = self.destination(forOpening: window.currentSpace, url: url) {
                 let opened = self.openRoutedTab(url: url, destination: destination, source: window, background: false,
@@ -2123,6 +2138,7 @@ final class EngineRuntime {
         tab.agentSignIns = agentSignIns
         // A tab is an agent's while an agent folder holds it.
         tab.agentOwnerOfFolder = { [weak self] id in self?.folders.first { $0.id == id }?.agentSessionID }
+        tab.agentActivity = agents?.acting
         tab.agentMonitor = agentMonitor
         // Every change to what `session.json` keeps of a tab, such as a new address or name, is saved.
         if !tab.isPrivate { tabObservers[tab.id] = tab.persistedChanges.sink { [weak self] in self?.scheduleSave() } }
@@ -2308,7 +2324,18 @@ final class EngineRuntime {
         }
         windows.forEach { $0.tabDidClose(tab.id) }
         moveSelections(awayFrom: tab, reason: reason)
+        if let id = tab.privateSessionID { closeIdlePrivateAgentWindows(in: id) }
         return true
+    }
+
+    /// An unseen window has no close button. Keep its profile alive while a download still needs it.
+    private func closeIdlePrivateAgentWindows(in id: UUID) {
+        guard privateRuntimes[id] != nil,
+              !privateDownloads.contains(where: { $0.personaID == id && !$0.isFinished }) else { return }
+        for window in windows where window.privateSessionID == id && window.privateOwnerID != nil
+            && window.privateTabs.isEmpty && window.nsWindow?.isVisible == false {
+            window.close()
+        }
     }
 
     /// Closing a pinned tab (bookmark rule 4), which returns whether the tab was still listed: its page closes as a closed tab's does, but the tab keeps its place, folder, and ID with a stand-in at its saved page, without page state, that shows the site's icon. A window that shows its page in fullscreen leaves it, its prompts end, and it leaves its split view; each window that selected it selects another tab before the stand-in takes its place, so that no window loads the page again. Nothing joins the closed list or the tab close log.
@@ -2339,7 +2366,7 @@ final class EngineRuntime {
         let opener = returnsToOpener ? allTabs.first { $0.webContents === tab.opener && $0.isListedInSidebar } : nil
         for window in windows where window.selectedTabID == tab.id {
             if window.isPrivate {
-                let candidates = [opener].compactMap { $0 } + window.previouslySelectedTabs + window.privateTabs
+                let candidates = [opener].compactMap { $0 } + window.previouslySelectedTabs + window.privateTabs.filter { $0.agentOwnerID == nil }
                 window.selectTab(candidates.first { candidate in candidate !== tab && window.privateTabs.contains { $0 === candidate } }?.id)
                 continue
             }
@@ -2348,14 +2375,14 @@ final class EngineRuntime {
                 continue
             }
             let next = Self.tabToSelect(after: tab, opener: opener, splitNeighbor: splitNeighbor, among: tabs, spaceID: tab.spaceID ?? window.currentSpaceID,
-                                        recentTabs: reason == .download ? window.recentTabs : window.previouslySelectedTabs, isShownInAnotherWindow: window.isShownInAnotherWindow)
+                                        recentTabs: reason == .download ? window.recentTabs.filter { $0.agentOwnerID == nil } : window.previouslySelectedTabs, isShownInAnotherWindow: window.isShownInAnotherWindow)
             window.selectTab(next?.id)
         }
     }
 
     /// The tab that a window selects after its selected `tab` closes or unloads, one that no other window shows (window rule 3): `opener`, then `splitNeighbor`, so the rest of a split view stays on screen, then `recentTabs`, the tabs the window selected before, most recent first, which include a pinned tab and a favorite's tab, or else a listed open tab of `spaceID` among `tabs` before a pinned one, or nil for the empty page. A pinned tab without its page is passed over: it is closed (bookmark rule 4), so selecting it would load a page the user closed or has not opened since launch, and two pinned tabs whose saved pages are files would download them in turn.
     static func tabToSelect(after tab: Tab, opener: Tab?, splitNeighbor: Tab?, among tabs: [Tab], spaceID: UUID?, recentTabs: [Tab] = [], isShownInAnotherWindow: (Tab) -> Bool) -> Tab? {
-        let siblings = tabs.filter { $0 !== tab && $0.spaceID == spaceID && $0.isListedInSidebar }
+        let siblings = tabs.filter { $0 !== tab && $0.spaceID == spaceID && $0.agentOwnerID == nil && $0.isListedInSidebar }
         let candidates = [opener, splitNeighbor].compactMap { $0 } + recentTabs + siblings.filter { !$0.isPinned } + siblings
         return candidates.first { $0 !== tab && ($0.isLoaded || !$0.isPinned) && !isShownInAnotherWindow($0) }
     }
@@ -2483,7 +2510,12 @@ final class EngineRuntime {
     }
 
     public func reopenLastClosedTab() {
-        guard let record = closedTabs.popLast() else { return }
+        reopenLastClosedTab(select: true)
+    }
+
+    @discardableResult
+    func reopenLastClosedTab(select: Bool) -> Tab? {
+        guard !isQuitting, let record = closedTabs.popLast() else { return nil }
         undoableCloseCount = max(0, undoableCloseCount - 1)
         let spaceID = if spaces.contains(where: { $0.id == record.spaceID }) {
             record.spaceID
@@ -2496,8 +2528,9 @@ final class EngineRuntime {
         // Sync can reinstate a pin while its local closed record still waits. Open tabs keep their IDs, as they do when loading a snapshot.
         let id = record.id ?? UUID()
         let idInUse = allTabs.contains { $0.id == id } || savedFavoriteTabs.values.contains { $0.id == id }
-        let tab = adopt(makeWebContents(url: record.url, engine: record.engine, state: nil, in: personaID), id: idInUse ? UUID() : id, spaceID: spaceID, personaID: personaID, pinned: record.isPinned, select: true, preferredEngine: record.engine ?? defaultEngine)
+        let tab = adopt(makeWebContents(url: record.url, engine: record.engine, state: nil, in: personaID), id: idInUse ? UUID() : id, spaceID: spaceID, personaID: personaID, pinned: record.isPinned, select: select, preferredEngine: record.engine ?? defaultEngine)
         tab.reopen(record, folderID: existingFolderID(record.folderID, spaceID: spaceID, pinned: record.isPinned))
+        return tab
     }
 
     /// Duplicate: opens a copy of a space's tab right after it, in its list and folder, at its current address in its engine, and returns it for the window to select. A copy of an agent tab goes outside its agent folder as the user's own tab. A pinned copy keeps the original's saved page (bookmark rule 2). A favorite's tab and a small window's tab have no row to duplicate.
@@ -3477,8 +3510,7 @@ final class EngineRuntime {
         agentMonitor?.agentTab(opener, owner: owner, didReport: .opened(tab: opened.id))
         guard isUserInitiated, let window = window(showing: opener) else { return }
         if disposition == .newBackgroundTab {
-            // A link the user opened to read later waits for them; an agent's own click also counts as the user's to the engine.
-            if agents?.isWorking(owner) != true { opened.isUnread = true }
+            opened.isUnread = true
             return
         }
         if disposition != .newPopup, window.kind == .main, window.shows(opener), !window.showsInAgentPanel(opener) {
@@ -4337,7 +4369,7 @@ extension BrowserSession: @preconcurrency EngineBrowserContextDelegate {
                 agentMonitor?.agentTab(tab, owner: owner, didReport: .opened(tab: tab.id))
             }
             tab.webContents.navigationController.load(URLRequest(url: url))
-            window.selectTab(tab.id)
+            if window.privateOwnerID == nil { window.selectTab(tab.id) }
             completion(tab.webContents)
             return
         }
@@ -4465,13 +4497,16 @@ extension BrowserSession: @preconcurrency EngineDownloadsDelegate {
         if !wasFinished, entry.state == .completed, privateRuntimes[entry.personaID] == nil, !windows.contains(where: { $0.isLibraryVisible && $0.libraryTab == .downloads }) { unseenDownloadIDs.insert(entry.id) }
         if !wasFinished, entry.state == .completed, privateRuntimes[entry.personaID] == nil { downloadNotifier.downloadDidFinish(entry) }
         closeDownloadPagesIfIdle()
+        if entry.isFinished { closeIdlePrivateAgentWindows(in: entry.personaID) }
     }
 
     public func downloads(_ downloads: any EngineDownloads, didRemove item: any EngineDownloadItem) {
-        if let entry = entry(for: item) { unseenDownloadIDs.remove(entry.id) }
+        let removed = entry(for: item)
+        if let removed { unseenDownloadIDs.remove(removed.id) }
         self.downloads.removeAll { $0.item === item }
         privateDownloads.removeAll { $0.item === item }
         closeDownloadPagesIfIdle()
+        if let removed { closeIdlePrivateAgentWindows(in: removed.personaID) }
     }
 
     /// A download from a tab's page that `PageDownloadGate` holds waits for the answer to a card over the tab, and a refused one ends and leaves the downloads list, so that a page that keeps trying adds no rows. A tab that only pointed at the file downloads as a download of the page that opened it, through that page's gate and with the card over that page's tab, so that a page cannot open file after file in new tabs without asking, as with `window.open`; one that no tab's page opened, as one the user opened, or a page without a tab, has nothing to ask about, and an agent tab's download has had the user's answer on the agent's card (rule P6), so no card over a tab that the user may not be looking at holds it. The others go on as `chooseDestination` says.

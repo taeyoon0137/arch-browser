@@ -477,7 +477,7 @@ public enum AgentToolCatalog {
         AgentTool("show_tab", .interacts, [.waitsForUser], "Selects one of the user's tabs in the front window, so the user sees it.", [
             AgentToolParameter("tab", .string, required: true, "The tab's handle from list_sidebar."),
         ]),
-        AgentTool("reopen_closed_tab", .interacts, [.waitsForUser], "Reopens the most recently closed tab as Reopen Closed Tab does, when it belonged to a space the session may use, and returns its handle."),
+        AgentTool("reopen_closed_tab", .interacts, [.waitsForUser], "Reopens the most recently closed tab in the background when it belonged to a space the session may use, and returns its handle."),
         AgentTool("split_view", .interacts, [.waitsForUser], "Shows two to four of the user's tabs of one space side by side in a split view, left to right, and selects it in the front window.", [
             AgentToolParameter("tabs", .list(nil), required: true, "Two to four tab handles from list_sidebar, of one space."),
         ]),

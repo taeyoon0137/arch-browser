@@ -38,6 +38,7 @@ public enum AgentColor: Int, CaseIterable, Sendable {
             case type
         }
 
+        fileprivate let ownerID: UUID
         /// The point in the page's view, in points from its top-left corner at a zoom factor of 1: `(x - visualViewport.offsetLeft) * visualViewport.scale` for a CSS point of the layout viewport, and likewise for `y`. The overlay multiplies it by the page's zoom factor (`EngineInput`).
         public let point: CGPoint
         public let kind: Kind
@@ -57,9 +58,9 @@ public enum AgentColor: Int, CaseIterable, Sendable {
 
     /// Records where an agent's input in a tab goes, right when it goes; ignored for a tab no agent uses now, so that a late action cannot bring the cursor back. Cleared with the tab's last activity.
     func point(on tabID: UUID, ownerID: UUID?, at point: CGPoint, kind: Pointer.Kind, travel: TimeInterval = AgentActingState.pointerTravel) {
-        guard let ownerID, tabIDs.contains(tabID), point.x.isFinite, point.y.isFinite else { return }
+        guard let ownerID, activities.values.contains(where: { $0.tabID == tabID && $0.ownerID == ownerID && $0.expiresAt == nil }), point.x.isFinite, point.y.isFinite else { return }
         pointerSerial += 1
-        pointersByTab[tabID] = Pointer(point: point, kind: kind, color: color(of: ownerID), travel: max(0, travel), serial: pointerSerial)
+        pointersByTab[tabID] = Pointer(ownerID: ownerID, point: point, kind: kind, color: color(of: ownerID), travel: max(0, travel), serial: pointerSerial)
     }
 
     /// By owner: its color, which it keeps while Arch runs.
@@ -82,6 +83,8 @@ public enum AgentColor: Int, CaseIterable, Sendable {
         let name: String
         let connectionID: UUID?
         let callID: UUID
+        var mayAnswer: Bool
+        var drivesPage: Bool
         var expiresAt: Date?
     }
 
@@ -103,11 +106,29 @@ public enum AgentColor: Int, CaseIterable, Sendable {
     }
 
     /// An engine operation keeps its glow until it finishes, even when another call on the tab finishes first.
-    func begin(tabID: UUID, ownerID: UUID, name: String = "", connectionID: UUID?, callID: UUID) -> UUID {
+    func begin(tabID: UUID, ownerID: UUID, name: String = "", connectionID: UUID?, callID: UUID, mayAnswer: Bool = true, drivesPage: Bool = false) -> UUID {
         let id = UUID()
-        activities[id] = Activity(tabID: tabID, ownerID: ownerID, name: name, connectionID: connectionID, callID: callID)
+        activities[id] = Activity(tabID: tabID, ownerID: ownerID, name: name, connectionID: connectionID, callID: callID, mayAnswer: mayAnswer, drivesPage: drivesPage)
         update()
         return id
+    }
+
+    /// A glow alone never assigns a dialog or file chooser to a client.
+    func answeringActors(on tabID: UUID) -> [Actor] {
+        actors(on: tabID).filter { actor in
+            activities.values.contains { $0.tabID == tabID && $0.ownerID == actor.id && $0.mayAnswer }
+        }
+    }
+
+    /// Both engines can report agent input as a user gesture. A real page event takes precedence.
+    public func drivesPage(_ tabID: UUID) -> Bool {
+        activities.values.contains { $0.tabID == tabID && $0.drivesPage }
+    }
+
+    public func userDidAct(in tabID: UUID) {
+        for (id, activity) in activities where activity.tabID == tabID && activity.drivesPage {
+            activities[id]?.drivesPage = false
+        }
     }
 
     /// Briefly keeps the glow between consecutive operations. A cancelled operation cannot restore a cleared glow.
@@ -118,8 +139,16 @@ public enum AgentColor: Int, CaseIterable, Sendable {
     }
 
     func clear(ownerID: UUID, connectionID: UUID? = nil) {
-        activities = activities.filter { _, activity in
-            activity.ownerID != ownerID || (connectionID != nil && activity.connectionID != connectionID)
+        for (id, activity) in activities where activity.ownerID == ownerID {
+            if let connectionID {
+                guard activity.connectionID == connectionID else { continue }
+                // Short-lived clients disconnect between calls. Keep only the original visual expiry.
+                if activity.expiresAt != nil {
+                    activities[id]?.mayAnswer = false
+                    continue
+                }
+            }
+            activities[id] = nil
         }
         if connectionID == nil { chooserClicks = chooserClicks.filter { $0.value.ownerID != ownerID } }
         update()
@@ -175,14 +204,15 @@ public enum AgentColor: Int, CaseIterable, Sendable {
         if actors != actorsByTab { actorsByTab = actors }
         if tabs != tabIDs { tabIDs = tabs }
         // A cursor goes with its agent, also while another agent stays on the tab.
-        let pointers = pointersByTab.filter { tab, pointer in actors[tab]?.contains { $0.color == pointer.color } ?? false }
+        let pointers = pointersByTab.filter { tab, pointer in owners[tab]?[pointer.ownerID] != nil }
         if pointers.count != pointersByTab.count { pointersByTab = pointers }
         expiryTask?.cancel()
         expiryTask = nil
         guard schedulesExpiry, let expiry = activities.values.compactMap(\.expiresAt).min() else { return }
         let delay = max(0, expiry.timeIntervalSince(now()))
+        let deadline = ContinuousClock.now + .seconds(delay)
         expiryTask = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
             self?.expire()
         }
     }
