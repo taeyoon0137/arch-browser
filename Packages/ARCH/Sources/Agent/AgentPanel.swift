@@ -1,7 +1,7 @@
 // The agent panel shows an in-app session's conversation in the browser's trailing column (docs/agents.md, The agent panel).
 // Its header shows the title and separate mode and tab-range menus. Session details hold the model, place, and sites; Session actions also opens shared tabs. The mode the user picks acts at once, lower or higher.
 // The transcript shows the user's messages in bubbles at the trailing edge, replies as the page reader does, collapsed thinking, steps with a mark and plain words for a step that did not go through, errors, and each turn's model and tokens.
-// The oldest waiting card is pinned above the message field and takes only the room it needs, up to a share of the panel; its buttons stay in view while its facts scroll.
+// The oldest waiting card is pinned above the message field and takes only the room it needs, up to a share of the panel; its buttons stay in view while its facts scroll. A question of the agent shows inside the message box instead (`AgentQuestionPrompt`), unless a message is already being written there.
 // Cards cover approvals, questions, tab sharing, downloads, and external links. Queued messages have Send Now and Remove.
 // Take Over and Hand Back control the session: while the user has control, a strip above the transcript says so with Hand Back, and an ended session's strip offers New Agent Task. The session's watches on tabs show in a strip there too, each with Stop. The next-message field's Send becomes Stop while a turn runs.
 import AgentControl
@@ -32,7 +32,13 @@ public struct AgentSessionPanel: View {
     @State private var isUserScrolling = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var conversationHeight: CGFloat = 0
+    @State private var panelHeight: CGFloat = 0
+    /// Whether the first waiting question took the message box, decided once as it came, so that a typed answer never changes fields.
+    @State private var questionPlace: (id: UUID, isInBox: Bool)?
+    /// The offered answer that Return sends, which ↑ and ↓ move while the field is empty.
+    @State private var pickedAnswer: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var controlActiveState
     @State private var showsDetails = false
     /// The title while the user renames the task in the title bar.
     @State private var editedTitle: String?
@@ -66,22 +72,31 @@ public struct AgentSessionPanel: View {
             VStack(spacing: 0) {
                 transcript
                     .frame(minHeight: pendingCards.isEmpty ? nil : Self.minimumTranscriptHeight)
-                if let card = pendingCards.first {
+                // The messages that wait stand above the question, which is answered first and so lies next to the message field.
+                if !session.queuedMessages.isEmpty {
+                    // The conversation above makes room and uncovers the box.
+                    queued.transition(reduceMotion ? .opacity.animation(Self.arrival(true)) : AgentCardMotion.covering)
+                }
+                if let card = pendingCards.first, boxQuestion == nil {
                     // A card takes its share of the room below the header and above the input, leaving a readable line of transcript.
                     AgentHeightCap(maxHeight: pendingCardHeight(for: card)) {
                         pendingDecision(card)
                     }
                     .layoutPriority(1)
-                    // A card rises above the message field as it comes, and an answered one, as after Done or Cancel on a hand-off, sinks back as it goes; Reduce Motion only fades.
-                    .transition(AgentCardMotion.transition(reduceMotion))
+                    // A card rises above the message field as it comes, and what stands above covers an answered one, as after Done or Cancel on a hand-off, as it goes; Reduce Motion only fades.
+                    .transition(reduceMotion ? .opacity.animation(Self.arrival(true)) : AgentCardMotion.transition(false, isUnderBox: !session.queuedMessages.isEmpty))
                 }
-                if !session.queuedMessages.isEmpty { queued }
             }
-            .animation(Self.arrival(reduceMotion), value: pendingCards.first?.id)
+            .animation(reduceMotion ? nil : Self.arrival(false), value: pendingCards.first?.id)
+            .animation(reduceMotion ? nil : Self.arrival(false), value: session.queuedMessages)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
             composer
         }
         .coordinateSpace(.named(panel))
+        // The box changes size with a question and the conversation follows it; Reduce Motion changes both at once.
+        .animation(reduceMotion ? nil : Self.arrival(false), value: boxQuestion?.id)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { panelHeight = $0 }
+        .onChange(of: pendingCards.first?.id, initial: true) { placeQuestion() }
         // A file dropped anywhere on the session, as on its transcript, joins the message being written, as on its field.
         .modifier(AgentPanelDropTarget(receive: receiveDrop, isEnabled: !session.hasEnded))
         .task(id: settings.agentModelSources) { await AIService.shared.refreshAgentModels() }
@@ -339,6 +354,58 @@ public struct AgentSessionPanel: View {
         pendingCards.first.flatMap { $0.takesReply && (!session.hasDraft || session.draftReplyCardID == $0.id) ? $0 : nil }
     }
 
+    /// The question the message box asks: the oldest waiting card, when it is the agent's question and the box was free as it came.
+    private var boxQuestion: AgentApproval? {
+        guard let card = pendingCards.first, case .question = card.kind else { return nil }
+        if let questionPlace, questionPlace.id == card.id { return questionPlace.isInBox ? card : nil }
+        return fitsInBox(card) ? card : nil
+    }
+
+    /// A question opens above the message box, on a card with a field of its own, when the box holds a message begun before it or its answer was already begun on a card, as in another window.
+    private func fitsInBox(_ card: AgentApproval) -> Bool {
+        guard approvals.draftAnswer(to: card.id).isEmpty, !session.hasDraft || session.draftReplyCardID == card.id else { return false }
+        // A syllable an input method still composes is not in the draft yet, though the user has begun to write.
+        return !NSApp.windows.contains { ($0.firstResponder as? AgentMentionTextView)?.hasMarkedText() == true }
+    }
+
+    /// The card that a message begun now belongs to. A question above the box has its own field, so the message is none of its answer.
+    private var draftCard: AgentApproval? {
+        guard let card = pendingCards.first else { return nil }
+        if case .question = card.kind { return boxQuestion }
+        return card
+    }
+
+    private static func choices(of card: AgentApproval) -> [String] {
+        if case .question(let choices) = card.kind { return choices } else { return [] }
+    }
+
+    /// Settles where the first card's question shows, and gives the field the keyboard only where a question card would take it.
+    private func placeQuestion() {
+        pickedAnswer = nil
+        guard let card = pendingCards.first, case .question = card.kind else {
+            return questionPlace = nil
+        }
+        let isInBox = fitsInBox(card)
+        questionPlace = (card.id, isInBox)
+        guard isInBox else { return }
+        DispatchQueue.main.async {
+            let held = approvals.takeFocusHandoff(for: session.id, cardID: card.id)
+            if AgentQuestionKeys.focusTarget(from: NSApp.keyWindow?.firstResponder, windowIsKey: controlActiveState == .key, panelHeldFocus: held) != .none { isMessageFocused = true }
+        }
+    }
+
+    private func answer(_ card: AgentApproval, with answer: AgentApprovalAnswer) {
+        guard approvals.isPending(card.id) else { return }
+        // The next question, or the field once none waits, keeps the keyboard.
+        if isMessageFocused { approvals.noteFocusHandoff(from: card.id, ownerID: card.ownerID) }
+        problem = nil
+        Task { await approvals.answer(card.id, with: answer) }
+    }
+
+    private var moreCardsNote: Text {
+        Text(pendingCards.count == 2 ? localized("1 more request waits after this one.") : localized("\(pendingCards.count - 1) more requests wait after this one."))
+    }
+
     /// The decision to make now, the oldest waiting card, pinned above the message field. The card keeps its buttons in view and scrolls its own facts; the next card follows once it is answered.
     private func pendingDecision(_ card: AgentApproval) -> some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -349,14 +416,15 @@ public struct AgentSessionPanel: View {
             // A card for each request, so each answer resets its own fields.
             .id(card.id)
             if pendingCards.count > 1 {
-                Text(pendingCards.count == 2 ? localized("1 more request waits after this one.") : localized("\(pendingCards.count - 1) more requests wait after this one."))
+                moreCardsNote
                     .font(.system(size: AgentPanelMetrics.detailSize))
                     .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
             }
         }
-        // The message field below stands on the same lines.
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        // The message field below stands on the same lines, and boxes stand equally far apart.
+        .padding(.horizontal, AgentPanelMetrics.boxInset)
+        .padding(.top, session.queuedMessages.isEmpty ? 10 : AgentPanelMetrics.boxInset)
     }
 
     /// Shows transcript items and keeps the newest in view. A plain stack measures every row, so the scroller never jumps as estimated heights resolve. While the transcript follows its bottom, new rows and a growing reply arrive as one motion: the whole transcript rises and the new row comes up from the bottom edge (`AgentBottomAnchor`). Rows inside a turn have no transition of their own, so nothing fades in place or slides the other way. The scroller shows only while the user scrolls (`AgentUserScrollIndicators`).
@@ -374,21 +442,22 @@ public struct AgentSessionPanel: View {
                             .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 48)).combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)),
                                                                               removal: .opacity))
                     }
-                    Color.clear.frame(height: 1).id(Self.bottomID)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, AgentPanelMetrics.inset)
                 .padding(.vertical, Self.edgeFade)
                 .background {
                     AgentUserScrollIndicators(changed: { isUserScrolling = $0 }, updates: edgeUpdates)
                 }
+                // The end to scroll to lies under the padding, so that the last row rests above the faded edge, with no gap of its own.
+                .overlay(alignment: .bottom) { Color.clear.frame(height: 1).id(Self.bottomID) }
                 // A wide table in a reply scrolls sideways across the transcript's padding, to its edges.
-                .environment(\.agentTableBleed, AgentTableBleed(leading: 16, trailing: 16))
+                .environment(\.agentTableBleed, AgentTableBleed(leading: AgentPanelMetrics.inset, trailing: AgentPanelMetrics.inset))
                 // A new turn rises on its spring, and the end of a turn eases its fold; the modifiers nearer the stack win when their values change too.
                 .animation(Self.arrival(reduceMotion), value: turns.count)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: session.isTurnRunning)
-                // A row that joins the running turn, as a thought or a step, fades in with its rise (`AgentItemMotion`), and the rows under it move down with it. Only while a turn runs: the rows a session opens with appear at once, and text streaming into a row changes no count, so it does not animate.
+                // A row that joins the running turn, as a thought or a step, fades in with its rise (`AgentItemMotion`), and the rows under it move down with it; Reduce Motion places it at once, so that a moving row never crosses it. Only while a turn runs: the rows a session opens with appear at once, and text streaming into a row changes no count, so it does not animate.
                 .transaction(value: session.items.count) { transaction in
-                    if transaction.animation == nil, session.isTurnRunning { transaction.animation = AgentItemMotion.animation(reduceMotion) }
+                    if transaction.animation == nil, session.isTurnRunning, !reduceMotion { transaction.animation = AgentItemMotion.animation(false) }
                 }
             }
             // Keep the scroll viewport and hit targets between the controls. Only the drawing
@@ -461,7 +530,8 @@ public struct AgentSessionPanel: View {
         let folded = turn.isFinished
         let summaryShown = folded && !turn.work.isEmpty
         let changes = AgentChangesCard.changesSidebar(steps)
-        VStack(alignment: .leading, spacing: 14) {
+        // The room for the message's buttons is the gap under it, so no further gap adds to it.
+        VStack(alignment: .leading, spacing: 0) {
             if let user = turn.user { row(user) }
             VStack(alignment: .leading, spacing: 0) {
                 if summaryShown || (keepsFoldedRows && !folded) {
@@ -496,7 +566,7 @@ public struct AgentSessionPanel: View {
                             let isAnswer = !running && item.id == turn.answer?.id
                             row(item, isAnswer: isAnswer, resend: isAnswer ? resend : nil)
                                 .padding(.top, gap)
-                                .transition(AgentItemMotion.insertion(reduceMotion))
+                                .transition(AgentItemMotion.unfolding(reduceMotion))
                         } else {
                             row(item)
                                 .padding(.top, gap)
@@ -508,7 +578,9 @@ public struct AgentSessionPanel: View {
                 if !turn.isFinished && session.isTurnRunning {
                     // The live line is last, with nothing under it to move: it goes at once when the turn ends.
                     AgentWorkingLine(start: turn.user?.date ?? turn.body.first?.date ?? Date(), stepCount: steps.count)
-                        .padding(.top, 14)
+                        // Its parts move as one when a row comes in above them.
+                        .geometryGroup()
+                        .padding(.top, 8)
                         .transition(.identity)
                 }
             }
@@ -518,6 +590,7 @@ public struct AgentSessionPanel: View {
                 }
                 .buttonStyle(.arch(.quiet, size: .small))
                 .help(localized("Send your last message again"))
+                .padding(.top, 14)
                 .transition(.identity)
             }
         }
@@ -577,128 +650,190 @@ public struct AgentSessionPanel: View {
         return [parts.text, names].filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
+    /// A queued message with an identity that lasts while others leave the queue, so that a row that stays moves to its new place.
+    private struct QueuedRow: Identifiable {
+        let id: String
+        let index: Int
+        let message: String
+    }
+
+    private var queuedRows: [QueuedRow] {
+        var seen: [String: Int] = [:]
+        return session.queuedMessages.enumerated().map { index, message in
+            seen[message, default: 0] += 1
+            return QueuedRow(id: "\(seen[message, default: 0]) \(message)", index: index, message: message)
+        }
+    }
+
     private var queued: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Queued", bundle: .module).font(.system(size: AgentPanelMetrics.detailSize, weight: .medium)).foregroundStyle(.secondary)
-            ForEach(Array(session.queuedMessages.enumerated()), id: \.offset) { index, message in
-                HStack(alignment: .top) {
-                    // A click on the message moves it back to the field to edit.
-                    Button { editQueued(at: index) } label: {
-                        Text(Self.queuedLabel(message))
-                            .font(.system(size: AgentPanelMetrics.supportingSize))
-                            .lineLimit(3)
-                            .multilineTextAlignment(.leading)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(queuedRows) { row in
+                let index = row.index, message = row.message
+                VStack(spacing: 10) {
+                    if index > 0 { ArchDivider() }
+                    // The buttons stand at the middle of the text beside them, the first message's with its Queued label.
+                    HStack(spacing: 6) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            if index == 0 {
+                                Text("Queued", bundle: .module).font(.system(size: AgentPanelMetrics.detailSize, weight: .medium)).foregroundStyle(.secondary)
+                                    // It joins the next message once that message has moved down for it.
+                                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.2)), removal: .opacity.animation(.easeOut(duration: 0.1))))
+                            }
+                            // A click on the message moves it back to the field to edit.
+                            Button { editQueued(at: index) } label: {
+                                Text(Self.queuedLabel(message))
+                                    .font(.system(size: AgentPanelMetrics.supportingSize))
+                                    .lineLimit(3)
+                                    .multilineTextAlignment(.leading)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3)
+                            }
+                            // The label brings its own text and inset; the quiet fills show it can be clicked. The fill reaches past the text, which stays in line with Queued and counts alone toward the middle.
+                            .buttonStyle(.arch(.label, size: .small))
+                            .padding(.leading, -6)
+                            .padding(.vertical, -3)
+                            .help(localized("Edit in the message field"))
+                            .contextMenu {
+                                Button(localized("Copy")) { AgentPasteboard.copy(message) }
+                                Button(localized("Edit")) { editQueued(at: index) }
+                            }
+                        }
+                        Spacer()
+                        // The messages go by themselves in turn, so neither button stands out beside its message. The last one's text ends on the row's edge.
+                        HStack(spacing: 0) {
+                            // It sends after the release is drawn: sent within the click, the button went missing for some frames before its row left.
+                            Button(localized("Send Now")) { DispatchQueue.main.async { sendQueuedNow(at: index) } }
+                                .buttonStyle(.arch(.faint, size: .small))
+                                .help(localized("Stop the running turn and send this message now"))
+                            Button(localized("Remove")) { session.removeQueuedMessage(at: index) }
+                                .buttonStyle(.arch(.faint, size: .small))
+                        }
+                        .padding(.trailing, -ArchButtonSize.small.horizontalPadding)
                     }
-                    // The label brings its own text and inset; the quiet fills show it can be clicked, and the text stays in line with Queued.
-                    .buttonStyle(.arch(.label, size: .small))
-                    .padding(.leading, -6)
-                    .help(localized("Edit in the message field"))
-                    .contextMenu {
-                        Button(localized("Copy")) { AgentPasteboard.copy(message) }
-                        Button(localized("Edit")) { editQueued(at: index) }
-                    }
-                    Spacer()
-                    // Send Now says what it does in words, beside Remove, in the same role and size.
-                    Button(localized("Send Now")) { sendQueuedNow(at: index) }
-                        .buttonStyle(.arch(.secondary, size: .small))
-                        .help(localized("Stop the running turn and send this message now"))
-                    Button(localized("Remove")) { session.removeQueuedMessage(at: index) }
-                        .buttonStyle(.arch(.secondary, size: .small))
                 }
+                // A row shows once the others have made room for it, and is gone before they close up.
+                .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.1)), removal: .opacity.animation(.easeOut(duration: 0.1))))
             }
         }
-        .padding(.horizontal, AgentPanelMetrics.inset)
-        .padding(.vertical, 8)
+        .padding(12)
+        // A row that comes or goes stays inside the box while its height follows.
+        .clipShape(RoundedRectangle(cornerRadius: AgentPanelMetrics.boxRadius, style: .continuous))
+        .archBox(cornerRadius: AgentPanelMetrics.boxRadius)
+        .padding(.horizontal, AgentPanelMetrics.boxInset)
+        .padding(.top, 10)
     }
 
     // MARK: Composer
 
     /// The native message field shares tabs explicitly; model and reasoning remain on the attachment row.
     private var composer: some View {
-        let fieldRadius: CGFloat = 16
-        return VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 6) {
             if let problem {
                 Text(problem)
                     .font(.caption)
                     .foregroundStyle(ArchColor.error)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
             }
-            VStack(alignment: .leading, spacing: 10) {
-                AgentDraftAttachments(attachments: $session.messageAttachments, isEnabled: !session.hasEnded)
-                AgentMentionInput(text: $session.messageDraft, selectedTabs: $session.messageMentionedTabs,
-                    draft: session.messageMentionDraft, tabs: service.mentionCandidates(for: session), currentTabID: actions.currentTabID?(), isFocused: $isMessageFocused,
-                    placeholder: replyCard != nil ? localized("Tell the agent what to do instead")
-                        : session.isTurnRunning ? localized("Queue a message (\u{2318}\u{21A9} sends now)") : localized("Message the agent (\u{21E7}\u{21A9} new line)"),
-                    onSubmit: send, onSubmitNow: sendNow, onEmptyArrow: { direction in
-                        guard direction < 0, session.messageDraft.isEmpty, session.messageAttachments.isEmpty,
-                              let last = session.transcript.lastUserMessage else { return false }
-                        putInField(last)
-                        return true
-                    }, skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
-                        session.messageAttachments = AgentAttachment.adding(files, to: session.messageAttachments)
-                    })
-                    .disabled(session.hasEnded)
-                    .onAppear { isMessageFocused = !session.hasEnded }
-                    .onChange(of: session.hasDraft) { _, hasDraft in session.draftReplyCardID = hasDraft ? pendingCards.first?.id : nil }
-                    // Set again on the next pass, so that a field whose state still said focused takes the keyboard back as well.
-                    .onChange(of: focusRequest) { _, _ in
-                        guard !session.hasEnded else { return }
-                        isMessageFocused = false
-                        DispatchQueue.main.async { isMessageFocused = true }
-                    }
-                    // A question card answered while it held the focus gives it back here once no card waits.
-                    .onChange(of: pendingCards.isEmpty) {
-                        if pendingCards.isEmpty, approvals.takeFocusHandoff(for: session.id), !session.hasEnded { isMessageFocused = true }
-                    }
-                HStack(spacing: 4) {
-                    AgentAttachButton(attachments: $session.messageAttachments, isEnabled: !session.hasEnded)
-                    AgentModelControls(service: service, models: service.models(for: session), model: session.requestedModel ?? session.model,
-                        labelModel: answeringModel, effort: session.effort, chooseModel: { ref in
-                            do { try service.changeModel(of: session, to: ref); problem = nil }
-                            catch { problem = error.localizedDescription }
-                        }, chooseEffort: { effort in
-                            do { try service.changeEffort(of: session, to: effort); problem = nil }
-                            catch { problem = error.localizedDescription }
-                        }, isEnabled: !session.hasEnded)
-                    Spacer(minLength: 0)
-                    if session.isTurnRunning, session.messageDraft.isEmpty, session.messageAttachments.isEmpty {
-                        AgentRoundButton(symbol: "stop.fill", isEnabled: true, action: session.stop)
-                            .help(localized("Stop (Esc or ⌘.)"))
-                            .accessibilityLabel(localized("Stop"))
-                    } else {
-                        let hasDraft = session.hasDraft && !session.hasEnded
-                        let replies = replyCard != nil
-                        if session.isTurnRunning, !replies {
-                            // While a turn runs, Return and the round button queue the message; Send Now, in words, stops the turn and sends it.
-                            Button(localized("Send Now"), action: sendNow)
-                                .buttonStyle(.arch(.secondary, size: .small))
-                                .disabled(!hasDraft)
-                                .help(localized("Stop the running turn and send now (\u{2318}\u{21A9})"))
+            if boxQuestion != nil, pendingCards.count > 1 {
+                moreCardsNote
+                    .font(.system(size: AgentPanelMetrics.detailSize))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                if let card = boxQuestion {
+                    AgentQuestionPrompt(approval: card, choices: Self.choices(of: card), mode: session.mode, maxHeight: questionHeight, picked: pickedAnswer) { answer(card, with: .answer($0)) }
+                        .id(card.id)
+                        .transition(.opacity)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    AgentDraftAttachments(attachments: $session.messageAttachments, isEnabled: !session.hasEnded)
+                    AgentMentionInput(text: $session.messageDraft, selectedTabs: $session.messageMentionedTabs,
+                        draft: session.messageMentionDraft, tabs: service.mentionCandidates(for: session), currentTabID: actions.currentTabID?(), isFocused: $isMessageFocused,
+                        placeholder: boxQuestion.map { Self.choices(of: $0).isEmpty ? localized("Your answer") : localized("Or type your own answer") } ?? (replyCard != nil ? localized("Tell the agent what to do instead")
+                            : session.isTurnRunning ? localized("Queue a message (\u{2318}\u{21A9} sends now)") : localized("Message the agent (\u{21E7}\u{21A9} new line)")),
+                        onSubmit: send, onSubmitNow: sendNow, onEmptyArrow: { direction in
+                            if let card = boxQuestion { return pickAnswer(of: card, by: direction) }
+                            guard direction < 0, session.messageDraft.isEmpty, session.messageAttachments.isEmpty,
+                                  let last = session.transcript.lastUserMessage else { return false }
+                            putInField(last)
+                            return true
+                        }, skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
+                            session.messageAttachments = AgentAttachment.adding(files, to: session.messageAttachments)
+                        })
+                        .disabled(session.hasEnded)
+                        .onAppear { isMessageFocused = !session.hasEnded }
+                        .onChange(of: session.messageDraft) { pickedAnswer = nil }
+                        .onChange(of: session.hasDraft) { _, hasDraft in session.draftReplyCardID = hasDraft ? draftCard?.id : nil }
+                        // Set again on the next pass, so that a field whose state still said focused takes the keyboard back as well.
+                        .onChange(of: focusRequest) { _, _ in
+                            guard !session.hasEnded else { return }
+                            isMessageFocused = false
+                            DispatchQueue.main.async { isMessageFocused = true }
                         }
-                        AgentRoundButton(symbol: "arrow.up", isEnabled: hasDraft, action: send)
-                            .help(replies ? localized("Send Reply (\u{21A9})") : session.isTurnRunning ? localized("Add to Queue (\u{21A9})") : localized("Send (\u{21A9}) \u{00B7} New Line (\u{21E7}\u{21A9})"))
-                            .accessibilityLabel(replies ? localized("Send Reply") : session.isTurnRunning ? localized("Add to Queue") : localized("Send"))
+                        // A question card answered while it held the focus gives it back here once no card waits.
+                        .onChange(of: pendingCards.isEmpty) {
+                            if pendingCards.isEmpty, approvals.takeFocusHandoff(for: session.id), !session.hasEnded { isMessageFocused = true }
+                        }
+                    HStack(spacing: 4) {
+                        AgentAttachButton(attachments: $session.messageAttachments, isEnabled: !session.hasEnded)
+                        AgentModelControls(service: service, models: service.models(for: session), model: session.requestedModel ?? session.model,
+                            labelModel: answeringModel, effort: session.effort, chooseModel: { ref in
+                                do { try service.changeModel(of: session, to: ref); problem = nil }
+                                catch { problem = error.localizedDescription }
+                            }, chooseEffort: { effort in
+                                do { try service.changeEffort(of: session, to: effort); problem = nil }
+                                catch { problem = error.localizedDescription }
+                            }, isEnabled: !session.hasEnded)
+                        Spacer(minLength: 0)
+                        if let card = boxQuestion {
+                            Button(localized("Skip")) { answer(card, with: .cancel("")) }
+                                .buttonStyle(.arch(.besideRound, size: .small))
+                                .help(localized("Continue without answering"))
+                        }
+                        if session.isTurnRunning, session.messageDraft.isEmpty, session.messageAttachments.isEmpty, pickedAnswer == nil {
+                            AgentRoundButton(symbol: "stop.fill", isEnabled: true, action: session.stop)
+                                .help(localized("Stop (Esc or ⌘.)"))
+                                .accessibilityLabel(localized("Stop"))
+                        } else {
+                            let hasDraft = (session.hasDraft || pickedAnswer != nil) && !session.hasEnded
+                            let replies = replyCard != nil || boxQuestion != nil
+                            if session.isTurnRunning, !replies {
+                                // While a turn runs, Return and the round button queue the message; Send Now, in words, stops the turn and sends it.
+                                Button(localized("Send Now"), action: sendNow)
+                                    .buttonStyle(.arch(.besideRound, size: .small))
+                                    .disabled(!hasDraft)
+                                    .help(localized("Stop the running turn and send now (\u{2318}\u{21A9})"))
+                            }
+                            AgentRoundButton(symbol: "arrow.up", isEnabled: hasDraft, action: send)
+                                .help(replies ? localized("Send Reply (\u{21A9})") : session.isTurnRunning ? localized("Add to Queue (\u{21A9})") : localized("Send (\u{21A9}) \u{00B7} New Line (\u{21E7}\u{21A9})"))
+                                .accessibilityLabel(replies ? localized("Send Reply") : session.isTurnRunning ? localized("Add to Queue") : localized("Send"))
+                        }
                     }
                 }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            // The question never shows past the box's edge as the box grows.
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
-            .archFieldChrome(cornerRadius: fieldRadius, isFocused: false)
-            .background {
-                if !reduceTransparency {
-                    RoundedRectangle(cornerRadius: fieldRadius, style: .continuous)
-                        .fill(.thickMaterial)
-                        .allowsHitTesting(false)
-                }
-            }
+            .archFieldChrome(cornerRadius: 16, isFocused: false)
             .modifier(AgentDropTarget(receive: receiveDrop, isEnabled: !session.hasEnded))
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
-        .padding(.top, 6)
+        .padding(.horizontal, AgentPanelMetrics.boxInset)
+        .padding(.vertical, AgentPanelMetrics.boxInset)
+    }
+
+    /// The room the question may take in the box. It comes from the whole panel, since the box takes its own room from the transcript.
+    private var questionHeight: CGFloat { max(96, min(panelHeight * 0.5, panelHeight - 270)) }
+
+    /// ↑ and ↓ in the empty field.
+    private func pickAnswer(of card: AgentApproval, by direction: Int) -> Bool {
+        let count = Self.choices(of: card).count
+        guard case .highlight(let index) = AgentQuestionKeys.choice(direction > 0 ? .down : .up, highlighted: pickedAnswer, count: count) else { return false }
+        pickedAnswer = index
+        return true
     }
 
     /// The model that answered, when the session asked its tool for the tool's default model.
@@ -717,12 +852,21 @@ public struct AgentSessionPanel: View {
 
     /// While a card that takes an instruction waits, the message answers it in place of yes or no. A refused message or a changed mention stays in the field with its draft references.
     private func send() {
+        if let card = boxQuestion, !session.hasDraft, let pickedAnswer {
+            let choices = Self.choices(of: card)
+            if choices.indices.contains(pickedAnswer) { answer(card, with: .answer(choices[pickedAnswer])) }
+            return
+        }
         guard !session.hasEnded, session.hasDraft else { return }
         if !session.messageMentionedTabs.isEmpty, !service.shareMentions(session.messageMentionedTabs, with: session) {
             problem = localized("A mentioned tab changed or is no longer available. Choose it again with @.")
             return
         }
         session.viewedTabID = actions.currentTabID
+        if let card = boxQuestion, approvals.isPending(card.id) {
+            answer(card, with: .answer(session.takeDraftAsReply()))
+            return
+        }
         if let card = replyCard, approvals.isPending(card.id) {
             approvals.reply(session.takeDraftAsReply(), to: card.id)
             problem = nil
@@ -765,7 +909,7 @@ private struct AgentTranscriptRow: View {
             // The user's own words sit in a bubble at the trailing edge; the agent's replies are plain text at the leading edge. Copy and Edit and Resend show under it while the pointer is over it, and in its context menu.
             // Files the message attached show as tiles above the bubble (`AgentAttachedFiles.split`); Copy and Edit take the whole message, paths included.
             let message = AgentAttachedFiles.split(text)
-            VStack(alignment: .trailing, spacing: 2) {
+            VStack(alignment: .trailing, spacing: 0) {
                 if !message.files.isEmpty {
                     HStack(spacing: 0) {
                         Spacer(minLength: AgentPanelMetrics.bubbleLeadingRoom)
@@ -1109,8 +1253,10 @@ private struct AgentTranscriptEdges: ViewModifier {
                                 VStack(spacing: 0) {
                                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
                                         .frame(height: fade)
+                                    // It ends above the first box, whose fill lets what is behind it through.
                                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                                        .frame(height: underlap.bottom)
+                                        .frame(height: AgentPanelMetrics.boxInset)
+                                    Spacer(minLength: 0)
                                 }
                             }
                     }

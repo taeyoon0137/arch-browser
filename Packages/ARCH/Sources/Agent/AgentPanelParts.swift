@@ -14,17 +14,45 @@ public enum AgentPanelTitleBar {
     public static let titleFont: Font = .system(size: 13, weight: titleWeight)
 }
 
-/// How a waiting card comes and goes in a session's conversation and an outside client's panel: it rises a little as it fades in and sinks as it fades out, without a scale, since a card can hold a live page whose engine sizes it from its scaled frame. Reduce Motion only fades.
+/// How a waiting card comes and goes in a session's conversation and an outside client's panel: it rises a little as it fades in, and what stands above covers it from the top as it fades out, without a scale, since a card can hold a live page whose engine sizes it from its scaled frame. Reduce Motion only fades.
 enum AgentCardMotion {
-    static func transition(_ reduceMotion: Bool) -> AnyTransition {
-        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 12)), removal: .opacity.combined(with: .offset(y: 8)))
+    /// `isUnderBox` says that queued messages stand above the card and move over its place in the same motion. Their lower edge then uncovers the card. Whatever stands above always covers it as it goes, so the two never show through each other.
+    static func transition(_ reduceMotion: Bool, isUnderBox: Bool = false) -> AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: isUnderBox ? covering : .opacity.combined(with: .offset(y: 12)), removal: covering)
+    }
+
+    /// The box above uncovers a card as it comes and covers it as it goes.
+    static let covering = AnyTransition.modifier(active: AgentCoveredCard(covered: 1), identity: AgentCoveredCard(covered: 0)).combined(with: .opacity)
+}
+
+/// Hides a card from its top, by the share of its height that the box above it has moved over.
+private struct AgentCoveredCard: ViewModifier {
+    let covered: CGFloat
+
+    func body(content: Content) -> some View { content.clipShape(Uncovered(covered: covered)) }
+
+    private struct Uncovered: Shape {
+        var covered: CGFloat
+        var animatableData: CGFloat {
+            get { covered }
+            set { covered = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            Path(CGRect(x: rect.minX, y: rect.minY + covered * rect.height, width: rect.width, height: max(0, (1 - covered) * rect.height)))
+        }
     }
 }
 
-/// How a row joins a running turn, as a thought, a step such as running a command, a note or a reply arrives: it fades in as it rises 6 points over 0.2 seconds. With Reduce Motion it only fades. Rows that a session opens with, and text that streams into a row, do not animate.
+/// How a row joins a running turn, as a thought, a step such as running a command, a note or a reply arrives: it fades in as it rises 6 points over 0.2 seconds. A row the transcript keeps, as an answered question or a reply, takes its height as well (`unfolding`). With Reduce Motion it only fades. Rows that a session opens with, and text that streams into a row, do not animate.
 enum AgentItemMotion {
     static func insertion(_ reduceMotion: Bool) -> AnyTransition {
         reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: 6)), removal: .opacity)
+    }
+
+    /// The row takes its height as it fades in, so that what stands under it moves down with it. The room a question leaves in the message box grows in the same motion, and the transcript above moves one way only.
+    @MainActor static func unfolding(_ reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .modifier(active: AgentFoldRow(isShown: false), identity: AgentFoldRow(isShown: true)).combined(with: .opacity), removal: .opacity)
     }
 
     static func animation(_ reduceMotion: Bool) -> Animation {
@@ -34,8 +62,10 @@ enum AgentItemMotion {
 
 /// The panel's sizes, as docs/agent-panel-design.md names them.
 public enum AgentPanelMetrics {
-    /// The column's horizontal content inset.
-    static let inset: CGFloat = 14
+    /// The column's horizontal inset for text that stands on the panel itself, as the conversation. It is the box inset and a box's own 12 points, so text in and out of the boxes shares its edges.
+    static let inset: CGFloat = 20
+    /// The smaller inset of the filled boxes at the panel's end, the message box and the card above it, and the gap between them.
+    static let boxInset: CGFloat = 8
     static let titleSize: CGFloat = 13
     static let bodySize: CGFloat = 13
     static let supportingSize: CGFloat = 12

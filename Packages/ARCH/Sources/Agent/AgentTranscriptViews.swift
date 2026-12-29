@@ -165,9 +165,9 @@ struct AgentQuestionLine: View {
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    // Cancel denies the question; time running out, the turn's end, or a mode that refuses it leaves it unanswered.
-                    Text(step.status == .denied ? localized("Canceled") : localized("Not answered"))
-                        .foregroundStyle(ArchColor.warning)
+                    // Skip denies the question; time running out, the turn's end, or a mode that refuses it leaves it unanswered.
+                    Text(step.status == .denied ? localized("Skipped") : localized("Not answered"))
+                        .foregroundStyle(step.status == .denied ? AnyShapeStyle(.secondary) : AnyShapeStyle(ArchColor.warning))
                 }
             }
         }
@@ -323,8 +323,12 @@ struct AgentWorkingLine: View {
             AgentSpinner().frame(width: 16)
             Text(localized("Working"))
             if stepCount > 0 {
-                Text(verbatim: "\u{00B7}").foregroundStyle(.tertiary)
-                Text(stepCount == 1 ? localized("1 step") : localized("\(stepCount) steps"))
+                Group {
+                    Text(verbatim: "\u{00B7}").foregroundStyle(.tertiary)
+                    Text(stepCount == 1 ? localized("1 step") : localized("\(stepCount) steps"))
+                }
+                // The count shows once the time has moved aside for it.
+                .transition(.opacity.animation(.easeOut(duration: 0.15).delay(0.15)))
             }
             Text(verbatim: "\u{00B7}").foregroundStyle(.tertiary)
             Text(timerInterval: start...Date.distantFuture, countsDown: false)
