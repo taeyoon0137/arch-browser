@@ -144,6 +144,11 @@ public final class DeviceSimulationSettings: ObservableObject {
     @Published var showsFrame: Bool {
         didSet { defaults.set(showsFrame, forKey: Self.frameKey) }
     }
+    /// Only the explicit download button accepts the displayed Apple artwork agreement.
+    var hasAcceptedFrameLicense: Bool {
+        get { defaults.bool(forKey: Self.frameLicenseKey) }
+        set { defaults.set(newValue, forKey: Self.frameLicenseKey) }
+    }
     /// How a foldable is used: `folded`, `unfolded`, `left`, or `right` (`DeviceTemplate.Mode`).
     @Published var mode: String {
         didSet { defaults.set(mode, forKey: Self.modeKey) }
@@ -180,6 +185,7 @@ public final class DeviceSimulationSettings: ObservableObject {
     private static let landscapeKey = "ARCHDeviceSimulationLandscape"
     private static let reversedKey = "ARCHDeviceSimulationLandscapeReversed"
     private static let frameKey = "ARCHDeviceSimulationFrame"
+    private static let frameLicenseKey = "ARCHDeviceSimulationFrameLicense.EA0861"
     private static let modeKey = "ARCHDeviceSimulationMode"
     private static let displayKey = "ARCHDeviceSimulationDisplay"
     private static let layoutKey = "ARCHDeviceSimulationLayout"
@@ -345,8 +351,8 @@ public final class DeviceSimulationSettings: ObservableObject {
     }
 }
 
-/// Device frames that the user puts in the `Device Frames` folder of Arch's data folder, as PNG images named `<template id>-portrait.png` and `<template id>-landscape.png`, whose screen is clear. Arch ships none (`docs/device-templates.md`); the device preview's Device Frame popover shows the folder, says how to fill it, and asks the agent to fill it.
-public final class DeviceFrames {
+/// Device frames that the user puts in the `Device Frames` folder of Arch's data folder, as PNG images named `<template id>-portrait.png` and `<template id>-landscape.png`, whose screen is clear. Arch ships none (`docs/device-templates.md`); the device preview asks whether an agent may fill the folder (`DeviceFrameQuestion`), and its settings menu shows it.
+public final class DeviceFrames: ObservableObject {
     public static let shared = DeviceFrames(folder: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Arch", isDirectory: true).appendingPathComponent("Device Frames", isDirectory: true))
 
@@ -366,9 +372,61 @@ public final class DeviceFrames {
 
     public let folder: URL
     private var cache: [String: (modified: Date, frame: Frame?)] = [:]
+    private var changes: DispatchSourceFileSystemObject?
+    private var settling: Task<Void, Never>?
 
     init(folder: URL) {
         self.folder = folder
+    }
+
+    /// Refresh the open preview as the agent or Finder adds images, without polling the directory.
+    func watchFolder() {
+        guard changes == nil else { return }
+        let descriptor = open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .rename, .delete], queue: .main)
+        source.setEventHandler { [weak self] in
+            guard let self else { return }
+            if let events = self.changes?.data, !events.isDisjoint(with: [.rename, .delete]) {
+                self.changes?.cancel()
+                self.changes = nil
+                self.cache.removeAll()
+            }
+            self.sendWhenWritten(sizes: self.fileSizes)
+        }
+        source.setCancelHandler { close(descriptor) }
+        changes = source
+        source.resume()
+    }
+
+    /// The folder reports a file as its copy begins, not as it ends, so the preview reads the images once their sizes hold still.
+    private func sendWhenWritten(sizes: [String: Int]) {
+        settling?.cancel()
+        settling = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled else { return }
+            let now = self.fileSizes
+            if now == sizes { self.objectWillChange.send() } else { self.sendWhenWritten(sizes: now) }
+        }
+    }
+
+    private var fileSizes: [String: Int] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        return Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, (try? FileManager.default.attributesOfItem(atPath: $0.path)[.size] as? Int) ?? 0) })
+    }
+
+    deinit { changes?.cancel() }
+
+    /// Lists the folder rather than decoding every PNG.
+    func hasMissingFrames(for templates: [DeviceTemplate]) -> Bool {
+        let known = Set((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+        return templates.contains { template in
+            ([template.id] + (template.modes?.compactMap(\.frame) ?? [])).contains { id in
+                [false, true].contains { landscape in
+                    (!landscape || template.landscape != nil || template.modes != nil) && !known.contains(url(for: id, landscape: landscape).lastPathComponent)
+                }
+            }
+        }
     }
 
     /// The file a template's frame is read from.
@@ -423,9 +481,14 @@ public final class DeviceFrames {
                        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue), provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
     }
 
+    func prepareFolder() throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        watchFolder()
+    }
+
     /// Shows the folder in the Finder, making it first.
     public func revealFolder() {
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? prepareFolder()
         NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 

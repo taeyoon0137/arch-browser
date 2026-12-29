@@ -309,6 +309,8 @@ private struct PagePaneView: View {
     @State private var topClearance: CGFloat = 0
     /// Whether the tab holds windows its page opened, whose notice then takes the page frame's top center from the Google account tab.
     @State private var hasHeldPopups = false
+    /// The device preview's bar at the pane's top, or 0 without one. The find bar's stack and the page's hanging tabs stay below it.
+    @State private var previewBarHeight: CGFloat = 0
 
     private var isSelected: Bool { tab.id == windowModel.selectedTabID }
     private var cornerRadius: CGFloat { isPageFullscreen ? 0 : PageFrameShape.cornerRadius }
@@ -324,7 +326,9 @@ private struct PagePaneView: View {
         WebContentsHostView(contentView: tab.webContents.view, cornerRadius: cornerRadius, corners: corners, onClick: isSplit ? selectTab : nil, hidesPageFromAccessibility: showsCard || windowModel.preview != nil,
                             standbyView: !isSplit && isSelected ? standby.tab?.webContents.view : nil,
                             screenTime: ScreenTimePage(tab: tab), onScreenTimeBlock: { tab.webContents.mediaSession.pause() })
-            .modifier(DeviceSimulationSpace(tab: tab, windowModel: windowModel, isPageFullscreen: isPageFullscreen, barLeadingClearance: isSplit ? PaneCloseButton.clearance : 0))
+            .modifier(DeviceSimulationSpace(tab: tab, windowModel: windowModel, isPageFullscreen: isPageFullscreen, barLeadingClearance: isSplit ? PaneCloseButton.clearance : 0,
+                                            barTrailingClearance: hasAgentIndicator ? AgentActivityIndicator.reach : 0))
+            .onPreferenceChange(DevicePreviewBarHeightKey.self) { previewBarHeight = $0 }
             .background(PageBackgroundView(isEmpty: false, corners: corners, castsShadow: corners == .all))
             .overlay { PageCrashNoticeView(tab: tab) }
             .overlay {
@@ -342,6 +346,7 @@ private struct PagePaneView: View {
                                           sideClearance: max(isSplit ? PaneCloseButton.clearance : 0, hasAgentIndicator ? AgentActivityIndicator.reach : 0)) {
                         session.switchGoogleAccount(of: tab, to: $0)
                     }
+                    .padding(.top, hangingTop)
                 }
             }
             // The windows the tab's page opened without the user's click or key that the site's Ask holds: a notice hangs from the same place, under the find bar and the prompt card, and slides away while a card or the tab-in-use banner is over the pane.
@@ -356,7 +361,7 @@ private struct PagePaneView: View {
                 if isSelected {
                     let hidesPanels = isCapturingRegion || showsCard
                     // Below the agents indicator when it sits over this corner.
-                    let panelsTop = hasAgentIndicator ? AgentActivityIndicator.reach + 8 : 12
+                    let panelsTop = hasAgentIndicator ? AgentActivityIndicator.reach + 8 : previewBarHeight + 12
                     VStack(alignment: .trailing, spacing: 8) {
                         // Collapsed to its magnifier while Find's first press waits for a second, then grown into the bar out of the page's trailing edge. Closed, the whole bar moves back out past that edge, the side it came from, as it fades, on a prompt card's departure curve, until its leading edge has passed the edge, and it comes back from where it is if Find opens it again on the way.
                         let isLeaving = windowModel.isFindBarLeaving
@@ -397,7 +402,7 @@ private struct PagePaneView: View {
             .overlay {
                 PanePromptLayer(prompts: prompts, promptID: tab.id, pageView: tab.webContents.view, isOnScreen: isOnScreen, isFocusedPane: isSelected, isCovered: isCovered,
                                 cornerRadius: cornerRadius, leadingClearance: isSplit ? PaneCloseButton.clearance : 0,
-                                trailingCornerReach: hasAgentIndicator ? AgentActivityIndicator.reach : 0, selectPane: selectTab)
+                                trailingCornerReach: hasAgentIndicator ? AgentActivityIndicator.reach : 0, barHeight: previewBarHeight, selectPane: selectTab)
             }
             .overlay(alignment: .topLeading) {
                 if isSplit, !isCapturingRegion {
@@ -408,6 +413,9 @@ private struct PagePaneView: View {
             .onReceive(windowModel.paneTopClearances.$bottoms.map { [id = tab.id] in $0[id] ?? 0 }.removeDuplicates()) { topClearance = $0 }
             .onReceive(tab.heldPopups.$entries.map { !$0.isEmpty }.removeDuplicates()) { hasHeldPopups = $0 }
     }
+
+    /// Where the page's hanging tabs start: at the frame's top edge, or at the preview bar's bottom edge, past the part they hide above their edge.
+    private var hangingTop: CGFloat { previewBarHeight > 0 ? previewBarHeight + PanePromptLayer.edgeOverlap : 0 }
 
     /// The space between the page frame's trailing edge and the find bar's stack.
     private static let panelsTrailing: CGFloat = 16
