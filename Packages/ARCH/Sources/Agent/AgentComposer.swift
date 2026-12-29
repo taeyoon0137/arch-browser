@@ -277,25 +277,19 @@ public struct AgentComposer: View {
         VStack(spacing: 0) {
             VStack(spacing: 8) {
                 Spacer(minLength: 0)
-                if models.isEmpty {
-                    modelSetupNote
-                } else {
-                    Text(context.isFeatureRequest ? localized("What would make Arch a little easier to use?") : context.greeting())
-                        .font(.title3.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .opacity(isLeaving ? 0 : 1)
-                        .blur(radius: isLeaving ? 4 : 0)
-                        .offset(y: isLeaving ? -12 : 0)
-                    accessMenus
-                }
+                Text(context.isFeatureRequest ? localized("What would make Arch a little easier to use?") : context.greeting())
+                    .font(.title3.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .opacity(isLeaving ? 0 : 1)
+                    .blur(radius: isLeaving ? 4 : 0)
+                    .offset(y: isLeaving ? -12 : 0)
+                accessMenus
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             // The suggestions stay while the user types and leave with the greeting when the task is sent.
-            if models.isEmpty {
-                modelSetupAction
-            } else if !suggestions.isEmpty {
+            if !models.isEmpty, !suggestions.isEmpty {
                 suggestionList
             }
             inputBox
@@ -339,11 +333,11 @@ public struct AgentComposer: View {
     private var inputBox: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let problem = context.problem {
-                Text(problem).font(.caption).foregroundStyle(ArchColor.error).fixedSize(horizontal: false, vertical: true)
+                Text(problem).font(.caption).foregroundStyle(ArchColor.error).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12)
             }
-            if selectedModel == nil {
+            if !models.isEmpty, selectedModel == nil {
                 Text(localized("The selected model is no longer available. Choose another model to continue."))
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12)
             }
             VStack(alignment: .leading, spacing: 10) {
                 attachment
@@ -360,9 +354,13 @@ public struct AgentComposer: View {
                     })
                 HStack(spacing: 4) {
                     AgentAttachButton(attachments: $context.attachments)
-                    AgentModelControls(service: service, models: models, model: selectedModel, effort: context.effort,
-                        chooseModel: { context.chooseModel($0) }, chooseEffort: { context.chooseEffort($0) },
-                        dropEffort: { context.dropUnsupportedEffort() })
+                    if models.isEmpty {
+                        modelSetupAction
+                    } else {
+                        AgentModelControls(service: service, models: models, model: selectedModel, effort: context.effort,
+                            chooseModel: { context.chooseModel($0) }, chooseEffort: { context.chooseEffort($0) },
+                            dropEffort: { context.dropUnsupportedEffort() })
+                    }
                     Spacer(minLength: 0)
                     AgentRoundButton(symbol: "arrow.up",
                         isEnabled: selectedModel != nil && (!context.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !context.attachments.isEmpty),
@@ -377,8 +375,8 @@ public struct AgentComposer: View {
             .archFieldChrome(cornerRadius: 16, isFocused: false)
             .modifier(AgentDropTarget(receive: receiveDrop))
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .padding(.horizontal, AgentPanelMetrics.boxInset)
+        .padding(.bottom, AgentPanelMetrics.boxInset)
     }
 
     private func submit() {
@@ -408,7 +406,7 @@ public struct AgentComposer: View {
     }
 
     private func moveSuggestion(by step: Int) -> KeyPress.Result {
-        guard context.text.isEmpty, !suggestions.isEmpty else { return .ignored }
+        guard selectedModel != nil, context.text.isEmpty, !suggestions.isEmpty else { return .ignored }
         let count = suggestions.count
         pickedSuggestion = pickedSuggestion.map { ($0 + step + count) % count } ?? (step > 0 ? 0 : count - 1)
         return .handled
@@ -456,7 +454,7 @@ public struct AgentComposer: View {
                 .animation(reduceMotion ? .easeOut(duration: 0.12) : .easeOut(duration: 0.3).delay(Double(index) * 0.045), value: suggestionsVisible)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, AgentPanelMetrics.boxInset)
         .padding(.bottom, 8)
     }
 
@@ -477,29 +475,17 @@ public struct AgentComposer: View {
         }
     }
 
-    /// With no agent model, the greeting's place says what is missing, in the greeting's type, centered.
-    private var modelSetupNote: some View {
-        let isEnabled = settings.route(for: .agent).isEnabled
-        return VStack(spacing: 6) {
-            Text(isEnabled ? localized("Connect an agent model in Settings ▸ AI") : localized("Agent Tasks is turned off"))
-                .font(.title3.weight(.semibold))
-            Text(isEnabled ? localized("Choose an API-key model with tool calling, or sign in to Claude Code or Codex in Arch’s terminal.") : localized("Turn on Agent Tasks in Settings ▸ AI to continue."))
-                .font(.system(size: AgentPanelMetrics.supportingSize))
-                .foregroundStyle(.secondary)
-        }
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    /// The way to Settings takes the suggestions' place, drawn as a suggestion row.
+    /// Keep the way to Settings where the model picker normally appears.
     private var modelSetupAction: some View {
         let isEnabled = settings.route(for: .agent).isEnabled
-        return AgentSetupRow(symbol: "gearshape",
-                             title: isEnabled ? localized("Open Connections") : localized("Open AI Settings")) {
+        return Button {
             actions.openModelSettings(isEnabled ? .providers : .features)
+        } label: {
+            Label(isEnabled ? localized("Connect a Model…") : localized("Turn On Agent Tasks…"), systemImage: "gearshape")
+                .lineLimit(1)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+        .buttonStyle(.arch(.quiet, size: .small))
+        .help(isEnabled ? localized("Connect an agent model in Settings ▸ AI") : localized("Turn on Agent Tasks in Settings ▸ AI to continue."))
     }
 
     /// The mode the user picked, or Settings' mode until the user picks one.
@@ -658,31 +644,5 @@ struct AgentTabChip: View {
         .padding(.leading, 8)
         .frame(height: ArchButtonSize.small.height)
         .archChip()
-    }
-}
-
-/// A suggestion-shaped row for the composer's one action when no model is connected: symbol, label, and the suggestions' padding and corner, filled while the pointer is over it.
-private struct AgentSetupRow: View {
-    let symbol: String
-    let title: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 11))
-                    .frame(width: 18)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.callout)
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-            .padding(.vertical, 7)
-        }
-        .buttonStyle(.archRow(.compact))
-        .accessibilityLabel(title)
     }
 }

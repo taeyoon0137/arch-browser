@@ -109,7 +109,7 @@ struct AgentApprovalCard: View {
         .archBox(cornerRadius: AgentPanelMetrics.boxRadius)
     }
 
-    /// `ask_user`'s card, top down: the question in bold, the offered answers as one column of rows, then the answer field, one hint, and Cancel and Answer, Answer in the accent color. Only an outside client's card names who asks, in a footer. The field and the buttons always stay in view; in a short panel the rows give up height first and scroll, and then the question scrolls.
+    /// `ask_user`'s card where no message box can hold the question, or the box already holds a message (`AgentQuestionPrompt`), top down: the question in bold, the offered answers as one column of rows, then the answer field, one hint, and Skip and Answer, Answer in the accent color. Only an outside client's card names who asks, in a footer. The field and the buttons always stay in view; in a short panel the rows give up height first and scroll, and then the question scrolls.
     /// Keys: in the field, Return sends and Shift-Return adds a line, and Return that ends an input method's composition only ends it; on the rows, the first ↑ or ↓ highlights one and moves the highlight after, Return chooses the highlighted row, and 1 to 9 choose a row (`AgentQuestionKeys`). With `mayTakeFocus`, the card takes the focus as it appears only while its window is key and no view there, or only the panel's empty message field, has the focus (`AgentQuestionKeys.focusTarget(from:windowIsKey:)`).
     private func question(_ choices: [String]) -> some View {
         AgentHandOffLayout(spacing: 10) {
@@ -153,26 +153,19 @@ struct AgentApprovalCard: View {
         }
     }
 
-    private var questionWords: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if approval.namesSecret, mode.map(AgentPolicy.showsSecretWarning(in:)) ?? true {
-                Text(AgentCardText.policy(AgentPolicy.secretWarning))
-                    .font(.system(size: AgentPanelMetrics.bodySize, weight: .semibold))
-                    .foregroundStyle(ArchColor.error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            let says = approval.agentSays?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            Text(says.isEmpty ? approval.shownAction : says)
-                .font(.system(size: AgentPanelMetrics.titleSize, weight: .semibold))
-                .lineSpacing(2)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+    private var questionWords: some View { AgentQuestionWords(approval: approval, mode: mode) }
+
+    /// The offered answers. Above the message box they are the box's own rows, whose shortcuts work while the message keeps the keyboard.
+    @ViewBuilder private func choiceRows(_ choices: [String]) -> some View {
+        if hasMessageField {
+            choiceKeys(choices, on: AgentAnswerRows(choices: choices, picked: questionFocus == .choices ? highlightedChoice : nil) { answerQuestion(.answer($0)) })
+        } else {
+            choiceKeys(choices, on: numberedRows(choices))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// The offered answers as rows in the composer's suggestion style: the row's number, its answer, and the fill under the highlight or the pointer.
-    private func choiceRows(_ choices: [String]) -> some View {
+    /// Rows in the composer's suggestion style: the row's number, its answer, and the fill under the highlight or the pointer.
+    private func numberedRows(_ choices: [String]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(choices.enumerated()), id: \.offset) { index, choice in
                 Button { answerQuestion(.answer(choice)) } label: {
@@ -204,6 +197,10 @@ struct AgentApprovalCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(localized("Offered answers"))
+    }
+
+    private func choiceKeys(_ choices: [String], on rows: some View) -> some View {
+        rows
         .focusable()
         .focusEffectDisabled()
         .focused($questionFocus, equals: .choices)
@@ -234,19 +231,21 @@ struct AgentApprovalCard: View {
     private func questionAnswers(_ choices: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                AgentAnswerField(text: answerBinding, cardID: approval.id, placeholder: localized("Your answer"), focusRequest: fieldFocusRequest,
+                AgentAnswerField(text: answerBinding, cardID: approval.id, placeholder: hasMessageField && !choices.isEmpty ? localized("Or type your own answer") : localized("Your answer"), focusRequest: fieldFocusRequest,
                                  onFocusChange: { isAnswerFieldFocused = $0 }, onSubmitNow: { answerNow(choices) }) { submitFromField(choices) }
                     .modifier(AgentCardField(isFocused: isAnswerFieldFocused))
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 6) {
-                        questionHint(choices).lineLimit(1)
+                        if showsHint(choices) { questionHint(choices).lineLimit(1) }
                         Spacer(minLength: 8)
                         questionButtons
                     }
                     VStack(alignment: .trailing, spacing: 6) {
-                        questionHint(choices)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if showsHint(choices) {
+                            questionHint(choices)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                         HStack(spacing: 6) { questionButtons }
                     }
                 }
@@ -262,6 +261,9 @@ struct AgentApprovalCard: View {
         }
     }
 
+    /// The box's rows already show their shortcuts, and the hint's keys would go to the message being written.
+    private func showsHint(_ choices: [String]) -> Bool { !hasMessageField || choices.isEmpty }
+
     /// The card's one hint: how the keys choose a row, with the digits its rows take, or how they send the answer.
     private func questionHint(_ choices: [String]) -> some View {
         let digits = min(9, choices.count)
@@ -272,7 +274,7 @@ struct AgentApprovalCard: View {
     }
 
     @ViewBuilder private var questionButtons: some View {
-        AgentPointerButton(title: localized("Cancel"), requiresPointer: false) { answerQuestion(.cancel("")) }
+        AgentPointerButton(title: localized("Skip"), requiresPointer: false, look: .quiet) { answerQuestion(.cancel("")) }
         AgentPointerButton(title: localized("Answer"), requiresPointer: false, look: .prominent) { sendQuestionAnswer() }
             .disabled(answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .help(localized("Answer (\u{2318}\u{21A9})"))
@@ -1012,6 +1014,8 @@ struct AgentPointerButton: NSViewRepresentable {
         case button
         /// Takes the accent color, as a default button does, without Return as its key equivalent.
         case prominent
+        /// A lesser choice beside the main one: secondary text, with a fill and primary text once the pointer is over it.
+        case quiet
         /// A row of a list, across the width SwiftUI offers: a button's fills, with a symbol and the title at the leading edge.
         case row(symbol: String)
 
@@ -1147,7 +1151,8 @@ final class AgentPointerNSButton: NSButton {
         self.isSmall = isSmall
         wantsLayer = true
         layer?.cornerCurve = .continuous
-        layer?.cornerRadius = isSmall && !look.isRow ? 6 : 8
+        // Round ends, as Arch's other buttons; a row keeps a row's corners.
+        layer?.cornerRadius = look.isRow ? 8 : (isSmall ? 22 : 28) / 2
         showSymbol(look.symbol)
         invalidateIntrinsicContentSize()
         updateFill()
@@ -1184,9 +1189,9 @@ final class AgentPointerNSButton: NSButton {
 
     /// The title with the text button's inset and height: 12 points each side and 28 high, or 8 and 22 when small. A row has a compact row's height.
     override var intrinsicContentSize: NSSize {
-        let title = super.intrinsicContentSize
-        if look.isRow { return NSSize(width: ceil(title.width), height: ArchRowSize.compact.height) }
-        return NSSize(width: ceil(title.width) + (isSmall ? 16 : 24), height: isSmall ? 22 : 28)
+        if look.isRow { return NSSize(width: ceil(super.intrinsicContentSize.width), height: ArchRowSize.compact.height) }
+        // The text's own width: the cell's size adds 2 points on each side, which would set these buttons wider than Arch's others.
+        return NSSize(width: ceil(attributedTitle.size().width) + (isSmall ? 16 : 24), height: isSmall ? 22 : 28)
     }
 
     override var isHighlighted: Bool { didSet { updateFill() } }
@@ -1213,8 +1218,10 @@ final class AgentPointerNSButton: NSButton {
         let isPressed = (isHighlighted || isTrackingPress) && isEnabled
         var fill = NSColor.clear
         appearance.performAsCurrentDrawingAppearance {
-            if look == .prominent {
+            if look == .prominent, isEnabled {
                 fill = isPressed ? ArchColor.nsAccentPressed : ArchColor.nsAccent
+            } else if look == .quiet {
+                fill = isPressed ? ArchControlColors.nsOnFill(for: appearance) : isHovering && isEnabled ? ArchControlColors.nsHoverFill(for: appearance) : .clear
             } else if isPressed {
                 // The pressed role (`pressedFill`): the primary color at 16%.
                 fill = ArchControlColors.nsPressedFill(for: appearance)
@@ -1229,7 +1236,8 @@ final class AgentPointerNSButton: NSButton {
             layer?.borderWidth = edge ? 1 : 0
             layer?.borderColor = edge ? ArchControlColors.nsEdge(for: appearance).cgColor : nil
         }
-        alphaValue = isEnabled ? 1 : 0.4
+        // A default button with nothing to send is gray, as Send is, and AppKit dims its title: the accent at 40% would leave that title pale blue on pale blue.
+        alphaValue = isEnabled || look == .prominent ? 1 : 0.4
         if isPressed != isShownPressed {
             isShownPressed = isPressed
             animatePress(isPressed)
@@ -1243,7 +1251,7 @@ final class AgentPointerNSButton: NSButton {
         }
         paragraph.lineBreakMode = lineBreakMode
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: font, .foregroundColor: look == .prominent ? ArchColor.nsOnAccent : ArchColor.nsLabel, .paragraphStyle: paragraph,
+            .font: font, .foregroundColor: look == .prominent && isEnabled ? ArchColor.nsOnAccent : look == .quiet && !isHovering ? ArchColor.nsSecondaryLabel : ArchColor.nsLabel, .paragraphStyle: paragraph,
         ])
     }
 

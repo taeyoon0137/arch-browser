@@ -6,6 +6,8 @@ import SwiftUI
 /// The library button at the leading end, and one symbol per space in the middle with the new space button floating after them. With several Personas, a divider separates each Persona's group of symbols. Dragging a symbol moves its space among the others of its Persona; a tab or folder dragged over another space's symbol, of any Persona, lights it up (`SidebarDragState.spaceDestination(forTab:at:session:)`).
 struct SidebarBottomBar: View {
     @ObservedObject var session: BrowserSession
+    /// How far a swipe has moved the space pages, in pages, which the symbols' sizes follow.
+    let pageTranslation: CGFloat
     @EnvironmentObject private var windowModel: BrowserWindowModel
     @EnvironmentObject private var sidebarDrag: SidebarDragState
     @Environment(\.sidebarWidth) private var width
@@ -22,38 +24,47 @@ struct SidebarBottomBar: View {
     static let height: CGFloat = 28
 
     /// Width shared by each symbol and the new space button, keeping the row visually grouped.
-    fileprivate static let itemWidth: CGFloat = 18
+    fileprivate static let itemWidth: CGFloat = 16
     private static let stripSpace = "SpaceStrip"
 
-    /// Three items show at full size: the current space and its neighbors, or the three at the end nearest it. The others shrink with their distance from those three.
-    private func scale(at index: Int) -> CGFloat {
-        let count = session.spaces.count + 1
+    /// The symbols' point sizes, which are a dot's width: the current space's, and every other's.
+    private static let currentSize: CGFloat = 9, idleSize: CGFloat = 6
+
+    /// How far a space is the current one, from 0 to 1. Only the current space's symbol is larger and in its color. During a swipe it gives both up as far as the next one takes them.
+    private func currentShare(at index: Int) -> CGFloat {
         let current = session.spaces.firstIndex { $0.id == windowModel.currentSpaceID } ?? 0
-        let first = max(0, min(current - 1, count - 3))
-        let distance = index < first ? first - index : max(0, index - (first + 2))
-        return max(0.3, pow(0.7, CGFloat(distance)))
+        let position = min(max(0, CGFloat(current) - pageTranslation), CGFloat(session.spaces.count - 1))
+        return max(0, 1 - abs(CGFloat(index) - position))
     }
 
     /// The symbols followed by the new space button, in Persona order. When scrolling, items also shrink toward the strip's ends so none appears cut off.
     private func strip(shrinksAtEdges: Bool) -> some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             ForEach(Array(session.spaces.enumerated()), id: \.element.id) { index, space in
                 let isCurrent = space.id == windowModel.currentSpaceID
+                let share = currentShare(at: index)
                 let isTabTarget = sidebarDrag.targetSpaceID == space.id
                 // The bar lists every Persona's spaces, so with several Personas the label names the space's Persona (Persona rule 7).
                 let label = session.displayedPlace(ofPersona: space.resolvedPersonaID, space: space) ?? space.name
                 // The release that ends a drag of the symbol does not also switch spaces.
                 Button(action: { if sidebarDrag.item == nil { windowModel.switchToSpace(space.id) } }) {
-                    // One font size, scaled down for the other spaces, so a change of space resizes the symbols with the bar's spring. The other spaces stay faint, brightening under the pointer.
-                    Image(systemName: space.symbol)
-                        .font(.system(size: 12))
-                        .foregroundStyle(isCurrent || isTabTarget ? theme.currentSymbolColor(for: space.tint) : (hoveredSpaceID == space.id && sidebarDrag.item == nil ? ArchColor.label : ArchColor.idleSymbol))
-                        .scaleEffect(scale(at: index) * (isCurrent ? 1 : 0.75) * (isTabTarget ? 1.4 : 1))
+                    // One font size, scaled down for the other spaces, so a change of space resizes and recolors both symbols in one spring. The other spaces stay faint, brightening under the pointer.
+                    let colored = isTabTarget ? 1 : share
+                    ZStack {
+                        Image(systemName: space.symbol)
+                            .foregroundStyle(hoveredSpaceID == space.id && sidebarDrag.item == nil ? ArchColor.label : ArchColor.idleSymbol)
+                            .opacity(1 - colored)
+                        Image(systemName: space.symbol)
+                            .foregroundStyle(theme.currentSymbolColor(for: space.tint))
+                            .opacity(colored)
+                    }
+                        .font(.system(size: Self.currentSize))
+                        .scaleEffect((Self.idleSize + (Self.currentSize - Self.idleSize) * share) / Self.currentSize * (isTabTarget ? 1.4 : 1))
                         .frame(width: Self.itemWidth, height: 26)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(ArchPlainButtonStyle(.control))
-                .modifier(AgentWaitingDot(agents: session.agents, spaceID: space.id, isCurrent: isCurrent, scale: scale(at: index)))
+                .modifier(AgentWaitingDot(agents: session.agents, spaceID: space.id, isCurrent: isCurrent, symbolSize: Self.idleSize))
                 .onHover { if $0 { hoveredSpaceID = space.id } else if hoveredSpaceID == space.id { hoveredSpaceID = nil } }
                 .modifier(EdgeShrink(isActive: shrinksAtEdges, stripWidth: groupWidth, coordinateSpace: Self.stripSpace))
                 .modifier(SidebarItemDrag(item: .space(space.id), cornerRadius: 6) { reorder(space, at: $0) })
@@ -63,7 +74,7 @@ struct SidebarBottomBar: View {
                 .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 .id(space.id)
             }
-            NewSpaceButton(scale: scale(at: session.spaces.count), shortcut: session.menuShortcut("newSpace"), action: windowModel.addSpace)
+            NewSpaceButton(shortcut: session.menuShortcut("newSpace"), action: windowModel.addSpace)
                 .modifier(EdgeShrink(isActive: shrinksAtEdges, stripWidth: groupWidth, coordinateSpace: Self.stripSpace))
         }
         .animation(SidebarView.pageSpring, value: windowModel.currentSpaceID)
@@ -116,7 +127,7 @@ struct SidebarBottomBar: View {
 
 /// Shrinks a scrolling item starting three items from either end of the strip, reaching zero at the end.
 private struct EdgeShrink: ViewModifier {
-    static let distance = 3 * (SidebarBottomBar.itemWidth + 2)
+    static let distance = 3 * SidebarBottomBar.itemWidth
 
     let isActive: Bool
     let stripWidth: CGFloat
@@ -138,7 +149,6 @@ private struct EdgeShrink: ViewModifier {
 
 /// A small plus in the symbols' gray, brightening under the pointer as they do, makes the new space button look like part of the symbols row rather than a toolbar button.
 private struct NewSpaceButton: View {
-    let scale: CGFloat
     /// Named in the tooltip, as `SidebarIconButton` names its shortcut.
     let shortcut: String?
     let action: () -> Void
@@ -148,10 +158,9 @@ private struct NewSpaceButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus")
-                .font(.system(size: 10, weight: .medium))
+                .font(.system(size: 7.5, weight: .medium))
                 // Like the symbols, the plus ignores the pointer while an item is dragged.
                 .foregroundStyle(isHovering && sidebarDrag.item == nil ? ArchColor.label : ArchColor.secondaryLabel)
-                .scaleEffect(scale)
                 .frame(width: SidebarBottomBar.itemWidth, height: 26)
                 .contentShape(Rectangle())
         }

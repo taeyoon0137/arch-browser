@@ -340,17 +340,17 @@ ${tokenRules(true, true)}
   // The front-end's page gives its body a fixed dark background in the dark appearance; the base surface replaces it.
   const bodyRule = colorTokensCSS ? `body { background-color: var(--sys-color-cdt-base-container) !important; }` : '';
 
-  // Arch's controls where the front-end's own styles allow (Controls module): tabs and toolbar buttons are small
-  // buttons, 6-point corners with the hover and on fills and no accent underline; text fields take the field fill
-  // with the same corners and no ring; element badges and filter kinds become chips; check boxes, radio buttons, and
+  // Arch's controls where the front-end's own styles allow (Controls module): tabs and toolbar buttons take the
+  // hover and on fills with no accent underline, tabs at 6-point corners and buttons with round ends; text fields take
+  // the field fill at 6-point corners and no ring; element badges and filter kinds become chips; check boxes, radio buttons, and
   // selects take the system's shapes; the menus and lists the front-end draws take Arch's rows. Each control's states
   // (under the pointer, pressed, focused by the keys, off, partly on) are set here too, since the front-end's own
   // would draw over these shapes. Bars, toolbars, element rows, and console messages get more room: tab bars 34 points
   // with a centered 22-point pill, toolbars 30. Tabs keep their width and type, which the front-end measures to fit
   // them in its tab bar.
   const archControls = `
-/* A tab is 34 points high with 6-point transparent borders above and below, so its fill is Arch's small button, 22 points
-   high with 6-point corners (ArchButtonSize.small), centered in the bar. The vertical radius counts the border. */
+/* A tab is 34 points high with 6-point transparent borders above and below, so its fill is as high as Arch's small button, 22
+   points, with 6-point corners, centered in the bar. The vertical radius counts the border. */
 .tabbed-pane-shadow:not(.vertical-tab-layout) .tabbed-pane-header-tab {
   border-block: 6px solid transparent !important; background-clip: padding-box !important;
   height: 34px !important; box-sizing: border-box !important;
@@ -420,7 +420,7 @@ ${tokenRules(true, true)}
    - Tonal and outlined buttons are Arch's secondary button: the hover fill at rest, the on fill under the pointer, the
      pressed fill while pressed, as fills of their own with no layer over them, and 40% while unavailable.
    - A primary button keeps the accent under the pointer and takes the pressed layer while pressed. */
-button.toolbar, button.icon, button.primary-toolbar { border-radius: 6px !important; }
+button.toolbar, button.icon, button.primary-toolbar { border-radius: 999px !important; }
 button.toolbar:not(.inverse), button.icon:not(.inverse), button.text:not(.inverse) {
   --hover-layer-color: var(--arch-fill-hover, var(--sys-color-state-hover-on-subtle)) !important;
   --active-layer-color: var(--arch-fill-on, var(--sys-color-state-ripple-neutral-on-subtle)) !important;
@@ -433,13 +433,13 @@ button:is(.toolbar, .icon).toggled:not(.inverse) {
   --hover-layer-color: transparent !important; --active-layer-color: transparent !important;
 }
 button:is(.toolbar, .icon).toggled:not(.inverse, .red-toggle) devtools-icon { color: var(--sys-color-on-surface) !important; }
-button.primary, button.text { border-radius: 8px !important; }
+button.primary, button.text { border-radius: 999px !important; }
 button.primary { --hover-layer-color: transparent !important; }
 button.primary .spinner:not(.outlined, .disabled) {
   border-color: var(--sys-color-on-primary) !important; border-right-color: transparent !important;
 }
 button.tonal, button.outlined {
-  border-radius: 8px !important; border-color: transparent !important; background-color: var(--arch-fill-hover, var(--sys-color-state-hover-on-subtle)) !important;
+  border-radius: 999px !important; border-color: transparent !important; background-color: var(--arch-fill-hover, var(--sys-color-state-hover-on-subtle)) !important;
   color: var(--sys-color-on-surface) !important;
   --hover-layer-color: transparent !important; --active-layer-color: transparent !important;
 }
@@ -455,10 +455,10 @@ button:is(.toolbar, .icon, .reduced-focus-ring):focus-visible:not(.only-icon) { 
 button.only-icon:focus-visible devtools-icon { outline: 2.5px solid var(--arch-focus-ring) !important; }
 /* An icon in either takes the label's color, where the front-end gives an outlined button's the accent. */
 button.tonal:disabled devtools-icon, button.outlined devtools-icon { color: inherit !important; }
-/* A toolbar's menu buttons and drop-downs (a text and an arrow) are Arch's small button: 22 points high with 6-point
-   corners, quiet, with the same two layers. */
+/* A toolbar's menu buttons and drop-downs (a text and an arrow) are Arch's small button: 22 points high with round
+   ends, quiet, with the same two layers. */
 .toolbar-has-dropdown, .dropdown-filterbar, button.soft-dropdown, .history-dropdown-button {
-  height: 22px !important; border-radius: 6px !important;
+  height: 22px !important; border-radius: 999px !important;
 }
 .toolbar-has-dropdown:hover::after { background-color: var(--arch-fill-hover, var(--sys-color-state-hover-on-subtle)) !important; }
 .toolbar-has-dropdown:active::after { background-color: transparent !important; }

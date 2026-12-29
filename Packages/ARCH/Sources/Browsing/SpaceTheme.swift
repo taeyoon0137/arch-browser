@@ -118,11 +118,15 @@ struct SpaceTheme: Equatable {
     let sidebarColorScheme: ColorScheme
     /// The window's own appearance. What the sidebar opens with a background of its own, such as the site settings popover, draws in it rather than in `sidebarColorScheme`.
     let colorScheme: ColorScheme
+    /// Whether a swipe between spaces moves the tint, which then follows the fingers without an animation of its own.
+    let followsSwipe: Bool
     /// The wash as the sidebar shows it, at the gradient's average opacity.
     private let wash: SRGBColor
 
-    init(tint: SpaceTint, strength: TintStrength, colorScheme: ColorScheme, isPrivate: Bool = false) {
+    /// With `next`, the tint is mixed with that one's by `share`, from 0 to 1, as a swipe moves from one space to the other.
+    init(tint: SpaceTint, next: SpaceTint? = nil, share: Double = 0, strength: TintStrength, colorScheme: ColorScheme, isPrivate: Bool = false) {
         self.isPrivate = isPrivate
+        followsSwipe = next != nil
         if isPrivate {
             self.tint = PrivatePalette.backgroundStart.color
             self.strength = .strong
@@ -131,7 +135,8 @@ struct SpaceTheme: Equatable {
             sidebarColorScheme = .dark
             return
         }
-        let tintColor = SRGBColor(tint.nsColor, in: colorScheme)
+        let ownColor = SRGBColor(tint.nsColor, in: colorScheme)
+        let tintColor = next.map { SRGBColor($0.nsColor, in: colorScheme).over(ownColor, opacity: share) } ?? ownColor
         // The window background stands in for the sidebar material, whose color depends on what lies behind the window.
         let material = SRGBColor(ArchPrimitiveColor.nsWindowBackground, in: colorScheme)
         let wash = tintColor.over(material, opacity: (strength.opacities.start + strength.opacities.end) / 2)
@@ -228,6 +233,9 @@ extension SRGBColor {
 public struct SpaceThemeModifier: ViewModifier {
     let tint: SpaceTint
     var isPrivate = false
+    /// The space a swipe moves toward, and how far it has come, from 0 to 1.
+    var next: SpaceTint?
+    var share: Double = 0
     @AppStorage(TintStrength.defaultsKey) private var strength = TintStrength.subtle
     @Environment(\.colorScheme) private var colorScheme
     @State private var systemColorChanges = 0
@@ -241,7 +249,7 @@ public struct SpaceThemeModifier: ViewModifier {
         // Reading the count makes each change run `body` again, which resolves the accent color anew.
         _ = systemColorChanges
         return content
-            .environment(\.spaceTheme, SpaceTheme(tint: tint, strength: strength, colorScheme: colorScheme, isPrivate: isPrivate))
+            .environment(\.spaceTheme, SpaceTheme(tint: tint, next: next, share: share, strength: strength, colorScheme: colorScheme, isPrivate: isPrivate))
             // A private window's shared controls draw with its palette.
             .environment(\.archControlColors, isPrivate ? SpaceTheme.privateControlColors : ArchControlColors())
             // Text and symbols take Arch's cool label colors at every level of the foreground style.
@@ -260,20 +268,41 @@ public struct LastWindowSpaceTheme: ViewModifier {
 
     public func body(content: Content) -> some View {
         if let window = session.lastMainWindow {
-            content.modifier(WindowSpaceTheme(window: window))
+            content.modifier(WindowSpaceTheme(window: window, swipe: window.spaceSwipe))
         } else {
             content.modifier(SpaceThemeModifier(tint: .automatic))
         }
     }
+}
 
-    /// Watches the window itself, whose space change the session does not publish.
-    private struct WindowSpaceTheme: ViewModifier {
-        @ObservedObject var window: BrowserWindowModel
-
-        func body(content: Content) -> some View {
-            content.modifier(SpaceThemeModifier(tint: window.currentSpace.tint))
-        }
+/// A swipe between spaces as it moves, which the window's theme follows. It is apart from the window's model, so that a movement redraws only what shows the theme.
+@MainActor final class SpaceSwipe: ObservableObject {
+    struct Blend: Equatable {
+        let from: UUID
+        let to: UUID
+        /// How far the fingers have come from one space to the other, from 0 to 1.
+        let share: Double
     }
+
+    @Published var blend: Blend?
+}
+
+/// Themes a view with a browser window's space, mixed with the next one's while a swipe moves between them. It watches the window itself, whose space change the session does not publish.
+struct WindowSpaceTheme: ViewModifier {
+    @ObservedObject var window: BrowserWindowModel
+    @ObservedObject var swipe: SpaceSwipe
+
+    func body(content: Content) -> some View {
+        let from = swipe.blend.flatMap { tint(of: $0.from) }, next = swipe.blend.flatMap { tint(of: $0.to) }
+        var theme = SpaceThemeModifier(tint: window.isPrivate ? .gray : from ?? window.currentSpace.tint, isPrivate: window.isPrivate)
+        if from != nil, let next {
+            theme.next = next
+            theme.share = swipe.blend?.share ?? 0
+        }
+        return content.modifier(theme)
+    }
+
+    private func tint(of id: UUID) -> SpaceTint? { window.session.spaces.first { $0.id == id }?.tint }
 }
 
 /// Draws text and icons in the appearance the current space's theme picks for the sidebar.

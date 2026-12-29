@@ -4,6 +4,8 @@ import AppKit
 /// What a prompt asks. VoiceOver names the card by it.
 enum PromptKind: Equatable {
     case sitePermission, pageAlert, pageConfirm, pageTextInput, leavePage, signIn, openInApp, extensionAccess, extensionReload, clearSiteData, pageDownloads, notice
+    /// Whether Arch gets the device frames that Device Preview has no images of (`DeviceFrameQuestion`).
+    case deviceFrames
     /// A step of a page's passkey request on the Chromium engine, which the engine's next step or the request's end replaces (`Tab.webContents(_:showPasskeyStep:answer:)`).
     case passkey
     /// A step of a page's federated sign-in request on the Chromium engine, which the engine's next step or the request's end replaces (`Tab.webContents(_:showSignInStep:answer:)`).
@@ -37,6 +39,7 @@ enum PromptKind: Equatable {
         case .clearSiteData: localized("Clear Site Data")
         case .pageDownloads: localized("Multiple Downloads")
         case .notice: localized("Notice")
+        case .deviceFrames: localized("Device Frame")
         case .passkey: localized("Passkey")
         case .federatedSignIn: localized("Sign In")
         case .fileChooser: localized("Choose Files")

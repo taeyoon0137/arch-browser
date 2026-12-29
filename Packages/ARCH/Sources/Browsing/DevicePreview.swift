@@ -1,4 +1,4 @@
-// The device preview in a page pane while device simulation is on (`DeviceSimulationSettings`): the page laid out at the device's viewport inside the device's screen, the device's browser drawn natively around it as measured (`DeviceBrowserStyle`), the device frame from the user's folder over it, and the preview's own settings above it, with the Device Frame popover that says where Apple's bezels come from and asks the agent to install them.
+// The device preview in a page pane while device simulation is on (`DeviceSimulationSettings`): the page laid out at the device's viewport inside the device's screen, the device's browser drawn natively around it as measured (`DeviceBrowserStyle`), the device frame from the user's folder over it, and the preview's own settings above it.
 import AI
 import AppKit
 import ARCHEngine
@@ -279,6 +279,8 @@ struct DeviceSimulationSpace: ViewModifier {
     let isPageFullscreen: Bool
     /// The room the preview's bar leaves at its leading edge: a split view pane's close control floats over that corner (`PaneCloseButton.clearance`). Zero outside a split view.
     let barLeadingClearance: CGFloat
+    /// The room at its trailing edge, for the agents indicator over that corner.
+    let barTrailingClearance: CGFloat
     /// The preview's settings and what it follows of the page belong to the tab's tools (`DeviceSimulationSettings.forTools(_:)`), so another tab's pane shows its own, and a tab shown again finds its page and bars as it left them.
     @ObservedObject var settings: DeviceSimulationSettings
     @ObservedObject private var model: DevicePreviewModel
@@ -286,11 +288,12 @@ struct DeviceSimulationSpace: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(tab: Tab, windowModel: BrowserWindowModel, isPageFullscreen: Bool, barLeadingClearance: CGFloat = 0) {
+    init(tab: Tab, windowModel: BrowserWindowModel, isPageFullscreen: Bool, barLeadingClearance: CGFloat = 0, barTrailingClearance: CGFloat = 0) {
         _tab = ObservedObject(wrappedValue: tab)
         self.windowModel = windowModel
         self.isPageFullscreen = isPageFullscreen
         self.barLeadingClearance = barLeadingClearance
+        self.barTrailingClearance = barTrailingClearance
         let settings = DeviceSimulationSettings.forTools(tab.webContents.devTools)
         _settings = ObservedObject(wrappedValue: settings)
         _model = ObservedObject(wrappedValue: settings.model)
@@ -318,11 +321,12 @@ struct DeviceSimulationSpace: ViewModifier {
             let template = active ? settings.template : nil
             let orientation = template != nil ? settings.orientation : nil
             let barHeight = template != nil ? DevicePreviewBar.height : 0
+            Color.clear.preference(key: DevicePreviewBarHeightKey.self, value: barHeight)
             if toolsShareThePage {
                 content
                     .padding(.top, barHeight)
                     .overlay(alignment: .top) {
-                        if template != nil { DevicePreviewBar(settings: settings, windowModel: windowModel, frame: nil, scale: nil, sharesPage: true, leadingClearance: barLeadingClearance) }
+                        if template != nil { DevicePreviewBar(settings: settings, windowModel: windowModel, tab: tab, frame: nil, scale: nil, sharesPage: true, cornerClearance: max(barLeadingClearance, barTrailingClearance)) }
                     }
                     .onChange(of: template.flatMap { template in orientation.map { emulation(template, $0) } }, initial: true) { _, emulation in
                         guard emulation != nil || !keepsEmulation else { return }
@@ -408,7 +412,7 @@ struct DeviceSimulationSpace: ViewModifier {
                     }
                     .overlay(alignment: .top) {
                         if template != nil {
-                            DevicePreviewBar(settings: settings, windowModel: windowModel, frame: frame, scale: layout?.scale, sharesPage: false, leadingClearance: barLeadingClearance)
+                            DevicePreviewBar(settings: settings, windowModel: windowModel, tab: tab, frame: frame, scale: layout?.scale, sharesPage: false, cornerClearance: max(barLeadingClearance, barTrailingClearance))
                         }
                     }
                     .onChange(of: emulation, initial: true) { _, emulation in
@@ -423,6 +427,10 @@ struct DeviceSimulationSpace: ViewModifier {
                         } else if !keepsEmulation {
                             model.detach()
                         }
+                    }
+                    // A device without its frame asks as the preview comes on, until the user answers.
+                    .onChange(of: template != nil && settings.showsFrame && frame == nil && !settings.hasAcceptedFrameLicense, initial: true) { _, asks in
+                        if asks { DeviceFrameQuestion.ask(for: tab, settings: settings, windowModel: windowModel) } else { DeviceFrameQuestion.withdraw(from: tab, in: windowModel) }
                     }
                     .onChange(of: settings.shownLayoutID) { _, _ in model.reset() }
                     .onChange(of: settings.templateID) { _, _ in model.reset() }
@@ -537,6 +545,12 @@ private struct DeviceSurround: Shape {
         path.addPath(UnevenRoundedRectangle(cornerRadii: corners, style: .continuous).path(in: hole))
         return path
     }
+}
+
+/// The height the preview's bar takes at a pane's top, which what floats over that corner stays below.
+struct DevicePreviewBarHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 extension EnvironmentValues {
@@ -1213,156 +1227,105 @@ struct DeviceStatusRow: View {
     }
 }
 
-/// The preview's settings over the device: the device, its screen size, the scale, how the page shows on it, the address bar's place and the style version of the device's browser, Rotate, Device Frame, and Close. For tools that share the page's view, only the device and Close, with a note that only the user agent and the width follow it.
+/// The preview's settings over the device, centered as the device is: which device and how it is folded, its size and scale, Rotate, and one menu for everything set less often. The controls keep their order and place at every width; a narrow pane drops only the size's words and then moves Rotate into the menu. The control that turned the preview on turns it off, as does the menu, so no second Close stands beside the tools' own.
 struct DevicePreviewBar: View {
     @ObservedObject var settings: DeviceSimulationSettings
     let windowModel: BrowserWindowModel
+    let tab: Tab
     let frame: DeviceFrames.Frame?
-    /// The scale the pane shows the device at, or nil for none.
+    /// The scale the pane shows the device at, or nil for tools that share the page's view, where only the user agent and the width follow the device.
     let scale: Double?
     let sharesPage: Bool
-    /// The room the bar leaves at its leading edge, for a split view pane's close control, which floats over the pane's top leading corner. Zero outside a split view.
-    var leadingClearance: CGFloat = 0
-    @State private var showsFramePopover = false
-    @Environment(\.controlActiveState) private var controlActiveState
-    @Environment(\.archControlColors) private var colors
-    @Environment(\.colorScheme) private var colorScheme
-    /// Whether the open popover is the automatic offer.
-    @State private var offerIsShowing = false
+    /// The room a split view pane's close control and the agents indicator take at the pane's top corners. The larger one stays free on both sides, so that the bar stays centered.
+    var cornerClearance: CGFloat = 0
 
-    static let height: CGFloat = 36
-    /// The devices whose missing frame the popover already offered in this run.
-    @MainActor static var offeredFrames: Set<String> = []
-
-    /// How much of the bar a pane's width leaves: everything in a row (`full`); the device and one menu that holds the rest (`compact`); or that menu alone (`minimal`). Every action stays reachable in each, and Close stays a button.
-    private enum Fit { case full, compact, minimal }
+    /// The tools' strip's, so that the two line up side by side.
+    static let height = DevToolsControlStrip.height
 
     var body: some View {
         if let template = settings.template, let orientation = settings.orientation {
-            // The first row that fits the pane's width shows; the last always does.
             ViewThatFits(in: .horizontal) {
-                row(.full, template: template, orientation: orientation)
-                row(.compact, template: template, orientation: orientation)
-                row(.minimal, template: template, orientation: orientation)
+                row(template, orientation, showsSize: true, showsRotate: true)
+                row(template, orientation, showsSize: false, showsRotate: true)
+                row(template, orientation, showsSize: false, showsRotate: false)
             }
-            .padding(.leading, leadingClearance)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, cornerClearance + 3)
+            .frame(maxWidth: .infinity)
             .frame(height: Self.height)
-            .task(id: OfferKey(frameID: settings.frameID, hasFrame: frame != nil, showsFrame: settings.showsFrame, isOn: settings.isOn, isSelected: isSelected, isKey: controlActiveState == .key)) {
-                await offerFrame()
-            }
-            .onChange(of: isSelected) { _, selected in
-                // An offer that opened by itself leaves with the selection; one the user opened stays theirs.
-                if !selected, offerIsShowing { showsFramePopover = false; offerIsShowing = false }
+            .onAppear { if !sharesPage { DeviceFrames.shared.watchFolder() } }
+            .onReceive(DeviceFrames.shared.objectWillChange) {
+                guard !sharesPage, settings.showsFrame else { return }
+                if frame != DeviceFrames.shared.frame(for: settings.frameID, landscape: settings.showsLandscape) {
+                    settings.objectWillChange.send()
+                }
             }
         }
     }
 
-    /// What the automatic frame offer depends on; a change cancels a waiting offer and starts a new one.
-    private struct OfferKey: Equatable {
-        let frameID: String
-        let hasFrame: Bool
-        let showsFrame: Bool
-        let isOn: Bool
-        let isSelected: Bool
-        let isKey: Bool
-    }
-
-    /// Whether the selected tab's tools are the ones these settings belong to.
-    private var isSelected: Bool {
-        guard let tools = windowModel.selectedTab?.webContents.devTools else { return false }
-        return DeviceSimulationSettings.forTools(tools) === settings
-    }
-
-    private func row(_ fit: Fit, template: DeviceTemplate, orientation: DeviceTemplate.Orientation) -> some View {
-        HStack(spacing: 4) {
-            if fit != .minimal {
-                Menu { deviceItems(template) } label: {
-                    menuLabel(template.name, symbol: template.kind == "tablet" ? "ipad" : "iphone").help(localized("Device"))
+    private func row(_ template: DeviceTemplate, _ orientation: DeviceTemplate.Orientation, showsSize: Bool, showsRotate: Bool) -> some View {
+        HStack(spacing: 6) {
+            Menu { deviceItems(template) } label: {
+                menuLabel(symbol: template.kind == "tablet" ? "ipad" : "iphone") {
+                    Text(settings.shownMode.map { "\(template.name) \u{00B7} \(DeviceSimulationSettings.title(ofMode: $0.id))" } ?? template.name)
+                }
+                .help(localized("Device"))
+            }
+            .archMenu(size: .small)
+            .fixedSize()
+            if sharesPage {
+                if showsSize { sizeText(orientation).help(localized("Screen Size")) }
+            } else {
+                Menu { zoomItems } label: {
+                    menuLabel {
+                        HStack(spacing: 6) {
+                            if showsSize { sizeText(orientation) }
+                            Text(scaleTitle).monospacedDigit()
+                        }
+                    }
+                    .help(localized("Scale"))
                 }
                 .archMenu(size: .small)
                 .fixedSize()
             }
-            if fit == .full {
-                Text(verbatim: "\(Int(orientation.screen.width)) \u{00D7} \(Int(orientation.screen.height))")
-                    .font(.system(size: 12))
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .help(localized("Screen Size"))
-                    .fixedSize()
-                if sharesPage {
-                    if template.modes != nil { modeMenu }
-                    Text(localized("WebKit follows the device\u{2019}s user agent and width."))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.leading, 6)
-                } else {
-                    zoomMenu
-                    if template.modes != nil { modeMenu }
-                    displayMenu
-                    if showsBrowserMenus(template) {
-                        if settings.layouts.count > 1 { layoutMenu }
-                        styleMenu
-                    }
-                }
-            }
-            Spacer(minLength: 4)
-            if fit == .full {
-                if hasRotate(template) {
-                    // Rotate Left turns the device counterclockwise and Rotate Right clockwise; the turn it shows is pressed, and pressing it again turns the device upright.
-                    ArchIconButton(symbol: "rotate.left", label: localized("Rotate Left"), isOn: settings.isTurned(.counterclockwise)) {
+            if showsRotate, hasRotate(template) {
+                // Rotate Left turns the device counterclockwise and Rotate Right clockwise; the turn it shows is pressed, and pressing it again turns the device upright.
+                HStack(spacing: ArchButtonSize.iconSpacing) {
+                    ArchIconButton(symbol: "rotate.left", label: localized("Rotate Left"), size: .small, isOn: settings.isTurned(.counterclockwise)) {
                         settings.rotate(.counterclockwise)
                     }
-                    .disabled(!settings.canRotate)
-                    ArchIconButton(symbol: "rotate.right", label: localized("Rotate Right"), isOn: settings.isTurned(.clockwise)) {
+                    ArchIconButton(symbol: "rotate.right", label: localized("Rotate Right"), size: .small, isOn: settings.isTurned(.clockwise)) {
                         settings.rotate(.clockwise)
                     }
-                    .disabled(!settings.canRotate)
                 }
-                if !sharesPage {
-                    Button { showsFramePopover.toggle() } label: { titleWithArrow(localized("Frame")).foregroundStyle(.secondary) }
-                        .buttonStyle(.arch(.quiet, size: .small))
-                        .background(showsFramePopover ? colors.onFill(in: colorScheme) : .clear, in: RoundedRectangle(cornerRadius: ArchButtonSize.small.cornerRadius, style: .continuous))
-                        .help(localized("Device Frame"))
-                        .accessibilityLabel(localized("Device Frame"))
-                        .popover(isPresented: $showsFramePopover, arrowEdge: .bottom) { framePopover(template) }
-                }
-            } else {
-                // A narrow pane keeps every action in one menu, which opens from the keyboard like any other.
-                Menu { overflowItems(template, orientation: orientation, listsDevice: fit == .minimal) } label: {
-                    ArchMenuIcon(symbol: "ellipsis", size: .small)
-                }
-                .archMenu(size: .small)
-                .fixedSize()
-                .help(localized("Device Preview"))
-                .accessibilityLabel(localized("Device Preview"))
-                .popover(isPresented: $showsFramePopover, arrowEdge: .bottom) { framePopover(template) }
+                .disabled(!settings.canRotate)
             }
-            ArchIconButton(symbol: "xmark", label: localized("Close Device Preview")) { settings.isOn = false }
+            Menu { moreItems(template, listsRotate: !showsRotate) } label: {
+                ArchMenuIcon(symbol: "ellipsis", size: .small)
+            }
+            .archMenu(size: .small)
+            .fixedSize()
+            .help(localized("Preview Settings"))
+            .accessibilityLabel(localized("Preview Settings"))
         }
     }
 
-    /// A menu's title with an arrow that tells it from the plain text beside it, and for the device's own menu the device's symbol.
-    private func menuLabel(_ title: String, symbol: String? = nil) -> some View {
+    private func sizeText(_ orientation: DeviceTemplate.Orientation) -> some View {
+        Text(verbatim: "\(Int(orientation.screen.width)) \u{00D7} \(Int(orientation.screen.height))")
+            .font(.system(size: 12))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .fixedSize()
+    }
+
+    /// A menu's title with an arrow that tells it from plain text, and for the device's own menu the device's symbol.
+    private func menuLabel(symbol: String? = nil, @ViewBuilder title: () -> some View) -> some View {
         ArchMenuLabel {
             HStack(spacing: 4) {
                 if let symbol { Image(systemName: symbol).font(.system(size: 13, weight: .medium)).accessibilityHidden(true) }
-                titleWithArrow(title)
+                title()
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
             }
         }
-    }
-
-    private func titleWithArrow(_ title: String) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-            Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).accessibilityHidden(true)
-        }
-    }
-
-    private func framePopover(_ template: DeviceTemplate) -> some View {
-        DeviceFramePopover(settings: settings, windowModel: windowModel, template: template, hasFrame: frame != nil) { showsFramePopover = false }
     }
 
     private func hasRotate(_ template: DeviceTemplate) -> Bool { !sharesPage || template.modes != nil }
@@ -1371,7 +1334,15 @@ struct DevicePreviewBar: View {
         settings.displayMode == .browser && (!settings.showsLandscape || template.modes != nil)
     }
 
+    /// How the device is folded, for one that folds, then the devices.
     @ViewBuilder private func deviceItems(_ template: DeviceTemplate) -> some View {
+        if let modes = template.modes {
+            Section(template.name) {
+                ForEach(modes) { mode in
+                    Toggle(DeviceSimulationSettings.title(ofMode: mode.id), isOn: Binding(get: { settings.shownMode?.id == mode.id }, set: { if $0 { settings.mode = mode.id } }))
+                }
+            }
+        }
         ForEach(DeviceSimulationControls.groups(of: settings.templates), id: \.title) { group in
             Section(group.title) {
                 ForEach(group.templates) { candidate in
@@ -1381,50 +1352,7 @@ struct DevicePreviewBar: View {
         }
     }
 
-    /// The narrow bar's menu: the screen size, then the device (when the bar has no room for its menu), the menus the full bar shows, Rotate, and Device Frame.
-    @ViewBuilder private func overflowItems(_ template: DeviceTemplate, orientation: DeviceTemplate.Orientation, listsDevice: Bool) -> some View {
-        Text(verbatim: "\(Int(orientation.screen.width)) \u{00D7} \(Int(orientation.screen.height))")
-        if listsDevice {
-            Menu(template.name) { deviceItems(template) }
-        }
-        if sharesPage {
-            if template.modes != nil { Menu(modeTitle) { modeItems } }
-        } else {
-            Menu(scale.map(Self.percent) ?? localized("Fit")) { zoomItems }
-            if template.modes != nil { Menu(modeTitle) { modeItems } }
-            Menu(settings.displayMode.title) { displayItems }
-            if showsBrowserMenus(template) {
-                if settings.layouts.count > 1 { Menu(layoutTitle) { layoutItems } }
-                Menu(settings.style?.name ?? "") { styleItems }
-            }
-        }
-        if hasRotate(template) {
-            Divider()
-            Toggle(localized("Rotate Left"), isOn: Binding(get: { settings.isTurned(.counterclockwise) }, set: { _ in settings.rotate(.counterclockwise) }))
-                .disabled(!settings.canRotate)
-            Toggle(localized("Rotate Right"), isOn: Binding(get: { settings.isTurned(.clockwise) }, set: { _ in settings.rotate(.clockwise) }))
-                .disabled(!settings.canRotate)
-        }
-        if !sharesPage {
-            Divider()
-            Button(localized("Device Frame")) { showsFramePopover = true }
-        }
-    }
-
-    /// Opens the Device Frame popover once per device and run when a selected preview in the key window shows a device without its frame while frames are on. It waits in a task that any change of its key cancels, rechecks everything after the wait, and counts the device as offered only once the popover shows. It never takes focus: the popover opens only in the key window.
-    private func offerFrame() async {
-        guard canOffer else { return }
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        guard !Task.isCancelled, canOffer, !showsFramePopover, windowModel.nsWindow?.isKeyWindow == true else { return }
-        Self.offeredFrames.insert(settings.frameID)
-        offerIsShowing = true
-        showsFramePopover = true
-    }
-
-    private var canOffer: Bool {
-        !sharesPage && settings.isOn && settings.showsFrame && frame == nil && isSelected
-            && controlActiveState == .key && !Self.offeredFrames.contains(settings.frameID)
-    }
+    private var scaleTitle: String { scale.map(Self.percent) ?? localized("Fit") }
 
     @ViewBuilder private var zoomItems: some View {
         Toggle(localized("Fit"), isOn: Binding(get: { settings.zoom == 0 }, set: { if $0 { settings.zoom = 0 } }))
@@ -1433,153 +1361,122 @@ struct DevicePreviewBar: View {
         }
     }
 
-    private var zoomMenu: some View {
-        Menu {
-            zoomItems
-        } label: {
-            menuLabel(scale.map(Self.percent) ?? localized("Fit")).help(localized("Scale"))
-        }
-        .archMenu(size: .small)
-        .fixedSize()
-    }
-
     static func percent(_ scale: Double) -> String {
         "\(Int((scale * 100).rounded()))%"
     }
 
-    private var modeTitle: String { settings.shownMode.map { DeviceSimulationSettings.title(ofMode: $0.id) } ?? "" }
-
-    @ViewBuilder private var modeItems: some View {
-        ForEach(settings.template?.modes ?? []) { mode in
-            Toggle(DeviceSimulationSettings.title(ofMode: mode.id), isOn: Binding(get: { settings.shownMode?.id == mode.id }, set: { if $0 { settings.mode = mode.id } }))
+    /// What is set once and kept: how the page shows on the device, the device's browser, its frame, and turning the preview off.
+    @ViewBuilder private func moreItems(_ template: DeviceTemplate, listsRotate: Bool) -> some View {
+        if sharesPage {
+            Text(localized("WebKit follows the device\u{2019}s user agent and width."))
+        } else {
+            ForEach(DeviceDisplayMode.allCases, id: \.self) { mode in
+                Toggle(mode.title, isOn: Binding(get: { settings.displayMode == mode }, set: { if $0 { settings.displayMode = mode } }))
+            }
+            if showsBrowserMenus(template) {
+                Divider()
+                if settings.layouts.count > 1 {
+                    Menu(localized("Address Bar: \(DeviceSimulationSettings.title(ofLayout: settings.shownLayoutID))")) {
+                        ForEach(settings.layouts, id: \.self) { id in
+                            Toggle(DeviceSimulationSettings.title(ofLayout: id), isOn: Binding(get: { settings.shownLayoutID == id }, set: { if $0 { settings.layoutID = id } }))
+                        }
+                    }
+                }
+                if let shown = settings.style {
+                    Menu(localized("Browser Version: \(shown.name)")) {
+                        ForEach(settings.styles) { style in
+                            Toggle(style.name, isOn: Binding(get: { shown.id == style.id }, set: { if $0 { settings.styleID = style.id } }))
+                        }
+                    }
+                }
+            }
         }
-    }
-
-    private var modeMenu: some View {
-        Menu {
-            modeItems
-        } label: {
-            menuLabel(modeTitle).help(localized("How the device is folded, or which half of its split screen has the page"))
+        if listsRotate, hasRotate(template) {
+            Divider()
+            Toggle(localized("Rotate Left"), isOn: Binding(get: { settings.isTurned(.counterclockwise) }, set: { _ in settings.rotate(.counterclockwise) }))
+                .disabled(!settings.canRotate)
+            Toggle(localized("Rotate Right"), isOn: Binding(get: { settings.isTurned(.clockwise) }, set: { _ in settings.rotate(.clockwise) }))
+                .disabled(!settings.canRotate)
         }
-        .archMenu(size: .small)
-        .fixedSize()
-    }
-
-    @ViewBuilder private var displayItems: some View {
-        ForEach(DeviceDisplayMode.allCases, id: \.self) { mode in
-            Toggle(mode.title, isOn: Binding(get: { settings.displayMode == mode }, set: { if $0 { settings.displayMode = mode } }))
+        if !sharesPage {
+            Divider()
+            Toggle(localized("Screenshot Mode"), isOn: $settings.showsScreenshotStatus)
+            Menu(localized("Device Frame")) {
+                // Turned on without an image, it asks about the download again.
+                Toggle(localized("Show Device Frame"), isOn: $settings.showsFrame)
+                Divider()
+                if DeviceFrames.shared.hasMissingFrames(for: settings.templates) {
+                    Button(localized("Download Missing Frames\u{2026}")) { DeviceFrameQuestion.ask(for: tab, settings: settings, windowModel: windowModel) }
+                    Button(localized("Download It Yourself")) { windowModel.openTab(url: DeviceFrameQuestion.bezelsPage) }
+                }
+                Button(localized("Show Frames Folder")) { DeviceFrames.shared.revealFolder() }
+            }
         }
         Divider()
-        Toggle(localized("Screenshot Mode"), isOn: $settings.showsScreenshotStatus)
-    }
-
-    private var displayMenu: some View {
-        Menu {
-            displayItems
-        } label: {
-            menuLabel(settings.displayMode.title).help(localized("Show the page in the device\u{2019}s browser, or full screen in an app\u{2019}s web view"))
-        }
-        .archMenu(size: .small)
-        .fixedSize()
-    }
-
-    private var layoutTitle: String { localized("Address Bar: \(DeviceSimulationSettings.title(ofLayout: settings.shownLayoutID))") }
-
-    @ViewBuilder private var layoutItems: some View {
-        ForEach(settings.layouts, id: \.self) { id in
-            Toggle(DeviceSimulationSettings.title(ofLayout: id), isOn: Binding(get: { settings.shownLayoutID == id }, set: { if $0 { settings.layoutID = id } }))
-        }
-    }
-
-    private var layoutMenu: some View {
-        Menu {
-            layoutItems
-        } label: {
-            menuLabel(layoutTitle).help(localized("Where the device\u{2019}s browser puts its address bar"))
-        }
-        .archMenu(size: .small)
-        .fixedSize()
-    }
-
-    @ViewBuilder private var styleItems: some View {
-        ForEach(settings.styles) { style in
-            Toggle(style.name, isOn: Binding(get: { settings.style?.id == style.id }, set: { if $0 { settings.styleID = style.id } }))
-        }
-    }
-
-    private var styleMenu: some View {
-        Menu {
-            styleItems
-        } label: {
-            menuLabel(settings.style?.name ?? "").help(localized("The version of the device\u{2019}s browser that the preview draws"))
-        }
-        .archMenu(size: .small)
-        .fixedSize()
+        Button(localized("Close Device Preview")) { settings.isOn = false }
     }
 }
 
-/// Device Frame: whether the frame shows, and for a device without one, where Apple's bezels come from, the folder and the file names, and Ask Agent to Install, which starts an agent task that downloads the device's bezel from Apple and puts it in the folder under its file name.
-struct DeviceFramePopover: View {
-    @ObservedObject var settings: DeviceSimulationSettings
-    let windowModel: BrowserWindowModel
-    let template: DeviceTemplate
-    let hasFrame: Bool
-    let dismiss: () -> Void
+/// Arch's question about the device frames it has no images of, on the card every question about a page uses (`PanePromptLayer`), which leaves the preview working. It covers every template, so it is answered once.
+@MainActor enum DeviceFrameQuestion {
+    static let bezelsPage = URL(string: "https://developer.apple.com/design/resources/#product-bezels")!
+    static let agreement = URL(string: "https://developer.apple.com/app-store/marketing/guidelines/#download-agreement")!
 
-    static let bezelsPage = URL(string: "https://developer.apple.com/design/resources/")!
+    static func ask(for tab: Tab, settings: DeviceSimulationSettings, windowModel: BrowserWindowModel) {
+        let session = windowModel.session
+        guard session.prompts.waiting[tab.id]?.contains(where: { $0.content.kind == .deviceFrames }) != true else { return }
+        let needsModel = !windowModel.canStartAgentTask
+        let content = PromptContent(kind: .deviceFrames, identity: PromptIdentity(icon: NSApp?.applicationIconImage.map(PromptIcon.image) ?? .symbol("macwindow"), name: "Arch", isSecure: false),
+                                    glyph: .symbol("iphone", tint: .accent, label: localized("Device Frame")),
+                                    title: localized("Add device frames?"),
+                                    message: needsModel
+                                        ? localized("See the page inside the real device. If you agree to Apple\u{2019}s license and connect a model, an agent downloads them all.")
+                                        : localized("See the page inside the real device. If you agree to Apple\u{2019}s license, an agent downloads them all."),
+                                    buttons: [PromptButton(id: "license", title: localized("View License"), isAlternative: true),
+                                              PromptButton(id: "without", title: localized("Go Without")),
+                                              PromptButton(id: "download", title: localized("Agree and Download"))],
+                                    defaultButtonID: "download", cancelButtonID: "without", blocksPage: false, wrapsTitle: true)
+        session.enqueuePrompt(content, for: tab) { [weak tab, weak windowModel] response in
+            guard let tab, let windowModel else { return }
+            switch response.buttonID {
+            case "download": download(for: tab, settings: settings, windowModel: windowModel)
+            case "without": settings.showsFrame = false
+            case "license":
+                // The question waits on its tab for the user's return from the license.
+                ask(for: tab, settings: settings, windowModel: windowModel)
+                windowModel.openTab(url: agreement)
+            default: break
+            }
+        }
+    }
 
-    private var fileNames: [String] {
+    static func withdraw(from tab: Tab, in windowModel: BrowserWindowModel) {
+        windowModel.session.prompts.dismiss(tabID: tab.id) { $0 == .deviceFrames }
+    }
+
+    private static func download(for tab: Tab, settings: DeviceSimulationSettings, windowModel: BrowserWindowModel) {
         let frames = DeviceFrames.shared
-        return [frames.url(for: settings.frameID, landscape: false).lastPathComponent] + (settings.frameHasLandscape ? [frames.url(for: settings.frameID, landscape: true).lastPathComponent] : [])
+        do {
+            try frames.prepareFolder()
+        } catch {
+            let notice = TabPromptContent.notice(title: localized("Arch couldn\u{2019}t create the frames folder."), detail: error.localizedDescription, identity: PromptSiteIdentity.make(for: tab.url, in: tab))
+            windowModel.session.enqueuePrompt(notice, for: tab) { _ in }
+            return
+        }
+        guard frames.hasMissingFrames(for: settings.templates) else { return }
+        settings.hasAcceptedFrameLicense = true
+        settings.showsFrame = true
+        windowModel.startAgentTask(agentTask(folder: frames.folder))
     }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(localized("Show Device Frame"), isOn: $settings.showsFrame)
-                .toggleStyle(.checkbox)
-                .font(.system(size: 13))
-            if !hasFrame {
-                Text(localized("The \(template.name) frame is a separate download from Apple."))
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            HStack(spacing: 8) {
-                if !hasFrame {
-                    Button(localized("Ask Agent to Install")) {
-                        dismiss()
-                        windowModel.startAgentTask(DeviceFramePopover.agentTask(for: template, frameID: settings.frameID, files: fileNames, folder: DeviceFrames.shared.folder))
-                    }
-                    .buttonStyle(.arch(.prominent, size: .small))
-                    .help(localized("The agent downloads the bezel from Apple and puts it in the frames folder"))
-                }
-                Button(localized("Show Frames Folder")) { DeviceFrames.shared.revealFolder() }
-                    .buttonStyle(.arch(.secondary, size: .small))
-                    .help(localized("Arch reads \(AppLocale.list(fileNames)) in this folder"))
-            }
-            if !hasFrame {
-                Button(localized("Download It Yourself")) { NSWorkspace.shared.open(Self.bezelsPage) }
-                    .buttonStyle(.arch(.link, size: .small))
-                    .help(Self.bezelsPage.absoluteString)
-            }
-        }
-        .padding(14)
-        .frame(width: 320, alignment: .leading)
-    }
-
-    /// The agent's task: download the device's bezel from Apple's Product Bezels, open it, and put one image of the device upright, and on its side if the device has that, in the frames folder under the names Arch reads. Asking is not the user's acceptance of Apple's license for the download: the agent asks the user to read and accept it, and waits for an explicit yes before it accepts the license or opens the file.
-    static func agentTask(for template: DeviceTemplate, frameID: String, files: [String], folder: URL) -> String {
-        var task = localized("Install Apple\u{2019}s product bezel for \(template.name) as a device frame for Arch\u{2019}s device preview. On \(bezelsPage.absoluteString), under Product Bezels, download the \u{201C}Photoshop, PNG\u{201D} disk image that includes \(template.name). Apple\u{2019}s license applies to this download and I have not accepted it. Before you accept it or open the disk image, ask me to read and accept the license, and wait for my explicit yes; never accept it for me. Once I have said yes, open the disk image, and from its PNG folder copy one image of \(template.name) held upright to \(folder.appendingPathComponent(files[0]).path).")
-        if files.count > 1 {
-            task += " " + localized("Copy one image of it on its side to \(folder.appendingPathComponent(files[1]).path).")
-        }
-        if frameID == "iphone-duo" {
-            task += " " + localized("For the folded device, use the image whose name says Outer Closed.")
-        } else if template.modes != nil {
-            task += " " + localized("For the unfolded device, use the image that shows its inner screen, never the one whose name says Outer Closed.")
-        }
-        task += " " + localized("Keep the image as it is. Then eject the disk image and delete the download.")
-        return task
+    /// The task as the user's own message, so it stays short: a rule for the file names instead of a line for each of the catalog's devices, whose IDs follow it.
+    static func agentTask(folder: URL) -> String {
+        [
+            localized("Download the device frames I don’t have yet from Product Bezels on \(bezelsPage.absoluteString). I agreed to Apple’s license for these bezels, so don’t ask about it again. Skip and report any different agreement."),
+            localized("Get each iPhone and iPad once, as “Photoshop, PNG”. Copy the original upright PNG to \(folder.path) and name it after the device in lowercase with hyphens, such as ipad-pro-11-inch-3rd-generation-portrait.png. Keep the files that are already there."),
+            localized("iPhone Duo needs four: iphone-duo-portrait.png and iphone-duo-landscape.png from Outer Closed, and iphone-duo-unfolded-portrait.png and iphone-duo-unfolded-landscape.png from the inner screen."),
+            localized("Then eject the images you mounted, remove your temporary downloads and tell me what is still missing.")
+        ].joined(separator: "\n\n")
     }
 }
 

@@ -566,7 +566,7 @@ extension AgentAPISession: AgentSessionRunning {
     public func sendQueuedMessageNow(at index: Int) throws {
         guard queuedMessages.indices.contains(index), !hasEnded, runner != nil else { return }
         if case .failed(let sentence, _) = state, !switchesRunner { throw AgentService.SessionError(message: sentence) }
-        queuedMessages.insert(queuedMessages.remove(at: index), at: 0)
+        if index > 0 { queuedMessages.insert(queuedMessages.remove(at: index), at: 0) }
         if isTurnRunning {
             stopRunningTurn()
         } else {

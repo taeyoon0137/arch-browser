@@ -25,7 +25,7 @@ public struct ArchRoutePicker: View {
             .onChange(of: isPresenting) { _, presenting in reportsPresenting?.wrappedValue = presenting }
             .onDisappear { if isPresenting { reportsPresenting?.wrappedValue = false } }
             .frame(width: 24, height: 24)
-            .background(fill, in: RoundedRectangle(cornerRadius: ArchButtonSize.small.cornerRadius, style: .continuous))
+            .background(fill, in: Capsule())
             .onHover { isHovered = $0 }
             .help(localizedAirPlay)
             .accessibilityElement(children: .contain)

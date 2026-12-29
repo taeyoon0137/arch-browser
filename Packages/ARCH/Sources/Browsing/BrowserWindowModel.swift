@@ -25,6 +25,8 @@ public enum BrowserWindowKind {
 /// The state of one browser window: what it shows and what the user is doing in it. Its commands read and change the user's data through the session.
 @MainActor public final class BrowserWindowModel: ObservableObject {
     unowned let session: BrowserSession
+    /// The swipe between spaces under way in the sidebar.
+    let spaceSwipe = SpaceSwipe()
     /// The window's identity in `session.json`, which it keeps across launches.
     let id: UUID
     public let kind: BrowserWindowKind
@@ -1755,7 +1757,7 @@ public enum BrowserWindowKind {
         showAgentPanel(.composer(fresh))
     }
 
-    /// Starts an agent session on `task` at once in this window's Persona and space, sharing no page, as the device preview's Ask Agent to Install does; the session runs under the mode new sessions take. Without a model that can run it, or when it cannot start, the composer opens with the task to review.
+    /// Starts an agent session on `task` at once in this window's Persona and space, sharing no page, as the device preview does to download frames; the session runs under the mode new sessions take. Without a model that can run it, or when it cannot start, the composer opens with the task to review.
     func startAgentTask(_ task: String) {
         isLibraryVisible = false
         let context = agentComposerContext(text: task)

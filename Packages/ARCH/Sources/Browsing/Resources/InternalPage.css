@@ -113,7 +113,7 @@ code { font-family: var(--mono); font-size: 0.93em; }
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: 999px;
   color: var(--secondaryLabel);
 }
 .close-button:hover { background: var(--hoverFill); }
@@ -454,7 +454,7 @@ code { font-family: var(--mono); font-size: 0.93em; }
   min-height: 28px;
   padding: 4px 12px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background-color: transparent;
   font: inherit;
   font-size: 13px;
@@ -519,7 +519,7 @@ code { font-family: var(--mono); font-size: 0.93em; }
   margin-left: -12px;
   padding: 0 12px;
   list-style: none;
-  border-radius: 8px;
+  border-radius: 999px;
   color: var(--secondaryLabel);
   font-size: 13px;
   line-height: 18px;

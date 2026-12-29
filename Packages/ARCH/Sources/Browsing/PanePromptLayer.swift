@@ -26,6 +26,8 @@ struct PanePromptLayer: View {
     let leadingClearance: CGFloat
     /// How far a control over the pane's top trailing corner reaches from the pane's top and trailing edges, the agents indicator's, or 0 without one; a card that would come under it hangs below it.
     var trailingCornerReach: CGFloat = 0
+    /// The height of the device preview's bar at the pane's top, or 0 without one; the card hangs below it.
+    var barHeight: CGFloat = 0
     /// Selects the pane's tab, as a click on its page does.
     let selectPane: () -> Void
 
@@ -81,15 +83,15 @@ struct PanePromptLayer: View {
                 if let displayed {
                     let cardWidth = PromptLayout.cardWidth(inPaneWidth: proxy.size.width - leadingClearance)
                     let offset = PromptLayout.cardOffset(inPaneWidth: proxy.size.width, cardWidth: cardWidth, leadingClearance: leadingClearance,
-                                                         atTrailingEdge: !displayed.content.blocksPage)
+                                                         atTrailingEdge: !displayed.content.blocksPage && displayed.content.kind != .deviceFrames)
                     // Below the tab-in-use banner while an agent uses the tab, so that neither covers the other, and below the agents indicator when the card would reach under it.
-                    let top = PromptLayout.cardTop(belowClearance: topClearance, cornerReach: trailingCornerReach,
+                    let top = PromptLayout.cardTop(belowClearance: max(topClearance, barHeight), cornerReach: trailingCornerReach,
                                                    trailingGap: (proxy.size.width - cardWidth) / 2 - offset)
                     PromptCard(state: displayed, width: cardWidth,
                                maxHeight: PromptLayout.maximumHeight(inPaneHeight: proxy.size.height, top: top), isFocusedPane: isFocusedPane,
                                isArriving: isArriving, takesFocusOnAppear: takesFocusOnShow, canFocusOnAppear: { takesFocusNow(displayed) }, focusRequests: focusRequests,
                                onFocusChange: focusDidChange, onAnswer: { prompts.answer(displayed.id, with: $0) })
-                        // Centered in the pane, as the page frame and the dimming are, or at its trailing edge for a card that leaves the page working, and moved toward the trailing edge as far as the leading room needs.
+                        // Centered in the pane, as the page frame and the dimming are, or at its trailing edge for a card that leaves the page working, except the device frames' question, which is centered over the device, and moved toward the trailing edge as far as the leading room needs.
                         .offset(x: offset)
                         // The layer starts `edgeOverlap` above the pane, so a card below a banner moves down by that too.
                         .padding(.top, top > 0 ? top + Self.edgeOverlap : 0)

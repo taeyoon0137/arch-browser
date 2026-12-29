@@ -31,7 +31,8 @@ struct PromptButtonRow: View {
 
     private var row: some View {
         HStack(spacing: 8) {
-            ForEach(buttons.filter(\.isAlternative)) { button($0, fillsWidth: false) }
+            // Without a fill at rest, its text lines up with the card's content.
+            ForEach(buttons.filter(\.isAlternative)) { button($0, fillsWidth: false).padding(.leading, -ArchButtonSize.regular.horizontalPadding) }
             Spacer(minLength: buttons.contains(where: \.isAlternative) ? 16 : 0)
             ForEach(buttons.filter { !$0.isAlternative }) { button($0, fillsWidth: false) }
         }
@@ -44,18 +45,26 @@ struct PromptButtonRow: View {
     }
 
     private func button(_ button: PromptButton, fillsWidth: Bool) -> some View {
-        let isDefault = isActive && button.id == defaultID
+        // The default answer keeps its look on a card without the focus; only its key waits for the focus.
+        let isDefault = button.id == defaultID
         let isCancel = isActive && button.id == cancelID && button.id != defaultID && !PromptKeys.escapeWaits(for: buttons, isArmed: isArmed)
-        let shortcut: KeyboardShortcut? = isDefault ? .defaultAction : isCancel ? .cancelAction : nil
+        let shortcut: KeyboardShortcut? = isActive && isDefault ? .defaultAction : isCancel ? .cancelAction : nil
         return Button(role: button.isDestructive ? .destructive : nil) {
             answer(button.id)
         } label: {
             Text(button.title)
                 .frame(minWidth: 56, maxWidth: fillsWidth ? .infinity : nil)
         }
-        .buttonStyle(.arch(button.isDestructive ? .destructive : isDefault ? .prominent : .secondary, fillsWidth: fillsWidth))
+        .buttonStyle(.arch(role(of: button, isDefault: isDefault), fillsWidth: fillsWidth))
         .keyboardShortcut(shortcut)
         .disabled((button.needsArming && !isArmed) || PromptKeys.lacksRequiredText(button, fieldValues: fieldValues))
         .focused(focus, equals: .button(button.id))
+    }
+
+    /// The default answer leads, the other answers follow it, and a button that does not answer the question is quiet.
+    private func role(of button: PromptButton, isDefault: Bool) -> ArchButtonRole {
+        if button.isDestructive { return .destructive }
+        if isDefault { return .prominent }
+        return button.isAlternative ? .quiet : .secondary
     }
 }

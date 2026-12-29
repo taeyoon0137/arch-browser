@@ -245,7 +245,6 @@ private struct AgentPanelFrame: View {
                                        }))
         }
         .background(PageFrameShape().fill(AgentPanelColumn.fill(in: colorScheme)))
-        .overlay(PageFrameShape().strokeBorder(ArchColor.frameEdge).allowsHitTesting(false))
         .onChange(of: windowModel.showsAgentConversations) { swipeReveal = nil }
     }
 
@@ -320,12 +319,13 @@ struct AgentWaitingDot: ViewModifier {
     let agents: AgentService?
     let spaceID: UUID
     let isCurrent: Bool
-    let scale: CGFloat
+    /// The symbol's size in points, which the dot stands beside.
+    let symbolSize: CGFloat
 
     /// Only `agents` chooses the branch, which stays the same for the app's life, so switching spaces keeps the symbol's identity and its size and color animate.
     @ViewBuilder func body(content: Content) -> some View {
         if let agents {
-            content.modifier(Mark(agents: agents, spaceID: spaceID, isCurrent: isCurrent, scale: scale))
+            content.modifier(Mark(agents: agents, spaceID: spaceID, isCurrent: isCurrent, symbolSize: symbolSize))
         } else {
             content
         }
@@ -336,7 +336,7 @@ struct AgentWaitingDot: ViewModifier {
         @ObservedObject var agents: AgentService
         let spaceID: UUID
         let isCurrent: Bool
-        let scale: CGFloat
+        let symbolSize: CGFloat
 
         func body(content: Content) -> some View {
             let isWaiting = !isCurrent && agents.spacesWaitingForUser.contains(spaceID)
@@ -346,9 +346,8 @@ struct AgentWaitingDot: ViewModifier {
                         Circle()
                             .fill(ArchColor.attention)
                             .frame(width: 5, height: 5)
-                            // Beside the symbol's top trailing corner; scaling after the offset shrinks the distance with the symbol.
-                            .offset(x: 6, y: -6)
-                            .scaleEffect(scale)
+                            // Beside the symbol's top trailing corner.
+                            .offset(x: symbolSize / 2 + 1.5, y: -symbolSize / 2 - 1.5)
                             .allowsHitTesting(false)
                     }
                 }
