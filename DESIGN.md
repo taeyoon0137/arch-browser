@@ -99,7 +99,7 @@ A surface that floats over the window uses regular glass where available and reg
 
 ## Shapes
 
-Keep related outlines concentric. The page and its clipping mask share a 9-point continuous corner at an 8-point outer margin. Use a continuous rounded rectangle for fields and rows. Reserve circles for compact stand-alone actions and capsules for chips. A larger radius on a large search surface is a property of that surface.
+Keep related outlines concentric. The page and its clipping mask share a 9-point continuous corner at an 8-point outer margin. Use a continuous rounded rectangle for fields, rows and tiles. Give every button round ends, a capsule for words and a circle or near circle for a symbol alone, so that buttons and rows read apart. Buttons side by side share one height. A larger radius on a large search surface is a property of that surface.
 
 ```yaml
 rounded:

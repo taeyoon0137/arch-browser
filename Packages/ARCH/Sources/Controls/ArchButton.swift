@@ -12,7 +12,9 @@ public enum ArchButtonRole: Equatable {
     case destructive
     /// A text button with no fill at rest, as in a row or a footer.
     case quiet
-    /// A button whose label brings its own content, fonts, and inset, as a small window's site button or its Persona / Space menu: the quiet fills at the size's corners, and the label as it is.
+    /// A quiet button that stays behind the text beside it, as Send Now and Remove on a waiting message: secondary text, which turns primary under the pointer.
+    case faint
+    /// A button whose label brings its own content, fonts, and inset, as a small window's site button or its Persona / Space menu: the quiet fills, and the label as it is.
     case label
     /// A text button in the accent color with no fill, as a link in a sentence; it keeps the font of the text around it.
     case link
@@ -20,16 +22,18 @@ public enum ArchButtonRole: Equatable {
     case icon(isOn: Bool = false)
     /// A symbol in an accent circle, as Send and Stop beside a message field; gray while disabled.
     case round
+    /// Words beside a round button, as Send Now beside Send and Skip beside Stop: the secondary look at the round button's height.
+    case besideRound
     /// A small capsule, as a choice among several or a token; `isOn` fills it with the accent color.
     case chip(isOn: Bool = false)
 }
 
-/// The sizes of a button. Every button of one role and size looks the same wherever it is: the sidebar, the agent panel, a card, or Settings.
+/// The sizes of a button. Every button has round ends, whatever its role. Every button of one role and size looks the same wherever it is: the sidebar, the agent panel, a card, or Settings.
 ///
-/// | Size | Text button | Icon button (hit area, symbol) | Round button | Corners |
-/// | --- | --- | --- | --- | --- |
-/// | `regular` | 28 high, 13 pt medium, 12 inset | 30 by 28, 15 pt medium | 28 | 8 |
-/// | `small` | 22 high, 12 pt medium, 8 inset | 22 by 22, 11 pt semibold | 24 | 6 |
+/// | Size | Text button | Icon button (hit area, symbol) | Round button |
+/// | --- | --- | --- | --- |
+/// | `regular` | 28 high, 13 pt medium, 12 inset | 30 by 28, 15 pt medium | 28 |
+/// | `small` | 22 high, 12 pt medium, 8 inset | 22 by 22, 11 pt semibold | 24 |
 ///
 /// `regular` icons are toolbar buttons: the sidebar's top row and address row, the agent panel's title row, and the panels' headers. `small` icons sit in a row or beside a field: a tab's or folder's hover buttons, a Space's options, and the composer's Attach.
 public enum ArchButtonSize: Equatable {
@@ -38,6 +42,7 @@ public enum ArchButtonSize: Equatable {
 
     public var height: CGFloat { self == .small ? 22 : 28 }
     public var fontSize: CGFloat { self == .small ? 12 : 13 }
+    /// The corners of a field or a box at a button's size. A button itself has round ends.
     public var cornerRadius: CGFloat { self == .small ? 6 : 8 }
     public var horizontalPadding: CGFloat { self == .small ? 8 : 12 }
     public var iconWidth: CGFloat { self == .small ? 22 : 30 }
@@ -87,28 +92,29 @@ struct ArchButtonLook {
 
     var fill: Fill
     var text: Text
-    var isCapsule: Bool
 
     /// The look of `role` while the pointer is over it or not, pressed or not, and enabled or not.
     static func of(_ role: ArchButtonRole, isHovering: Bool, isPressed: Bool, isEnabled: Bool) -> ArchButtonLook {
         switch role {
         case .round:
-            return ArchButtonLook(fill: !isEnabled ? .disabled : isPressed ? .accentPressed : .accent, text: .onAccent, isCapsule: true)
+            return ArchButtonLook(fill: !isEnabled ? .disabled : isPressed ? .accentPressed : .accent, text: .onAccent)
         case .prominent:
-            return ArchButtonLook(fill: isPressed ? .accentPressed : .accent, text: .onAccent, isCapsule: false)
-        case .secondary:
-            return ArchButtonLook(fill: isPressed ? .pressed : isHovering ? .on : .hover, text: .primary, isCapsule: false)
+            return ArchButtonLook(fill: isPressed ? .accentPressed : .accent, text: .onAccent)
+        case .secondary, .besideRound:
+            return ArchButtonLook(fill: isPressed ? .pressed : isHovering ? .on : .hover, text: .primary)
         case .destructive:
-            return ArchButtonLook(fill: isPressed ? .pressed : isHovering ? .on : .hover, text: .destructive, isCapsule: false)
+            return ArchButtonLook(fill: isPressed ? .pressed : isHovering ? .on : .hover, text: .destructive)
+        case .faint:
+            return ArchButtonLook(fill: isPressed ? .on : isHovering ? .hover : .none, text: isPressed || isHovering ? .primary : .secondary)
         case .quiet, .label:
-            return ArchButtonLook(fill: isPressed ? .on : isHovering ? .hover : .none, text: .primary, isCapsule: false)
+            return ArchButtonLook(fill: isPressed ? .on : isHovering ? .hover : .none, text: .primary)
         case .link:
-            return ArchButtonLook(fill: .none, text: .accent, isCapsule: false)
+            return ArchButtonLook(fill: .none, text: .accent)
         case let .icon(isOn):
-            return ArchButtonLook(fill: isPressed || isOn ? .on : isHovering ? .hover : .none, text: isOn ? .primary : .secondary, isCapsule: false)
+            return ArchButtonLook(fill: isPressed || isOn ? .on : isHovering ? .hover : .none, text: isOn ? .primary : .secondary)
         case let .chip(isOn):
-            if isOn { return ArchButtonLook(fill: isPressed ? .accentPressed : .accent, text: .onAccent, isCapsule: true) }
-            return ArchButtonLook(fill: isPressed ? .on : isHovering ? .hover : .field, text: .primary, isCapsule: true)
+            if isOn { return ArchButtonLook(fill: isPressed ? .accentPressed : .accent, text: .onAccent) }
+            return ArchButtonLook(fill: isPressed ? .on : isHovering ? .hover : .field, text: .primary)
         }
     }
 }
@@ -128,7 +134,7 @@ private struct ArchButtonBody<Label: View>: View {
 
     var body: some View {
         let look = ArchButtonLook.of(role, isHovering: isHovering && isEnabled, isPressed: isPressed && isEnabled, isEnabled: isEnabled)
-        let shape = AnyShape(look.isCapsule ? AnyShape(Capsule()) : AnyShape(RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)))
+        let shape = Capsule()
         labelBody
             // The button draws its own ring, so the system's ring does not draw a second one.
             .focusEffectDisabled()
@@ -162,6 +168,12 @@ private struct ArchButtonBody<Label: View>: View {
             label()
                 .font(.system(size: 11, weight: .bold))
                 .frame(width: size.roundDiameter, height: size.roundDiameter)
+        case .besideRound:
+            label()
+                .font(.system(size: size.fontSize, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, size.horizontalPadding + 2)
+                .frame(height: size.roundDiameter)
         case .chip:
             label()
                 .font(.system(size: size.fontSize - 1, weight: .medium))
@@ -304,7 +316,7 @@ private struct ArchMenuChrome: ViewModifier {
     func body(content: Content) -> some View {
         let isFilled = isOpen || (isHovering || Self.showsReviewHover) && isEnabled
         let fill = isOpen ? colors.onFill(in: colorScheme) : isFilled ? colors.hoverFill(in: colorScheme) : Color.clear
-        let shape = RoundedRectangle(cornerRadius: size.cornerRadius, style: .continuous)
+        let shape = Capsule()
         content
             .menuStyle(.button)
             .buttonStyle(.plain)

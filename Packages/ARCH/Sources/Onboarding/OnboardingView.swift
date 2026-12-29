@@ -315,6 +315,7 @@ struct OnboardingView: View {
                 if let window = window() { model.importFromBrowser(in: window) }
             }
             .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
             .controlSize(.large)
             .disabled(!model.canImport)
             importStatus
@@ -496,6 +497,7 @@ struct OnboardingView: View {
                     navigationLabel(localized("Back"))
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
             }
             Button {
                 move(forward: true) { model.flow.goForward() }
@@ -505,6 +507,7 @@ struct OnboardingView: View {
                     .foregroundStyle(scheme == .dark ? Color.black : Color.white)
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
             .tint(Color.primary)
             .keyboardShortcut(.defaultAction)
         }

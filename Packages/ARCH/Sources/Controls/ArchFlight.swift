@@ -305,7 +305,7 @@ private struct ArchFlightTargetModifier: ViewModifier {
         let motion = center.motion
         content
             .background {
-                RoundedRectangle(cornerRadius: ArchButtonSize.regular.cornerRadius, style: .continuous)
+                Capsule()
                     .fill(colors.pressedFill(in: colorScheme))
                     // The center's highlight alone turns the fill on and off, so a target that appears or changes its look during it shows it once.
                     .opacity(center.isHighlighting ? 1 : 0)
