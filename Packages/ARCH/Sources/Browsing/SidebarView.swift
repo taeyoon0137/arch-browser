@@ -77,13 +77,17 @@ struct SidebarView: View {
             isSwipingLibrary = true
             swipeFeedback.cancel()
             swipeTranslation = 0
+            windowModel.spaceSwipe.blend = nil
             librarySwipe.changed(travel)
             return
         }
         swipeTranslation = pageTranslation(for: travel)
         // The neighbor the fingers move toward gets its page ready under the shown one, so that the switch at the end uncovers a page its engine has already drawn.
         let neighbor = swipeTranslation < 0 ? currentIndex + 1 : swipeTranslation > 0 ? currentIndex - 1 : currentIndex
-        windowModel.prepareStandby(forSpace: neighbor != currentIndex && session.spaces.indices.contains(neighbor) ? session.spaces[neighbor].id : nil)
+        let neighborID = neighbor != currentIndex && session.spaces.indices.contains(neighbor) ? session.spaces[neighbor].id : nil
+        windowModel.prepareStandby(forSpace: neighborID)
+        // The window's colors move with the pages and the symbols in the bottom bar.
+        windowModel.spaceSwipe.blend = neighborID.map { SpaceSwipe.Blend(from: windowModel.currentSpaceID, to: $0, share: width > 0 ? min(1, abs(swipeTranslation) / width) : 0) }
         let threshold = width / 2 + (swipePassesHalfway ? -6 : 6)
         let passesHalfway = abs(swipeTranslation) > threshold
         guard passesHalfway != swipePassesHalfway else { swipeFeedback.cancel(); return }
@@ -105,6 +109,7 @@ struct SidebarView: View {
         // The library may have opened during the swipe; the pages go back to rest behind it.
         guard !windowModel.isLibraryVisible else {
             swipeTranslation = 0
+            windowModel.spaceSwipe.blend = nil
             swipePassesHalfway = false
             windowModel.prepareStandby(forSpace: nil)
             return
@@ -124,6 +129,7 @@ struct SidebarView: View {
         if target != currentIndex { windowModel.switchToSpace(session.spaces[target].id) }
         withAnimation(Self.pageSpring) {
             swipeTranslation = 0
+            windowModel.spaceSwipe.blend = nil
         }
     }
 
@@ -170,7 +176,7 @@ struct SidebarView: View {
                     if let update = session.readyUpdate {
                         SidebarUpdateButton(update: update)
                     }
-                    SidebarBottomBar(session: session)
+                    SidebarBottomBar(session: session, pageTranslation: width > 0 ? swipeTranslation / width : 0)
                 }
             }
             .padding(.horizontal, Self.inset)
@@ -186,7 +192,10 @@ struct SidebarView: View {
             swipeFeedback.cancel()
             swipePassesHalfway = false
         }
-        .onDisappear { swipeFeedback.cancel() }
+        .onDisappear {
+            swipeFeedback.cancel()
+            windowModel.spaceSwipe.blend = nil
+        }
     }
 
     /// Private windows have one flat list of their own tabs, without Persona content or drop targets, below the items of the plugins the user allows in private windows, whose sidebar panel takes the list's place while it shows. The window's session stands in for its space (`BrowserWindowModel.currentSpaceID`).

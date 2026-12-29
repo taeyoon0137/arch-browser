@@ -146,7 +146,7 @@ public struct BrowserWindowView: View {
                 .onChange(of: proxy.size) { windowSize = $1 }
         })
         .background(SpaceBackgroundView())
-        .modifier(SpaceThemeModifier(tint: windowModel.isPrivate ? .gray : windowModel.currentSpace.tint, isPrivate: windowModel.isPrivate))
+        .modifier(WindowSpaceTheme(window: windowModel, swipe: windowModel.spaceSwipe))
         .preferredColorScheme(windowModel.isPrivate ? .dark : nil)
         .background(WindowButtonsReader { windowButtons = $0 })
         // Showing, hiding, or pushing the sidebar aside for the library slides it and resizes the page.
@@ -397,7 +397,7 @@ public struct SpaceBackgroundView: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(LinearGradient(colors: theme.backgroundColors, startPoint: .topLeading, endPoint: .bottomTrailing))
         }
-        .animation(.easeInOut(duration: 0.25), value: theme)
+        .animation(theme.followsSwipe ? nil : SidebarView.pageSpring, value: theme)
     }
 }
 
@@ -412,7 +412,7 @@ public struct SpaceCardBackground: View {
             WindowMaterialView(material: .windowBackground)
             Rectangle().fill(LinearGradient(colors: theme.backgroundColors, startPoint: .topLeading, endPoint: .bottomTrailing))
         }
-        .animation(.easeInOut(duration: 0.25), value: theme)
+        .animation(theme.followsSwipe ? nil : SidebarView.pageSpring, value: theme)
     }
 }
 
