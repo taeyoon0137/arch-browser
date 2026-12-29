@@ -589,6 +589,8 @@ import Foundation
     public func stop() {
         pendingInputs.removeAll()
         for id in Array(pluginAccesses.keys) { endPluginAccess(id) }
+        for state in states.values { state.cancelCalls() }
+        for connection in connections.values { connection.cancelCalls() }
         acting.clear()
         keepAwake.endAll()
         expiryTimer?.invalidate()
@@ -1161,7 +1163,7 @@ import Foundation
     public func actingSession(onUserTab tabID: UUID) -> UUID? {
         guard let tab = host.tabs(withIDs: [tabID]).first, tab.agentOwnerID == nil else { return nil }
         let tools = toolHost()
-        for actor in acting.actors(on: tabID) {
+        for actor in acting.answeringActors(on: tabID) {
             guard let session = session(withID: actor.id), !session.hasEnded else { continue }
             if tools.actsAsInItsOwnTab(tab, AgentToolClient(session: session, searchesHistory: false), state: session.toolState) { return session.id }
         }
@@ -1177,7 +1179,7 @@ import Foundation
             return tools.answersFileChoosers(in: tab, client, state: state)
         }
         if let clicked = acting.takeFileChooserClick(on: tabID, documentID: tab.documentID), answers(clicked) { return clicked }
-        return acting.actors(on: tabID).map(\.id).first(where: answers)
+        return acting.answeringActors(on: tabID).map(\.id).first(where: answers)
     }
 
     /// The user's tabs the session's tab range reaches, as the tool host's `sessionUserTabs` counts them for the session: its space's, its Persona's, or every Persona's. A session of a private window reaches that private session's tabs and the tabs its range names, counted from the Persona and space the user opened the window from.

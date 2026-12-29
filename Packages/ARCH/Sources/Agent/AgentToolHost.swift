@@ -66,10 +66,10 @@ import Foundation
     var actingIsCurrent: () -> Bool = { true }
 
     /// Starts a visual activity lease only once a tool reaches an authorized page operation.
-    func beginActing(on tabID: UUID) -> UUID? {
+    func beginActing(on tabID: UUID, mayAnswer: Bool = true, drivesPage: Bool = false) -> UUID? {
         guard !Task.isCancelled, actingIsCurrent(), let actingOwnerID, let actingCallID else { return nil }
         actingCall?.tabID = tabID
-        return acting?.begin(tabID: tabID, ownerID: actingOwnerID, name: actingName, connectionID: connectionID, callID: actingCallID)
+        return acting?.begin(tabID: tabID, ownerID: actingOwnerID, name: actingName, connectionID: connectionID, callID: actingCallID, mayAnswer: mayAnswer, drivesPage: drivesPage)
     }
 
     /// Before a click in one of the user's tabs: a file chooser that the page opens there afterwards, also once the call's glow ended, goes to this client (`AgentActingState.expectFileChooser(on:ownerID:documentID:)`, P7).
@@ -232,7 +232,10 @@ import Foundation
         // A tab of the client's without its page, as a user's tab after relaunch or unloading, gets its page first, so that the tool reads or acts on the page and not on a stand-in that has none.
         if tool.name != "close_tab", let id = arguments["tab"]?.stringValue.flatMap({ state.handles.tabs.id(for: $0) }),
            let tab = host.tabs(withIDs: [id]).first, !tab.isLoaded, tab.url != nil, mayStillRead(tab, client, state: state) {
+            let activity = beginActing(on: id, mayAnswer: false, drivesPage: true)
             await host.loadPage(of: id)
+            acting?.finish(activity)
+            guard !Task.isCancelled, client.isCurrent else { return Self.ended }
         }
         let shared = arguments["scope"]?.stringValue == "shared"
         switch tool.name {
@@ -621,7 +624,7 @@ import Foundation
         var decision = decision
         defer { if let load { state.stopAwaiting(load, in: tabID) } }
         while true {
-            let activity = beginActing(on: tabID)
+            let activity = beginActing(on: tabID, drivesPage: true)
             let loaded = await waitForLoad(of: tabID, load: load, client, state: state, since: before, originalDocument: originalDocument)
             acting?.finish(activity)
             if Task.isCancelled { return Self.ended }

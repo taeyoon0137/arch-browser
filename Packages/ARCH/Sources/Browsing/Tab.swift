@@ -112,7 +112,7 @@ import Foundation
     var googleAccountRequest: URL?
     /// Rules decide explicit new-tab links before the source engine creates their pages.
     var routeNewTabLink: ((EngineNavigationAction) -> EngineNavigationPolicy)?
-    var pendingSiteRuleOpenings: [(url: URL, disposition: EngineNavigationDisposition, destination: SiteRuleDestination, sourceWindowID: UUID?)] = []
+    var pendingSiteRuleOpenings: [(url: URL, disposition: EngineNavigationDisposition, destination: SiteRuleDestination, sourceWindowID: UUID?, automated: Bool)] = []
     /// The session sets this callback so popups from this tab open as new tabs, with the address the page opened when the engine reports one, whether the user opened it as a link (`isUserInitiatedLink`), and whether the user's click or key opened it (`isUserInitiated`); a held window the user opens from the notice counts as the user's.
     var openNewTab: ((_ page: any EngineWebContents, _ targetURL: URL?, _ disposition: EngineNavigationDisposition, _ isUserInitiatedLink: Bool, _ isUserInitiated: Bool) -> Void)?
     /// The windows the tab's page opened without the user's click or key that the site's Ask holds until the user opens them from the pane's notice.
@@ -223,6 +223,10 @@ import Foundation
     private var engineCommittedURL: URL?
     /// The session sets this to name the agent whose agent folder has the given ID, or nil for a folder of the user's.
     var agentOwnerOfFolder: ((UUID) -> UUID?)?
+    weak var agentActivity: AgentActingState?
+    /// Background popups have their own ID and no activity of their own. This grants no access.
+    var openedByAutomation = false
+    var isAgentDriven: Bool { openedByAutomation || agentActivity?.drivesPage(id) == true }
     /// Where an agent tab asks about its navigations and reports what its rules did. The session sets it.
     weak var agentMonitor: (any AgentTabMonitor)?
     /// The session sets this to name the in-app session acting now in this user's tab that may act there, whose mode decides the page's dialogs and sign-ins as in its own agent tabs; nil when none does.
@@ -395,6 +399,8 @@ import Foundation
 
     /// The user acted in the tab's page, with a click that reaches it or a key that activates its focused link or button (`PageDownloadGate`), which lets the page start one more download without asking, as for the link of a file.
     public func userDidActInPage() {
+        openedByAutomation = false
+        agentActivity?.userDidAct(in: id)
         pageDownloads.userDidAct()
     }
 
@@ -415,6 +421,7 @@ import Foundation
 
     /// Arch loads a page in the tab for the user, as an address typed in the palette, Back, or Reload, so a download it starts is not the page's (`PageDownloadGate`).
     func userDidNavigate() {
+        openedByAutomation = false
         pageDownloads.userDidNavigate()
     }
 
@@ -482,9 +489,14 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
         audio.update(isAudible: webContents.isAudible, isMuted: webContents.isAudioMuted, holdsAudio: webContents.isCapturingMedia)
     }
     public func webContentsDidClose(_ webContents: any EngineWebContents) { didClose?() }
-    /// A page's request to be shown, such as an opener's `focus()` on its popup. An agent's tab never takes focus or switches the window's space, so it asks for nothing; picture in picture's way back to the tab, which comes the same way, then does nothing either, and the user reaches the tab through its folder.
-    public func webContentsDidRequestActivation(_ webContents: any EngineWebContents) {
+    /// The system PiP button is a user action, independent of a page script asking for focus.
+    public func webContentsDidRequestPictureInPictureReturn(_ webContents: any EngineWebContents) {
         guard agentOwnerID == nil else { return }
+        openedByAutomation = false
+        requestActivation?()
+    }
+    public func webContentsDidRequestActivation(_ webContents: any EngineWebContents) {
+        guard agentOwnerID == nil, !isAgentDriven else { return }
         requestActivation?()
     }
     public func webContentsDidRequestEnterFullscreen(_ webContents: any EngineWebContents) { didChangeFullscreen?(true) }
@@ -752,7 +764,7 @@ extension Tab: @preconcurrency EngineWebContentsUIDelegate {
     public func webContents(_ webContents: any EngineWebContents, runBeforeUnloadPanel message: String, completion: @escaping (Bool) -> Void) {
         let popup = popup(of: webContents)
         if answersBeforeUnloadWithStay, popup == nil { return completion(false) }
-        if agentOwnerID == nil, popup == nil, dialogDecision(of: dialogOwnerID) != .allow { requestSelection?() }
+        if agentOwnerID == nil, !isAgentDriven, popup == nil, dialogDecision(of: dialogOwnerID) != .allow { requestSelection?() }
         // Read Only leaves the page, as on a card that ends without the user.
         askPageQuestion(AgentWaitingDialog(kind: .leavePage, message: ""), card: TabPromptContent.leavePage(identity: pageIdentity(of: webContents)), kind: .leavePage, in: webContents,
                         refused: true, value: { $0.accepts }, cardValue: TabPromptContent.leavePageResult, completion: completion)
@@ -1524,7 +1536,7 @@ extension Tab: @preconcurrency EngineWebContentsNavigationDelegate {
            ["http", "https", "file"].contains(scheme), openNewTab != nil {
             return agentOwnerID == nil ? (routeNewTabLink?(action) ?? .openLinkInNewTab) : .cancel
         }
-        guard !isPrivate, agentOwnerID == nil, action.disposition == .newWindow, action.isUserInitiated, action.isLinkActivation, let previewLink,
+        guard !isPrivate, agentOwnerID == nil, !isAgentDriven, action.disposition == .newWindow, action.isUserInitiated, action.isLinkActivation, let previewLink,
               let scheme = action.url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return .allow }
         let url = action.url
         DispatchQueue.main.async { previewLink(url) }

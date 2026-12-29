@@ -310,6 +310,13 @@ extension AgentToolHost {
             command = current.command
         }
         // The change is made, so its result goes back even when the turn ended meanwhile.
+        let activity: UUID?
+        switch command {
+        case .page(let id, _, _), .goHome(let id):
+            activity = beginActing(on: id, mayAnswer: false, drivesPage: true)
+        default: activity = nil
+        }
+        defer { acting?.finish(activity) }
         let result = await app.perform(command)
         if let problem = result.problem {
             return Outcome(result: AgentToolResult(status: .refused, code: "notChanged", text: "Arch could not do it: \(problem)"),

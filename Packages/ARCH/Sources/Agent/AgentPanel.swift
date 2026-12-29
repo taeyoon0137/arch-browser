@@ -7,7 +7,9 @@
 import AgentControl
 import AI
 import AppKit
+import Combine
 import Controls
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// Shows an in-app agent session, its decisions, transcript, and message field.
@@ -24,6 +26,11 @@ public struct AgentSessionPanel: View {
     @State private var showsSharedTabs = false
     @State private var sharingProblem: String?
     @State private var deleting: AgentSession?
+    @Namespace private var panel
+    @State private var underlap = EdgeInsets()
+    @State private var edgeUpdates = PassthroughSubject<NSScrollView, Never>()
+    @State private var isUserScrolling = false
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var conversationHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showsDetails = false
@@ -46,24 +53,18 @@ public struct AgentSessionPanel: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            header
-            if let strip = statusStrip { strip }
-            // Watches the agent left on tabs keep running between turns, so they stay in view with Stop until they end.
-            let watches = service.watchRows(of: session)
-            if !watches.isEmpty {
-                AgentWatchStrip(watches: watches, stop: { service.stopWatch($0, of: session) }, stopAll: { service.stopAllWatches(of: session) })
-            }
             VStack(spacing: 0) {
-                // The transcript fades only within its own frame, between the title bar and the field.
+                header
+                if let strip = statusStrip { strip }
+                // Watches the agent left on tabs keep running between turns, so they stay in view with Stop until they end.
+                let watches = service.watchRows(of: session)
+                if !watches.isEmpty {
+                    AgentWatchStrip(watches: watches, stop: { service.stopWatch($0, of: session) }, stopAll: { service.stopAllWatches(of: session) })
+                }
+            }
+            .zIndex(1)
+            VStack(spacing: 0) {
                 transcript
-                    .clipped()
-                    .mask {
-                        VStack(spacing: 0) {
-                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
-                            Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: Self.edgeFade)
-                        }
-                    }
                     .frame(minHeight: pendingCards.isEmpty ? nil : Self.minimumTranscriptHeight)
                 if let card = pendingCards.first {
                     // A card takes its share of the room below the header and above the input, leaving a readable line of transcript.
@@ -80,6 +81,7 @@ public struct AgentSessionPanel: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
             composer
         }
+        .coordinateSpace(.named(panel))
         // A file dropped anywhere on the session, as on its transcript, joins the message being written, as on its field.
         .modifier(AgentPanelDropTarget(receive: receiveDrop, isEnabled: !session.hasEnded))
         .task(id: settings.agentModelSources) { await AIService.shared.refreshAgentModels() }
@@ -375,7 +377,10 @@ public struct AgentSessionPanel: View {
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 14)
+                .padding(.vertical, Self.edgeFade)
+                .background {
+                    AgentUserScrollIndicators(changed: { isUserScrolling = $0 }, updates: edgeUpdates)
+                }
                 // A wide table in a reply scrolls sideways across the transcript's padding, to its edges.
                 .environment(\.agentTableBleed, AgentTableBleed(leading: 16, trailing: 16))
                 // A new turn rises on its spring, and the end of a turn eases its fold; the modifiers nearer the stack win when their values change too.
@@ -386,9 +391,17 @@ public struct AgentSessionPanel: View {
                     if transaction.animation == nil, session.isTurnRunning { transaction.animation = AgentItemMotion.animation(reduceMotion) }
                 }
             }
-            // The scroller stays inside the faded edges, so the fade never covers it.
+            // Keep the scroll viewport and hit targets between the controls. Only the drawing
+            // extends behind them, up to the panel edges, even as the composer grows.
             .contentMargins(.vertical, Self.edgeFade, for: .scrollIndicators)
-            .modifier(AgentUserScrollIndicators())
+            .contentShape(Rectangle())
+            .onGeometryChange(for: EdgeInsets.self) { geometry in
+                guard !reduceTransparency, let bounds = geometry.bounds(of: .named(panel)) else { return EdgeInsets() }
+                return EdgeInsets(top: max(0, -bounds.minY), leading: 0,
+                                  bottom: max(0, bounds.maxY - geometry.size.height), trailing: 0)
+            } action: { underlap = $0 }
+            .scrollIndicators(isUserScrolling ? .automatic : .hidden, axes: .vertical)
+            .modifier(AgentTranscriptEdges(underlap: underlap, fade: Self.edgeFade, updates: edgeUpdates))
             .modifier(AgentBottomAnchor(proxy: proxy, bottomID: Self.bottomID, count: session.items.count, last: session.items.last))
         }
     }
@@ -396,7 +409,7 @@ public struct AgentSessionPanel: View {
     private static let bottomID = "bottom"
 
     /// How far the transcript fades out at its top and bottom edges.
-    private static let edgeFade: CGFloat = 14
+    private static let edgeFade = NSLayoutManager().defaultLineHeight(for: NSFont.systemFont(ofSize: AgentPanelMetrics.bodySize)) + 4
 
     /// Both faded edges plus one line in the transcript's font, so a waiting card cannot hide the conversation.
     private static let minimumTranscriptHeight = edgeFade * 2 + NSLayoutManager().defaultLineHeight(for: NSFont.systemFont(ofSize: AgentPanelMetrics.bodySize))
@@ -604,7 +617,8 @@ public struct AgentSessionPanel: View {
 
     /// The native message field shares tabs explicitly; model and reasoning remain on the attachment row.
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let fieldRadius: CGFloat = 16
+        return VStack(alignment: .leading, spacing: 6) {
             if let problem {
                 Text(problem)
                     .font(.caption)
@@ -672,7 +686,14 @@ public struct AgentSessionPanel: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             // Arch's field fill and edge at the message box's own corners; the box holds the focus while the panel is open, so it draws no ring.
-            .archFieldChrome(cornerRadius: 16, isFocused: false)
+            .archFieldChrome(cornerRadius: fieldRadius, isFocused: false)
+            .background {
+                if !reduceTransparency {
+                    RoundedRectangle(cornerRadius: fieldRadius, style: .continuous)
+                        .fill(.thickMaterial)
+                        .allowsHitTesting(false)
+                }
+            }
             .modifier(AgentDropTarget(receive: receiveDrop, isEnabled: !session.hasEnded))
         }
         .padding(.horizontal, 16)
@@ -1045,34 +1066,136 @@ private struct AgentBottomAnchor: ViewModifier {
     }
 }
 
-/// Shows the transcript's scroller only while the user scrolls it with a trackpad or mouse wheel, and for a moment after, as the system scroller fades. AppKit flashes overlay scrollers at each programmatic scroll, so a transcript that follows a streamed reply flashed its scroller at every new row. With the scroller hidden, scrolls the transcript makes for itself show nothing; `hidden` still shows a scroller where the system keeps scrollers visible, as with a mouse connected or Show Scroll Bars set to Always.
-private struct AgentUserScrollIndicators: ViewModifier {
-    @State private var isUserScrolling = false
+/// The transcript contains selectable AppKit views. Sample the two passing strips from the
+/// document layer, before the panel controls are drawn. Blur increases away from the readable area.
+private struct AgentTranscriptEdges: ViewModifier {
+    let underlap: EdgeInsets
+    let fade: CGFloat
+    @Environment(\.colorScheme) private var colorScheme
+    let updates: PassthroughSubject<NSScrollView, Never>
+    private static let renderer = CIContext(options: [.cacheIntermediates: false])
+    @State private var top: CGImage?
+    @State private var bottom: CGImage?
 
     func body(content: Content) -> some View {
         content
-            .scrollIndicators(isUserScrolling ? .automatic : .hidden, axes: .vertical)
-            .background(AgentScrollWheelWatcher { isUserScrolling = $0 })
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: fade)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: fade)
+                }
+            }
+            .padding(underlap)
+            .overlay {
+                VStack(spacing: 0) {
+                    if let top, underlap.top > 0 {
+                        Image(decorative: top, scale: 1).renderingMode(.template).resizable().interpolation(.high)
+                            .frame(height: underlap.top + fade)
+                            .mask {
+                                VStack(spacing: 0) {
+                                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: underlap.top)
+                                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: fade)
+                                }
+                            }
+                    }
+                    Spacer(minLength: 0)
+                    if let bottom, underlap.bottom > 0 {
+                        Image(decorative: bottom, scale: 1).renderingMode(.template).resizable().interpolation(.high)
+                            .frame(height: underlap.bottom + fade)
+                            .mask {
+                                VStack(spacing: 0) {
+                                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: fade)
+                                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                        .frame(height: underlap.bottom)
+                                }
+                            }
+                    }
+                }
+                // Use the current text color even when the appearance changes without scrolling.
+                .foregroundStyle(.primary)
+                .opacity(colorScheme == .dark ? 0.72 : 0.58)
+                .allowsHitTesting(false)
+            }
+            .padding(.top, -underlap.top)
+            .padding(.bottom, -underlap.bottom)
+            .onReceive(updates) { scroll in
+                guard let layer = scroll.documentView?.layer, underlap != EdgeInsets() else {
+                    top = nil
+                    bottom = nil
+                    return
+                }
+                let visible = scroll.documentVisibleRect
+                func strip(y: CGFloat, height: CGFloat, edge: VerticalEdge) -> CGImage? {
+                    let rect = CGRect(x: visible.minX, y: y, width: visible.width, height: height)
+                    guard height > fade, rect.intersects(layer.bounds),
+                          let context = CGContext(data: nil, width: Int(ceil(rect.width)), height: Int(ceil(height)),
+                                                  bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+                    context.scaleBy(x: CGFloat(context.width) / rect.width, y: -CGFloat(context.height) / height)
+                    context.translateBy(x: -rect.minX, y: -rect.maxY)
+                    layer.render(in: context)
+                    guard let image = context.makeImage() else { return nil }
+                    // Core Image starts at the bottom. Black leaves the inner edge sharp.
+                    // Ease in over the first line. Keep the title lighter than the input even on a short bar.
+                    let source = CIImage(cgImage: image)
+                    let ramp = CIFilter.smoothLinearGradient()
+                    let distance = min(source.extent.height, 4 * fade)
+                    let innerY = edge == .top ? source.extent.minY : source.extent.maxY
+                    ramp.point0 = CGPoint(x: 0, y: innerY)
+                    ramp.point1 = CGPoint(x: 0, y: innerY + (edge == .top ? distance : -distance))
+                    ramp.color0 = .black
+                    ramp.color1 = .white
+                    let blur = CIFilter.maskedVariableBlur()
+                    blur.inputImage = source
+                    blur.mask = ramp.outputImage?.cropped(to: source.extent)
+                    blur.radius = edge == .top ? 5 : 12
+                    guard let output = blur.outputImage else { return nil }
+                    return Self.renderer.createCGImage(output, from: source.extent)
+                }
+                top = visible.minY > layer.bounds.minY
+                    ? strip(y: visible.minY - underlap.top, height: underlap.top + fade, edge: .top) : nil
+                bottom = visible.maxY < layer.bounds.maxY
+                    ? strip(y: visible.maxY - fade, height: underlap.bottom + fade, edge: .bottom) : nil
+            }
     }
 }
 
-/// Reports scroll-wheel and trackpad scrolling over its frame, which only the user makes: true at the first event, false a moment after the last. It takes no clicks.
-private struct AgentScrollWheelWatcher: NSViewRepresentable {
+/// Reports scroll-wheel and trackpad scrolling over the enclosing scroll view, which only the user makes: true at the first event, false a moment after the last. It takes no clicks.
+private struct AgentUserScrollIndicators: NSViewRepresentable {
     let changed: (Bool) -> Void
+    let updates: PassthroughSubject<NSScrollView, Never>
 
-    func makeNSView(context: Context) -> WatcherView {
-        let view = WatcherView()
+    func makeNSView(context: Context) -> WatcherView { WatcherView() }
+
+    func updateNSView(_ view: WatcherView, context: Context) {
         view.changed = changed
-        return view
+        view.updates = updates
+        view.refresh()
     }
-
-    func updateNSView(_ view: WatcherView, context: Context) { view.changed = changed }
 
     static func dismantleNSView(_ view: WatcherView, coordinator: ()) { view.stop() }
 
     final class WatcherView: NSView {
         var changed: ((Bool) -> Void)?
         private var monitor: Any?
+        var updates: PassthroughSubject<NSScrollView, Never>?
+        private var pending = false
+
+        // Coalesce layout and scroll changes and sample only after the document has updated.
+        @objc func refresh() {
+            guard !pending else { return }
+            pending = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                pending = false
+                if window != nil, let scroll = enclosingScrollView { updates?.send(scroll) }
+            }
+        }
+
         private var endTimer: Timer?
         private var isScrolling = false
         /// How long the scroller stays after the last scroll event, about as long as the system takes to fade it.
@@ -1084,6 +1207,11 @@ private struct AgentScrollWheelWatcher: NSViewRepresentable {
             super.viewDidMoveToWindow()
             guard window != nil else { return stop() }
             guard monitor == nil else { return }
+            if let clip = enclosingScrollView?.contentView {
+                NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: NSView.boundsDidChangeNotification, object: clip)
+                NotificationCenter.default.addObserver(self, selector: #selector(refresh), name: NSView.frameDidChangeNotification, object: clip)
+                refresh()
+            }
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 self?.saw(event)
                 return event
@@ -1091,7 +1219,8 @@ private struct AgentScrollWheelWatcher: NSViewRepresentable {
         }
 
         private func saw(_ event: NSEvent) {
-            guard let window, event.window === window, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            guard let window, event.window === window, let scroll = enclosingScrollView,
+                  scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) else { return }
             if !isScrolling {
                 isScrolling = true
                 changed?(true)
@@ -1105,6 +1234,7 @@ private struct AgentScrollWheelWatcher: NSViewRepresentable {
         }
 
         func stop() {
+            NotificationCenter.default.removeObserver(self)
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
             endTimer?.invalidate()

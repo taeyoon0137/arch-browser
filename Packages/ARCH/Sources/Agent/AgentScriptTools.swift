@@ -67,7 +67,10 @@ extension AgentToolHost {
           return "started";
         }
         """
-        // With user_gesture, the script starts with the user's gesture, so that its click() on an upload button or a file input opens the page's chooser (P7).
+        guard !Task.isCancelled, client.isCurrent else { return Self.ended }
+        let activity = beginActing(on: tab.id, mayAnswer: false, drivesPage: true)
+        defer { acting?.finish(activity) }
+        // Only an explicit gesture registers a file chooser click (P7).
         let userGesture = arguments["user_gesture"] == .bool(true)
         if userGesture { expectFileChooser(after: tab) }
         guard case .success("started")? = await evaluate(start, in: tab, userGesture: userGesture) else {
@@ -122,6 +125,8 @@ extension AgentToolHost {
         case .outcome(let failure): return failure
         }
         guard let host = tab.url?.host?.lowercased() else { return Self.error("noSite", "\(handle) shows no site.") }
+        let activity = beginActing(on: tab.id, mayAnswer: false)
+        defer { acting?.finish(activity) }
         let cookies = await allCookies(of: tab).filter { Self.cookie($0, appliesTo: host) }
         let items: [AgentJSON] = cookies.map { cookie in
             var item: [String: AgentJSON] = ["name": .string(cookie.name), "value": .string(cookie.value), "domain": .string(cookie.domain), "path": .string(cookie.path),
@@ -152,6 +157,8 @@ extension AgentToolHost {
         let expires = arguments["expires_in_seconds"].flatMap(Self.integer).map { Date().addingTimeInterval(Double($0)) }
         let cookie = EngineCookie(name: name, value: value, domain: domain, path: arguments["path"]?.stringValue ?? "/", expires: expires,
                                   isSecure: arguments["secure"] == .bool(true) || tab.url?.scheme == "https", isHTTPOnly: arguments["http_only"] == .bool(true))
+        let activity = beginActing(on: tab.id, mayAnswer: false)
+        defer { acting?.finish(activity) }
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             self.host.setCookies([cookie], for: tab.id) { done.resume() }
         }
@@ -176,6 +183,8 @@ extension AgentToolHost {
         }
         guard let host = tab.url?.host?.lowercased() else { return Self.error("noSite", "\(handle) shows no site.") }
         let name = arguments["name"]?.stringValue
+        let activity = beginActing(on: tab.id, mayAnswer: false)
+        defer { acting?.finish(activity) }
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             self.host.removeCookies(for: tab.id, where: { Self.cookie($0, appliesTo: host) && (name == nil || $0.name == name) }) { done.resume() }
         }

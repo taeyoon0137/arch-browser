@@ -133,7 +133,7 @@ extension BrowserAgentHost: AgentSidebarHost {
     }
 
     public func showUserSpace(_ spaceID: UUID) -> Bool {
-        guard let space = session.spaces.first(where: { $0.id == spaceID }) else { return false }
+        guard !session.isQuitting, let space = session.spaces.first(where: { $0.id == spaceID }) else { return false }
         let mains = session.windows.filter { !$0.isPrivate && $0.kind == .main }
         guard let window = mains.first(where: { $0.personaID == space.resolvedPersonaID }) ?? mains.first else { return false }
         window.switchToSpace(spaceID)
@@ -176,9 +176,7 @@ extension BrowserAgentHost: AgentSidebarHost {
 
     public func reopenLastClosedTab(within spaceIDs: Set<UUID>) -> AgentTabInfo? {
         guard let spaceID = session.lastClosedTabSpaceID, spaceIDs.contains(spaceID) else { return nil }
-        let before = Set(session.tabs.map(\.id))
-        session.reopenLastClosedTab()
-        return session.tabs.first { !before.contains($0.id) }.map(Self.info(of:))
+        return session.reopenLastClosedTab(select: false).map(Self.info(of:))
     }
 
     public func splitUserTabs(_ tabIDs: [UUID]) -> Bool {
