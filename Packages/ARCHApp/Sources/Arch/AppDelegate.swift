@@ -323,8 +323,7 @@ import Terminal
         // New release notes open once after an update, unless links from another app opened at launch, which they would cover; they then wait for a later launch.
         let opensWhatsNew = !opensLaunchLinks && WhatsNewRecord().opensAtLaunch(.bundled, isFirstRun: isFirstRun)
         if isFirstRun {
-            onboardingIsFirstRun = true
-            onboarding.show(introducing: !opensLaunchLinks)
+            onboarding.show(.firstRun(introducing: !opensLaunchLinks))
         } else {
             if opensWhatsNew { showWhatsNew() }
             promptForDefaultBrowserIfNeeded()
@@ -1580,10 +1579,7 @@ import Terminal
 
     // MARK: Onboarding
 
-    /// Whether the onboarding that shows was shown at launch as a first run, not reopened from Help ▸ Welcome to Arch.
-    private var onboardingIsFirstRun = false
-
-    /// Onboarding's import step shows File ▸ Import from Browser…'s sheet on its own window. Its end opens the agent panel's new task in the sidebar target and then asks once to become the default browser; the end of a first run's onboarding also opens the setup suggestions' window.
+    /// Only the first run hands off to the agent composer with setup suggestions and the default browser question.
     private lazy var onboarding = makeOnboarding()
 
     private func makeOnboarding() -> OnboardingWindowController {
@@ -1594,10 +1590,7 @@ import Terminal
             findShortcut: { [weak self] in self?.findItem.flatMap(KeyShortcut.init(menuItem:))?.displayName ?? "\u{2318}F" },
             didFinish: { [weak self] in
                 guard let self else { return }
-                if onboardingIsFirstRun {
-                    onboardingIsFirstRun = false
-                    AgentSetupSuggestionWindow().open(at: Date())
-                }
+                AgentSetupSuggestionWindow().open(at: Date())
                 frontSidebarTarget().showAgentComposer()
                 promptForDefaultBrowserIfNeeded()
             })
@@ -1605,7 +1598,7 @@ import Terminal
         return OnboardingWindowController(session: session, actions: actions)
     }
 
-    @objc private func showOnboarding() { onboarding.show() }
+    @objc private func showOnboarding() { onboarding.show(.replay) }
 
     /// Help ▸ Arch Changes: the release notes on the Arch website (`whats-new://`) in the sidebar target's tab that shows them, or in a new tab of that window (`BrowserWindowModel.showInternalPage(_:)`).
     @objc private func showWhatsNew() { frontSidebarTarget().showInternalPage(.whatsNew) }

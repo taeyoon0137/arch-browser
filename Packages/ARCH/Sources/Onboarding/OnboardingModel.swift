@@ -17,7 +17,7 @@ public struct OnboardingActions {
     public var cancelImport: () -> Void
     /// Find's shortcut as the menu shows it, which pressed twice starts an agent task.
     public var findShortcut: () -> String
-    /// Runs once onboarding ends: the app shell opens the agent panel.
+    /// Runs once when first-run onboarding ends, including a launch that skipped the introduction.
     public var didFinish: () -> Void
 
     public init(importFromBrowser: @escaping (NSWindow) -> Void, importState: AnyPublisher<BrowserImportState, Never>, cancelImport: @escaping () -> Void,
@@ -58,6 +58,7 @@ struct OnboardingImportSource: Identifiable, Hashable {
 
     let session: BrowserSession
     let actions: OnboardingActions
+    let isReplay: Bool
     private var pendingCopies = OnboardingPendingCopies()
     private var personasSubscription: AnyCancellable?
     private var pluginSubscriptions: [AnyCancellable] = []
@@ -65,9 +66,10 @@ struct OnboardingImportSource: Identifiable, Hashable {
     private var importStateSubscription: AnyCancellable?
     private var agentSettingsSubscription: AnyCancellable?
 
-    init(session: BrowserSession, actions: OnboardingActions) {
+    init(session: BrowserSession, actions: OnboardingActions, isReplay: Bool) {
         self.session = session
         self.actions = actions
+        self.isReplay = isReplay
         storeSheetSubscription = NotificationCenter.default.publisher(for: BrowserSession.webStoreInstallDidEndNotification).sink { [weak self] note in
             guard let storeID = note.userInfo?["storeID"] as? String, let persona = note.userInfo?["persona"] as? Persona.ID else { return }
             // After the plugins' own change, which publishes before it lands.
