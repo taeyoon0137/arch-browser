@@ -103,7 +103,7 @@ struct SidebarBottomBar: View {
             ViewThatFits(in: .horizontal) {
                 strip(shrinksAtEdges: false)
                 ScrollViewReader { proxy in
-                    ScrollView(.horizontal, showsIndicators: false) { strip(shrinksAtEdges: true) }
+                    ScrollView(.horizontal) { strip(shrinksAtEdges: true) }
                         .coordinateSpace(name: Self.stripSpace)
                         .onAppear { proxy.scrollTo(windowModel.currentSpaceID, anchor: .center) }
                         .onChange(of: windowModel.currentSpaceID) { _, id in withAnimation { proxy.scrollTo(id, anchor: .center) } }

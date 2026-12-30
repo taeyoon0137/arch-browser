@@ -137,7 +137,7 @@ struct FavoriteGridSlots: Equatable {
             let rows = max(projected.rows(for: total).count, displayedRows?.count ?? 0)
             let height = CGFloat(rows) * FavoriteTileLayout.height + CGFloat(max(0, rows - 1)) * FavoriteTileLayout.spacing
             let grid = CGRect(origin: frame.origin, size: CGSize(width: frame.width, height: height))
-            // A held boundary remains reachable if opening its row adds scroll padding. The viewport still limits the accepted margin.
+            // Keep a held boundary reachable while the grid reflows. The viewport still limits the accepted margin.
             let margin = holding == nil ? edge : 2 * edge
             return grid.insetBy(dx: 0, dy: -margin).intersection(viewport.insetBy(dx: 0, dy: -edge))
         }
@@ -153,7 +153,7 @@ struct FavoriteGridSlots: Equatable {
                     let tile = expanded.frames(for: total, width: frame.width, origin: frame.origin)[index]
                     return Placement(index: index, frame: tile, newRow: edge, rowSizes: expanded.rowSizes)
                 }
-                // Keep the boundary through the spacing and scroll padding added when the gap makes the grid scroll.
+                // Keep the boundary through the spacing and drop margin when the gap makes the grid scroll.
                 if let holding {
                     let held = boundary(holding)
                     if held.frame.insetBy(dx: 0, dy: -(FavoriteTileLayout.spacing + FavoriteTileLayout.gridHeaderSpacing)).contains(point) { return held }
@@ -301,6 +301,48 @@ struct FavoriteRows: Layout {
     }
 }
 
+/// Align only the destination. SwiftUI handles movement and deceleration.
+private struct FavoriteRowSnap: ScrollTargetBehavior {
+    let stride: CGFloat
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        target.rect.origin.y = (target.rect.minY / stride).rounded() * stride
+    }
+}
+
+private struct FavoriteScrollViewport: ViewModifier {
+    @State private var offset: CGFloat = 0
+    let stride: CGFloat
+    let height: CGFloat
+    let viewportHeight: CGFloat
+
+    func body(content: Content) -> some View {
+        let travel = height - viewportHeight
+        let overhang = FavoriteTileLayout.cornerMarkOverhang
+        ScrollView(.vertical) {
+            content
+                .padding(.top, overhang)
+                .onGeometryChange(for: CGFloat.self, of: { proxy in
+                    let y = -proxy.frame(in: .scrollView).minY
+                    let fade = ScrollEdgeFade.length
+                    return y > fade && travel - y > fade ? fade : y
+                }) { offset = $0 }
+        }
+        .scrollTargetBehavior(FavoriteRowSnap(stride: stride))
+        .scrollDisabled(travel == 0)
+        .scrollClipDisabled(travel == 0)
+        .frame(height: viewportHeight + overhang)
+        .mask {
+            if travel > 0 {
+                ScrollEdgeFade(hiddenAbove: offset, hiddenBelow: travel - offset)
+            } else {
+                Color.black
+            }
+        }
+        .padding(.top, -overhang)
+    }
+}
+
 /// Shows the favorites that every space of the window's Persona shares as a grid of site icons. A favorite that has a tab of its own is marked as open, and clicking it selects that tab. Dragging a favorite or a tab that can become one over the grid opens a dimmed gap under the pointer. The other tiles reflow around it, as tab rows move aside; release puts the item there. A favorite dragged out of the grid closes its place until it returns. Holding Shift over a tile previews it.
 struct FavoritesGridView: View {
     @ObservedObject var session: BrowserSession
@@ -342,53 +384,48 @@ struct FavoritesGridView: View {
         let rowByID = Dictionary(zip(favorites.map(\.id), originalRows)) { first, _ in first }
         let visibleItems = items.filter { !$0.isCollapsed }
         let displayedRows = rowOrigins(of: visibleItems, layout: layout, rowByID: rowByID)
-        let height = layout.height(for: items.filter { !$0.isCollapsed }.count)
+        let height = layout.height(for: visibleItems.count)
         let limit = max(FavoriteTileLayout.height, availableHeight / 2)
         let scrolls = height > limit
-        let edge = scrolls ? FavoriteTileLayout.gridHeaderSpacing : 0
-        // Keep the scroll view in place as rows grow or collapse, so the dragged tile keeps its gesture.
-        ScrollView(.vertical) {
-            FavoriteRows(slots: layout) {
-                ForEach(items) { item in
-                    switch item.entry {
-                    case .favorite(let id):
-                        if let favorite = byID[id] {
-                            tile(favorite, selected: windowModel.selectedFavoriteID, collapsed: item.isCollapsed)
-                                .layoutValue(key: FavoriteTileCollapsed.self, value: item.isCollapsed)
-                                .transition(sidebarDrag.item == nil ? .scale(scale: 0) : .identity)
-                        }
-                    case .gap:
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(ArchColor.placeholderFill(in: colorScheme, isPrivate: theme.isPrivate))
-                            .accessibilityHidden(true)
-                            .transition(.opacity)
+        // Keep whole rows at either end. The last visible row needs no trailing gap.
+        let stride = FavoriteTileLayout.height + FavoriteTileLayout.spacing
+        let rows = floor((limit + FavoriteTileLayout.spacing) / stride)
+        let viewportHeight = scrolls ? rows * stride - FavoriteTileLayout.spacing : height
+        FavoriteRows(slots: layout) {
+            ForEach(items) { item in
+                switch item.entry {
+                case .favorite(let id):
+                    if let favorite = byID[id] {
+                        tile(favorite, selected: windowModel.selectedFavoriteID, collapsed: item.isCollapsed)
+                            .layoutValue(key: FavoriteTileCollapsed.self, value: item.isCollapsed)
+                            .transition(sidebarDrag.item == nil ? .scale(scale: 0) : .identity)
                     }
+                case .gap:
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(ArchColor.placeholderFill(in: colorScheme, isPrivate: theme.isPrivate))
+                        .accessibilityHidden(true)
+                        .transition(.opacity)
                 }
             }
-            .background(GeometryReader { proxy in
-                let frame = proxy.frame(in: .named(BrowserWindowView.coordinateSpace))
-                let visible = scrolls ? gridViewport.intersection(viewport) : viewport
-                let target = FavoriteGridSlots.Target(slots: slots, frame: frame, viewport: visible, count: favorites.count, favoriteIDs: favorites.map(\.id),
-                                                      displayedRows: displayedRows, displayedGap: gap.map {
-                    FavoriteGridSlots.Placement(index: $0.index, frame: $0.frame, newRow: $0.newRow, rowSizes: layout.rows(for: visibleItems.count))
-                })
-                let acceptsDrops = !visible.isEmpty && !favorites.isEmpty
-                Color.clear
-                    .preference(key: FavoriteBarFramesKey.self, value: acceptsDrops ? [spaceID: target.bounds(adding: sidebarDrag.tabID != nil, holding: gap?.newRow, sourceIndex: sourceIndex)] : [:])
-                    .onAppear { sidebarDrag.favoriteGridTargets[spaceID] = acceptsDrops ? target : nil }
-                    .onChange(of: target) { sidebarDrag.favoriteGridTargets[spaceID] = $1.viewport.isEmpty || $1.count == 0 ? nil : $1 }
-                    .onChange(of: spaceID) { old, new in
-                        sidebarDrag.favoriteGridTargets[old] = nil
-                        sidebarDrag.favoriteGridTargets[new] = acceptsDrops ? target : nil
-                    }
-            })
-            // The visible ends leave room to target a new first or last row after scrolling there.
-            .padding(.vertical, edge)
         }
-        .scrollIndicators(.hidden)
-        .scrollDisabled(!scrolls)
-        .scrollClipDisabled(!scrolls)
-        .frame(height: min(height + 2 * edge, limit))
+        .background(GeometryReader { proxy in
+            let frame = proxy.frame(in: .named(BrowserWindowView.coordinateSpace))
+            let visible = scrolls ? gridViewport.intersection(viewport) : viewport
+            let target = FavoriteGridSlots.Target(slots: slots, frame: frame, viewport: visible, count: favorites.count, favoriteIDs: favorites.map(\.id),
+                                                  displayedRows: displayedRows, displayedGap: gap.map {
+                FavoriteGridSlots.Placement(index: $0.index, frame: $0.frame, newRow: $0.newRow, rowSizes: layout.rows(for: visibleItems.count))
+            })
+            let acceptsDrops = !visible.isEmpty && !favorites.isEmpty
+            Color.clear
+                .preference(key: FavoriteBarFramesKey.self, value: acceptsDrops ? [spaceID: target.bounds(adding: sidebarDrag.tabID != nil, holding: gap?.newRow, sourceIndex: sourceIndex)] : [:])
+                .onAppear { sidebarDrag.favoriteGridTargets[spaceID] = acceptsDrops ? target : nil }
+                .onChange(of: target) { sidebarDrag.favoriteGridTargets[spaceID] = $1.viewport.isEmpty || $1.count == 0 ? nil : $1 }
+                .onChange(of: spaceID) { old, new in
+                    sidebarDrag.favoriteGridTargets[old] = nil
+                    sidebarDrag.favoriteGridTargets[new] = acceptsDrops ? target : nil
+                }
+        })
+        .modifier(FavoriteScrollViewport(stride: stride, height: height, viewportHeight: viewportHeight))
         .animation(SidebarDragState.motion, value: favorites.map(\.id))
         .background(GeometryReader { proxy in
             let frame = proxy.frame(in: .named(BrowserWindowView.coordinateSpace))
@@ -418,6 +455,14 @@ struct FavoritesGridView: View {
                 if let acting = session.agents?.acting, let tab = session.favoriteTabs[favorite.id] {
                     AgentActingGlow(acting: acting, tabID: tab.id, cornerRadius: 10)
                 }
+            }
+            // Soften the whole tile as it crosses the shared scroll mask, keeping its contents together.
+            .visualEffect { tile, geometry in
+                let bounds = geometry.bounds(of: .scrollView) ?? .infinite
+                let above = bounds.minY + FavoriteTileLayout.cornerMarkOverhang
+                let below = geometry.size.height - bounds.maxY
+                let progress = min(1, max(0, above, below) / (FavoriteTileLayout.height / 2))
+                return tile.blur(radius: 6 * progress)
             }
             // The release that ends a drag does not also open the favorite.
             .onTapGesture { if sidebarDrag.item == nil { windowModel.openFavorite(favorite) } }

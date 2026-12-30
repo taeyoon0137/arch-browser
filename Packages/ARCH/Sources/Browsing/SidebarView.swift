@@ -183,6 +183,7 @@ struct SidebarView: View {
             .padding(.bottom, Self.bottomMargin)
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
         }
+        .scrollIndicators(.never)
         .contextMenu {
             if !windowModel.isPrivate { RemoteTabsToggle(session: session) }
         }
