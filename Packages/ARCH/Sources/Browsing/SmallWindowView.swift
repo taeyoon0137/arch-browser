@@ -35,7 +35,7 @@ struct SmallWindowView: View {
                 HStack(spacing: 0) {
                     PageAreaView(session: session, sidebarDrag: nil, margins: pageMargins)
                     if !windowModel.isPageFullscreen {
-                        if windowModel.agentPanel != nil {
+                        if !windowModel.isPageReaderVisible {
                             AgentPanelColumn(session: session)
                         } else {
                             PageReaderColumn(session: session)

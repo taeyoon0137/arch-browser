@@ -248,7 +248,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
             coordinator.replaceExternalText(text)
         }
         coordinator.document.retain(selectedTabs)
-        editor.wantsFocus = isFocused && isEnabled
+        editor.wantsFocus = isFocused && isEnabled && !coordinator.isResigningFocus
         editor.requestFocus()
         editor.needsDisplay = true
         DispatchQueue.main.async { [weak coordinator] in coordinator?.refresh(publishText: false) }
@@ -321,13 +321,19 @@ private struct AgentMentionEditor: NSViewRepresentable {
             isReplacing = false
         }
 
+        // AppKit can give another field the keyboard before the binding catches up.
+        // A layout update in between must not ask for the keyboard back.
+        private(set) var isResigningFocus = false
+
         func setFocus(_ focused: Bool) {
             guard isMounted else { return }
+            isResigningFocus = !focused
             if !focused { parent.state.hide(); active = nil }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.isMounted, let editor = self.editor,
                       (editor.window?.firstResponder === editor) == focused else { return }
                 if self.parent.isFocused != focused { self.parent.isFocused = focused }
+                self.isResigningFocus = false
             }
         }
 
