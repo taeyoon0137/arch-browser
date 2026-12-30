@@ -285,7 +285,7 @@ extension AgentToolHost {
         }
         guard client.isCurrent, !Task.isCancelled else { return Self.ended }
         guard naming.suggestName(name.isEmpty ? nil : name, forTab: id, showing: url, byGrant: client.id, applying: true) else { return userNamed }
-        let activity = beginActing(on: id)
+        let activity = beginActing(on: id, usesPage: false)
         acting?.finish(activity)
         let text = name.isEmpty ? "Cleared the suggested name of \(handle)." : "Suggested the name \u{201C}\(name)\u{201D} for \(handle)."
         return Outcome(result: AgentToolResult(status: .ok, text: text, structured: ["tab": .string(handle), "name": .string(name), "applied": true]),
