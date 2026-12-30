@@ -62,14 +62,16 @@ import Foundation
     var actingOwnerID: UUID?
     var actingName = ""
     var actingCallID: UUID?
+    var actingInTurn = false
     var actingCall: AgentCallBox?
     var actingIsCurrent: () -> Bool = { true }
 
     /// Starts a visual activity lease only once a tool reaches an authorized page operation.
-    func beginActing(on tabID: UUID, mayAnswer: Bool = true, drivesPage: Bool = false) -> UUID? {
+    func beginActing(on tabID: UUID, usesPage: Bool = true, mayAnswer: Bool = true, drivesPage: Bool = false) -> UUID? {
         guard !Task.isCancelled, actingIsCurrent(), let actingOwnerID, let actingCallID else { return nil }
         actingCall?.tabID = tabID
-        return acting?.begin(tabID: tabID, ownerID: actingOwnerID, name: actingName, connectionID: connectionID, callID: actingCallID, mayAnswer: mayAnswer, drivesPage: drivesPage)
+        return acting?.begin(tabID: tabID, ownerID: actingOwnerID, name: actingName, connectionID: connectionID, callID: actingCallID,
+                             belongsToTurn: actingInTurn && usesPage, mayAnswer: mayAnswer, drivesPage: drivesPage)
     }
 
     /// Before a click in one of the user's tabs: a file chooser that the page opens there afterwards, also once the call's glow ended, goes to this client (`AgentActingState.expectFileChooser(on:ownerID:documentID:)`, P7).
@@ -191,6 +193,10 @@ import Foundation
         tools.actingOwnerID = client.id
         tools.actingName = client.name
         tools.actingCallID = box.activityID
+        if let session = client.inAppSession {
+            // Stop closes the turn to new questions before the runner reports its end.
+            tools.actingInTurn = session.isTurnRunning && session.acceptsQuestions
+        }
         tools.actingCall = box
         tools.actingIsCurrent = { client.isCurrent }
         var outcome = await tools.outcome(of: call, for: client, state: state, box: box)

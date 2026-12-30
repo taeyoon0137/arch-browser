@@ -83,12 +83,21 @@ public enum AgentColor: Int, CaseIterable, Sendable {
         let name: String
         let connectionID: UUID?
         let callID: UUID
+        let belongsToTurn: Bool
         var mayAnswer: Bool
         var drivesPage: Bool
         var expiresAt: Date?
     }
 
     private var activities: [UUID: Activity] = [:]
+    private struct TurnTab: Hashable {
+        let ownerID: UUID
+        let tabID: UUID
+    }
+
+    /// Only the display outlives the call. A turn keeps one entry per tab until the
+    /// session clears its owner, even if the model takes a long time to answer.
+    private var turnDisplays: [TurnTab: (actor: Actor, callID: UUID)] = [:]
     /// By tab: the client whose click in that user's tab may still open the page's file chooser, in that document, until when.
     private var chooserClicks: [UUID: (ownerID: UUID, documentID: UUID, expiresAt: Date)] = [:]
     private var expiryTask: Task<Void, Never>?
@@ -106,9 +115,9 @@ public enum AgentColor: Int, CaseIterable, Sendable {
     }
 
     /// An engine operation keeps its glow until it finishes, even when another call on the tab finishes first.
-    func begin(tabID: UUID, ownerID: UUID, name: String = "", connectionID: UUID?, callID: UUID, mayAnswer: Bool = true, drivesPage: Bool = false) -> UUID {
+    func begin(tabID: UUID, ownerID: UUID, name: String = "", connectionID: UUID?, callID: UUID, belongsToTurn: Bool = false, mayAnswer: Bool = true, drivesPage: Bool = false) -> UUID {
         let id = UUID()
-        activities[id] = Activity(tabID: tabID, ownerID: ownerID, name: name, connectionID: connectionID, callID: callID, mayAnswer: mayAnswer, drivesPage: drivesPage)
+        activities[id] = Activity(tabID: tabID, ownerID: ownerID, name: name, connectionID: connectionID, callID: callID, belongsToTurn: belongsToTurn, mayAnswer: mayAnswer, drivesPage: drivesPage)
         update()
         return id
     }
@@ -131,9 +140,14 @@ public enum AgentColor: Int, CaseIterable, Sendable {
         }
     }
 
-    /// Briefly keeps the glow between consecutive operations. A cancelled operation cannot restore a cleared glow.
+    /// The short deadline still governs dialog routing and page input attribution.
     func finish(_ id: UUID?) {
-        guard let id, activities[id] != nil else { return }
+        guard let id, let activity = activities[id] else { return }
+        if activity.belongsToTurn {
+            let key = TurnTab(ownerID: activity.ownerID, tabID: activity.tabID)
+            let actor = Actor(id: activity.ownerID, name: activity.name, color: color(of: activity.ownerID))
+            turnDisplays[key] = (actor, activity.callID)
+        }
         activities[id]?.expiresAt = now().addingTimeInterval(Self.idleInterval)
         update()
     }
@@ -150,7 +164,10 @@ public enum AgentColor: Int, CaseIterable, Sendable {
             }
             activities[id] = nil
         }
-        if connectionID == nil { chooserClicks = chooserClicks.filter { $0.value.ownerID != ownerID } }
+        if connectionID == nil {
+            turnDisplays = turnDisplays.filter { $0.key.ownerID != ownerID }
+            chooserClicks = chooserClicks.filter { $0.value.ownerID != ownerID }
+        }
         update()
     }
 
@@ -167,23 +184,27 @@ public enum AgentColor: Int, CaseIterable, Sendable {
 
     func clear(callID: UUID) {
         activities = activities.filter { $0.value.callID != callID }
+        turnDisplays = turnDisplays.filter { $0.value.callID != callID }
         update()
     }
 
     func clear(ownerID: UUID, tabID: UUID) {
         activities = activities.filter { $0.value.ownerID != ownerID || $0.value.tabID != tabID }
+        turnDisplays[TurnTab(ownerID: ownerID, tabID: tabID)] = nil
         if chooserClicks[tabID]?.ownerID == ownerID { chooserClicks[tabID] = nil }
         update()
     }
 
     func clear(tabID: UUID) {
         activities = activities.filter { $0.value.tabID != tabID }
+        turnDisplays = turnDisplays.filter { $0.key.tabID != tabID }
         chooserClicks[tabID] = nil
         update()
     }
 
     func clear() {
         activities.removeAll()
+        turnDisplays.removeAll()
         chooserClicks.removeAll()
         update()
     }
@@ -195,11 +216,14 @@ public enum AgentColor: Int, CaseIterable, Sendable {
     }
 
     private func update() {
-        let tabs = Set(activities.values.map(\.tabID))
         var owners: [UUID: [UUID: Actor]] = [:]
+        for (key, display) in turnDisplays {
+            owners[key.tabID, default: [:]][key.ownerID] = display.actor
+        }
         for activity in activities.values {
             owners[activity.tabID, default: [:]][activity.ownerID] = Actor(id: activity.ownerID, name: activity.name, color: color(of: activity.ownerID))
         }
+        let tabs = Set(owners.keys)
         let actors = owners.mapValues { $0.values.sorted { $0.id.uuidString < $1.id.uuidString } }
         if actors != actorsByTab { actorsByTab = actors }
         if tabs != tabIDs { tabIDs = tabs }
