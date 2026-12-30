@@ -17,6 +17,7 @@ public struct AgentMentionInput: View {
     let onSubmitNow: (() -> Void)?
     let onEmptyArrow: ((Int) -> Bool)?
     let onEscape: (() -> Bool)?
+    let supportsGoal: Bool
     /// The skills a "/" at the start of the text offers (`AgentSkillChoices`), read when the list opens.
     let skills: () -> [AIAgentSkill]
     /// A tab's icon as the sidebar draws it (`AgentPanelActions.tabIcon`).
@@ -27,7 +28,7 @@ public struct AgentMentionInput: View {
 
     public init(text: Binding<String>, selectedTabs: Binding<[AgentTabInfo]>, draft: AgentMentionDraft, tabs: [AgentTabInfo], currentTabID: UUID? = nil,
                 isFocused: Binding<Bool>, placeholder: String = "", onSubmit: @escaping () -> Void, onSubmitNow: (() -> Void)? = nil,
-                onEmptyArrow: ((Int) -> Bool)? = nil, onEscape: (() -> Bool)? = nil, skills: @escaping () -> [AIAgentSkill] = { [] },
+                onEmptyArrow: ((Int) -> Bool)? = nil, onEscape: (() -> Bool)? = nil, supportsGoal: Bool = false, skills: @escaping () -> [AIAgentSkill] = { [] },
                 tabIcon: ((UUID) -> AnyView?)? = nil, onPasteFiles: (([URL]) -> Void)? = nil) {
         _text = text
         _selectedTabs = selectedTabs
@@ -40,6 +41,7 @@ public struct AgentMentionInput: View {
         self.onSubmitNow = onSubmitNow
         self.onEmptyArrow = onEmptyArrow
         self.onEscape = onEscape
+        self.supportsGoal = supportsGoal
         self.skills = skills
         self.tabIcon = tabIcon
         self.onPasteFiles = onPasteFiles
@@ -48,7 +50,7 @@ public struct AgentMentionInput: View {
     public var body: some View {
         AgentMentionEditor(text: $text, selectedTabs: $selectedTabs, draft: draft, tabs: tabs, currentTabID: currentTabID,
                            isFocused: $isFocused, placeholder: placeholder, state: state,
-                           onSubmit: onSubmit, onSubmitNow: onSubmitNow, onEmptyArrow: onEmptyArrow, onEscape: onEscape, skills: skills,
+                           onSubmit: onSubmit, onSubmitNow: onSubmitNow, onEmptyArrow: onEmptyArrow, onEscape: onEscape, supportsGoal: supportsGoal, skills: skills,
                            onPasteFiles: onPasteFiles)
             .frame(height: state.height)
             .overlay(alignment: .top) {
@@ -210,6 +212,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
     let onSubmitNow: (() -> Void)?
     let onEmptyArrow: ((Int) -> Bool)?
     let onEscape: (() -> Bool)?
+    let supportsGoal: Bool
     let skills: () -> [AIAgentSkill]
     let onPasteFiles: (([URL]) -> Void)?
 
@@ -350,7 +353,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
                 let changedQuery = activeSkillQuery != skillQuery || !parent.state.isSkillList
                 if activeSkillQuery == nil || skillChoices == nil { skillChoices = parent.skills() }
                 activeSkillQuery = skillQuery
-                let matches = AgentSkillChoices.matches(skillQuery, in: skillChoices ?? [])
+                let matches = AgentSkillChoices.matches(skillQuery, in: skillChoices ?? [], supportsGoal: parent.supportsGoal)
                 let selected = changedQuery ? 0 : min(parent.state.selected, max(0, matches.count - 1))
                 parent.state.showSkills(matches, selected: selected)
                 return
@@ -401,7 +404,7 @@ private struct AgentMentionEditor: NSViewRepresentable {
             refresh(publishText: true)
         }
 
-        /// Replaces the "/" and the word after it with the skill's name and a space; sending keeps the text as model input (`ClaudeCodeAgent.userMessage`).
+        /// Inserts the selected name and a space. Only sending a message can invoke a command.
         func choose(_ skill: AIAgentSkill) {
             guard let editor, editor.isEditable, !editor.hasMarkedText(), AgentSkillChoices.query(in: editor.string, caret: editor.selectedRange().location) != nil else { return }
             let insertion = AgentSkillChoices.insertion(of: skill, in: editor.string)

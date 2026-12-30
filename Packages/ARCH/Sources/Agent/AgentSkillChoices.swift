@@ -12,6 +12,22 @@ import Foundation
         session?.skills ?? lastReported ?? known(environment: ProcessInfo.processInfo.environment)
     }
 
+    static func goalCondition(in text: String) -> String? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("/goal") else { return nil }
+        let words = text.split(maxSplits: 1, whereSeparator: \.isWhitespace)
+        guard words.first == "/goal" else { return nil }
+        return words.count == 1 ? "" : String(words[1]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func checkGoal(_ text: String, model: AIModelRef?) throws {
+        guard goalCondition(in: text) != nil else { return }
+        let service = AIService.shared
+        if !service.settings.supportsGoal(model ?? service.agentSessionModels().first) {
+            throw AgentService.SessionError(message: localized("Choose a Claude Code model that supports /goal."))
+        }
+    }
+
     /// Arch's session skills as `arch:<name>`, then the user's own skills and their enabled plugins' skills, read from their folders.
     static func known(environment: [String: String]) -> [AIAgentSkill] {
         let arch = AgentHarness.sessionSkills.map { AIAgentSkill(name: AgentSessionSkills.pluginName + ":" + $0.name, description: $0.description) }
@@ -28,7 +44,12 @@ import Foundation
     }
 
     /// The skills whose name contains `query`, ignoring case: names that start with it, or whose part after the plugin's colon does, first; otherwise in the given order.
-    static func matches(_ query: String, in skills: [AIAgentSkill]) -> [AIAgentSkill] {
+    static func matches(_ query: String, in reported: [AIAgentSkill], supportsGoal: Bool) -> [AIAgentSkill] {
+        // The previous session's list cannot grant command support to the selected connection.
+        var skills = reported.filter { $0.name != "goal" }
+        if supportsGoal {
+            skills.insert(AIAgentSkill(name: "goal", description: localized("Keep working until a condition is met.")), at: 0)
+        }
         guard !query.isEmpty else { return skills }
         let needle = query.lowercased()
         let found = skills.filter { $0.name.lowercased().contains(needle) }

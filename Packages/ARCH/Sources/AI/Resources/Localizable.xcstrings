@@ -281,6 +281,16 @@
         }
       }
     },
+    "Choose a Claude Code model that supports /goal." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/goal을 지원하는 Claude Code 모델을 선택하세요."
+          }
+        }
+      }
+    },
     "Choose a model for this feature in Settings ▸ AI." : {
       "localizations" : {
         "ko" : {

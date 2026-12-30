@@ -180,8 +180,17 @@ enum ClaudeCodeAgent {
     /// One user message on standard input. A leading slash stays model input instead of executing a CLI command before Arch's mode can apply.
     static func userMessage(_ text: String) -> Data {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") ? "The user's request (use the named skill when applicable):\n\n" + text : text
-        let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": [["type": "text", "text": prompt]]]]
-        return jsonLine(message)
+        return userBlocks([prompt])
+    }
+
+    /// Claude Code parses the final text block as a command. Keep tab context and history out of the condition.
+    static func goalMessage(context: String, command: String) -> Data {
+        return userBlocks(context.isEmpty ? [command] : [context, command])
+    }
+
+    private static func userBlocks(_ texts: [String]) -> Data {
+        let content = texts.map { ["type": "text", "text": $0] }
+        return jsonLine(["type": "user", "message": ["role": "user", "content": content]])
     }
 
     /// The answer to a `can_use_tool` control request: allow with the call's own input, or deny with a sentence the model reads.
@@ -321,7 +330,15 @@ struct ClaudeCodeStreamDecoder {
         case "control_response":
             return Self.setModelRefusal(object["response"] as? [String: Any] ?? [:]).map { [.modelSwitchRefused($0)] } ?? []
         case "assistant":
-            return Self.reportedModel((object["message"] as? [String: Any])?["model"])
+            let message = object["message"] as? [String: Any]
+            // Local command replies have no stream deltas. A regular model reply is already streamed.
+            if hasPassedInit, (object["local_command_run"] as? [String: Any])?["command"] as? String == "goal",
+               message?["model"] as? String == "<synthetic>",
+               object["error"] == nil, let blocks = message?["content"] as? [[String: Any]],
+               let text = blocks.first?["text"] as? String {
+                return [.output, .text(text + "\n\n")]
+            }
+            return Self.reportedModel(message?["model"])
         case "rate_limit_event":
             let info = object["rate_limit_info"] as? [String: Any] ?? [:]
             if info["status"] as? String == "rejected" {

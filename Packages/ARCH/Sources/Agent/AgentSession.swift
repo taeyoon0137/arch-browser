@@ -445,10 +445,11 @@ extension AgentAPISession: AgentSessionRunning {
 
     // MARK: Messages
 
-    /// Sends the user's message, or queues it while a turn runs. Throws the runner's refusal, such as for a message that starts with `/` while Claude Code may hold a session with Arch's skills; the message then stays in the composer.
+    /// Sends the user's message, or queues it while a turn runs. A refused message stays in the composer.
     public func send(_ text: String) throws {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !hasEnded, runner != nil else { return }
+        if !isFromOutsideClient { try AgentSkillChoices.checkGoal(text, model: requestedModel ?? model) }
         // A message after the user chose a model of another tool or provider goes to a new runner, which checks it; a running turn finishes on the old one, and the switch waits for the queued message.
         if switchesRunner, !isTurnRunning { try moveToNewRunner() }
         guard let runner else { return }
@@ -566,6 +567,7 @@ extension AgentAPISession: AgentSessionRunning {
     public func sendQueuedMessageNow(at index: Int) throws {
         guard queuedMessages.indices.contains(index), !hasEnded, runner != nil else { return }
         if case .failed(let sentence, _) = state, !switchesRunner { throw AgentService.SessionError(message: sentence) }
+        if !isFromOutsideClient { try AgentSkillChoices.checkGoal(queuedMessages[index], model: requestedModel ?? model) }
         if index > 0 { queuedMessages.insert(queuedMessages.remove(at: index), at: 0) }
         if isTurnRunning {
             stopRunningTurn()
@@ -576,9 +578,11 @@ extension AgentAPISession: AgentSessionRunning {
 
     /// Sends one message to the runner; a retry sends the last one again without showing it twice.
     private func startTurn(_ text: String, isRetry: Bool = false, notice: String? = nil) {
-        if switchesRunner {
+        let goal = notice == nil && !isFromOutsideClient ? AgentSkillChoices.goalCondition(in: text) : nil
+        if switchesRunner || goal != nil {
             do {
-                try moveToNewRunner(retrying: isRetry)
+                if goal != nil { try AgentSkillChoices.checkGoal(text, model: requestedModel ?? model) }
+                if switchesRunner { try moveToNewRunner(retrying: isRetry) }
             } catch {
                 if isRetry { return noteError(error) }
                 // Retry would resend an earlier message, so the error offers none. A queued message waits at the front of the queue, where Send Now tries the move again; Arch's own message, as a watch's, is not the user's to send.
@@ -596,7 +600,8 @@ extension AgentAPISession: AgentSessionRunning {
         callsThisTurn = 0
         callEpoch += 1
         turnStartEpoch = callEpoch
-        var message = hasSentFirstMessage ? text : AgentSessionPreamble.firstMessage(text, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })
+        let words = goal == nil ? text : ""
+        var message = hasSentFirstMessage ? words : AgentSessionPreamble.firstMessage(words, attachedTabHandles: handles.sharedTabIDs.map { handles.tabs.handle(for: $0) })
         // The user's own message says which tab they are looking at, by handle only, so "this page" has a referent; Arch's own turns and outside clients' do not.
         if notice == nil, !isFromOutsideClient, let tabID = viewedTabID?(), let handle = viewedTabHandle?(tabID) {
             message = AgentSessionPreamble.viewedTab(handle) + message
@@ -608,7 +613,17 @@ extension AgentAPISession: AgentSessionRunning {
             undeliveredConversation = earlier
         }
         do {
-            if isRetry { try runner.retry(message) } else { try runner.send(message) }
+            if let goal {
+                // A queued command may now be on another provider. Never deliver it as a prompt.
+                guard let cli = runner as? AIAgentSession else {
+                    throw AgentService.SessionError(message: localized("Choose a Claude Code model that supports /goal."))
+                }
+                try cli.sendGoal(condition: goal, context: message, isRetry: isRetry)
+            } else if isRetry {
+                try runner.retry(message)
+            } else {
+                try runner.send(message)
+            }
             hasSentFirstMessage = true
             acceptsQuestions = true
             turnStartedAt = Date()

@@ -11,6 +11,14 @@ public final class AISettingsStore: ObservableObject {
     /// The exclusions the Allow AI on This Site switch removed, by the site it allowed, so switching that site off again puts them back. Kept for the session only.
     var exclusionsRemovedBySwitch: [String: [AISitePattern]] = [:]
     @Published public var limits: AILimits { didSet { scheduleSave() } }
+    /// A live CLI capability, never saved with the provider or reused for a different configuration.
+    @Published var goalProviders: [AIProviderID: AIProviderKind] = [:]
+
+    public func supportsGoal(_ model: AIModelRef?) -> Bool {
+        guard let id = model?.provider, let kind = goalProviders[id] else { return false }
+        return providers.contains { $0.id == id && $0.kind == kind }
+    }
+
     /// Discovery follows provider changes without restarting when discovered models are added.
     public var agentModelSources: [AIProviderConfiguration] {
         providers.filter { $0.commandLineAgent != nil }.map { provider in
