@@ -661,6 +661,16 @@
         }
       }
     },
+    "Choose a Claude Code model that supports /goal." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/goal을 지원하는 Claude Code 모델을 선택하세요."
+          }
+        }
+      }
+    },
     "Choose a time after now." : {
       "localizations" : {
         "ko" : {
@@ -1167,6 +1177,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "이 Persona의 에이전트 대화도 예약된 핑과 함께 삭제됩니다."
+          }
+        }
+      }
+    },
+    "Keep working until a condition is met." : {
+      "localizations" : {
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "조건을 충족할 때까지 작업합니다."
           }
         }
       }

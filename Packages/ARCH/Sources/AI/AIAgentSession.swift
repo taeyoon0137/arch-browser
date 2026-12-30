@@ -287,12 +287,24 @@ public final class AIAgentSession {
 
     // MARK: Messages
 
-    /// Sends the user's message. The first carries the user's words and the preamble with tab handles (agent decision 12). A message sent while a turn runs waits for it. Claude Code receives leading-slash requests as ordinary model input, so a first message can name a skill before the process lists it.
+    /// Sends the user's message. The first carries the user's words and the preamble with tab handles (agent decision 12). A message sent while a turn runs waits for it. Claude Code receives skill requests as ordinary model input, so a first message can name a skill before the process lists it.
     public func send(_ message: String) throws {
         if hasEnded && !request.ephemeral { return }
         try checkMessage(message)
         queuedMessages.append(message)
         startNextTurn()
+    }
+
+    /// Only an explicit panel action may submit the built-in command. Other messages, including replay, stay text.
+    public func sendGoal(condition: String, context: String, isRetry: Bool) throws {
+        guard !hasEnded, !isTurnRunning, request.skills != nil, !request.ephemeral,
+              (pendingCandidate ?? candidates.first)?.provider.commandLineAgent == .claudeCode else {
+            throw AIError.invalidRequest(localized("Choose a Claude Code model that supports /goal."))
+        }
+        let command = condition.isEmpty ? "/goal" : "/goal " + condition
+        let retry = isRetry && transcript.last?.role == .user
+        let replay = retry && process == nil ? transcript.last?.text : nil
+        startTurn(replay ?? context + command, isRetry: retry, goal: command)
     }
 
     /// Retry a failed user turn without adding another copy of its message to Arch's replay transcript.
@@ -452,13 +464,13 @@ public final class AIAgentSession {
     }
 
     /// Marks a turn active and starts its asynchronous work.
-    private func startTurn(_ message: String, isRetry: Bool = false) {
+    private func startTurn(_ message: String, isRetry: Bool = false, goal: String? = nil) {
         isTurnRunning = true
-        turnTask = Task { await run(message, isRetry: isRetry) }
+        turnTask = Task { await run(message, isRetry: isRetry, goal: goal) }
     }
 
     /// Runs one message on the session's model, or, before `ready`, on each model in turn until one produces output (start-only fallbacks). A model that fails before its first output, such as at a usage limit, gives way to the next, and a Codex thread it began is deleted; with none left, the session ends with the last error. A turn of an automatic feature is one of its automatic requests: it fails with `budgetReached` at the daily limit for automatic requests or the monthly spending limit before any model, and otherwise counts once toward the daily limit, whichever models it tries.
-    private func run(_ message: String, isRetry: Bool) async {
+    private func run(_ message: String, isRetry: Bool, goal: String?) async {
         if Task.isCancelled || hasEnded {
             continuation.yield(.turnFinished(.stopped))
             if request.ephemeral { await end() }
@@ -481,8 +493,8 @@ public final class AIAgentSession {
             service.usage.countAutomaticRequest(for: feature.id)
         }
         while budget == nil, let candidate = candidates.first, !hasEnded {
-            (outcome, reply) = await attempt(message, on: candidate)
-            guard model == nil, !hasEnded, candidates.count > 1 else { break }
+            (outcome, reply) = await attempt(message, goal: goal, on: candidate)
+            guard goal == nil, model == nil, !hasEnded, candidates.count > 1 else { break }
             if case .finished = outcome { break }
             if case .refused(.blockedByPolicy(.unknownProvider)) = outcome { break }
             endProcess()
@@ -508,7 +520,7 @@ public final class AIAgentSession {
     }
 
     /// One message on one model: the provider's slot, the sign-in and probes, the process start or the write, and the wait for the turn's end. Returns the outcome and the reply's text.
-    private func attempt(_ message: String, on candidate: AIRouteModel) async -> (TurnOutcome, String) {
+    private func attempt(_ message: String, goal: String?, on candidate: AIRouteModel) async -> (TurnOutcome, String) {
         guard case .commandLine(let tool) = candidate.provider.kind, let kind = tool.agent else { return (.failed(.notConfigured(.noUsableModel)), "") }
         let turn = Turn(candidate: candidate)
         self.turn = turn
@@ -539,7 +551,7 @@ public final class AIAgentSession {
             }
             return (.failed(AIError(error)), "")
         }
-        var outcome = await perform(message, on: candidate, tool: tool, kind: kind, turn: turn)
+        var outcome = await perform(message, goal: goal, on: candidate, tool: tool, kind: kind, turn: turn)
         if case .failed = outcome, !turn.didStartProcess, turn.isStopping || hasEnded { outcome = .finished(.stopped) }
         idleTimer?.cancel()
         stopTimer?.cancel()
@@ -562,7 +574,7 @@ public final class AIAgentSession {
     }
 
     /// Checks the CLI and starts or writes to its process for one candidate model.
-    private func perform(_ message: String, on candidate: AIRouteModel, tool: AICommandLineConfiguration, kind: AIAgentKind, turn: Turn) async -> TurnOutcome {
+    private func perform(_ message: String, goal: String?, on candidate: AIRouteModel, tool: AICommandLineConfiguration, kind: AIAgentKind, turn: Turn) async -> TurnOutcome {
         if turn.isStopping || hasEnded { return .finished(.stopped) }
         let provider = candidate.provider.id
         let environment = await tool.runEnvironment()
@@ -578,9 +590,12 @@ public final class AIAgentSession {
             }
             // The probe store compares the executable's resolved path, size, and modification time before every process start.
             probe = try await AIAgentProbeStore.shared.result(kind: kind, executable: tool.executable, environment: environment)
-            if request.effort != nil, let catalog = try? await AIAgentModelCatalogStore.shared.result(for: tool) {
-                // Keep the executable's compatibility probe separate from this account's current catalog.
-                probe.effortLevels = catalog.effortLevels
+            if goal != nil || request.effort != nil {
+                let catalog = try? await AIAgentModelCatalogStore.shared.result(for: tool)
+                if goal != nil && (kind != .claudeCode || catalog?.hasGoal != true) {
+                    return .failed(.providerUnavailable(provider, detail: localized("Choose a Claude Code model that supports /goal.")))
+                }
+                if let catalog { probe.effortLevels = catalog.effortLevels }
             }
         } catch AIError.blockedByPolicy(.unknownProvider) {
             return .refused(.blockedByPolicy(.unknownProvider))
@@ -606,7 +621,13 @@ public final class AIAgentSession {
                     process?.write(ClaudeCodeAgent.setModel(requestID: "\(ClaudeCodeAgent.setModelRequestPrefix)\(modelRequestCount)", model: candidate.model.name))
                     processModel = candidate.model.name
                 }
-                process?.write(ClaudeCodeAgent.userMessage(messageWithEarlierConversation(message)))
+                let input = messageWithEarlierConversation(message)
+                if let goal {
+                    let context = String(input.dropLast(goal.count))
+                    process?.write(ClaudeCodeAgent.goalMessage(context: context, command: goal))
+                } else {
+                    process?.write(ClaudeCodeAgent.userMessage(input))
+                }
             case .codex:
                 if request.ephemeral && !probe.supportsRunOption {
                     return .failed(.providerUnavailable(provider, detail: localized("Codex could not confirm support for one-time runs. Update Codex in the terminal.")))

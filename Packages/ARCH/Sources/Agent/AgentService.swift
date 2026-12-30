@@ -1315,8 +1315,11 @@ import Foundation
         return true
     }
 
-    /// Starts a session on the chosen model and sends its first message, which holds the task and the handles of the attached tabs. Throws a sentence when the space is gone or the Agents Persona cannot be recorded, and the runner's refusals, such as for a task that starts with `/`, which then stays in the composer.
+    /// Starts a session on the chosen model and sends its first message, which holds the task and the handles of the attached tabs. Throws a sentence when the space is gone or the Agents Persona cannot be recorded, and the runner's refusals, such as for an unavailable `/goal` command, which then stays in the composer.
     @discardableResult public func startSession(_ start: SessionStart) throws -> AgentSession {
+        if start.origin == .app {
+            try AgentSkillChoices.checkGoal(start.task, model: start.model)
+        }
         var personaID = start.personaID
         var spaceID = start.spaceID
         var attached = start.attachedTabIDs

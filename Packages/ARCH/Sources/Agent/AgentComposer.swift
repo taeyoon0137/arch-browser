@@ -2,7 +2,7 @@
 // The native editor attaches explicitly selected @ mentions. Explicit page requests retain their reviewed attachment.
 // The mode starts from Settings. The model menu starts with the `agent` route's first model; an effort menu appears when the tool supports it.
 // Without a usable model, it explains how to connect an API-key model, Claude Code, or Codex.
-// Leading-slash requests reach the model as ordinary task text, including requests to use a user skill.
+// Skill requests reach the model as task text. Only the built-in /goal command has its own route.
 import AgentControl
 import AI
 import ARCHEngine
@@ -349,7 +349,7 @@ public struct AgentComposer: View {
                         guard pickedSuggestion != nil else { return false }
                         pickedSuggestion = nil
                         return true
-                    }, skills: { AgentSkillChoices.choices(for: nil) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
+                    }, supportsGoal: settings.supportsGoal(selectedModel), skills: { AgentSkillChoices.choices(for: nil) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
                         context.attachments = AgentAttachment.adding(files, to: context.attachments)
                     })
                 HStack(spacing: 4) {

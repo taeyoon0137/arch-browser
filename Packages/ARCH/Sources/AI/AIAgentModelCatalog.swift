@@ -6,6 +6,7 @@ struct AIAgentModelCatalog: Sendable, Equatable {
     var effortLevels: [String: [String]]
     /// Claude Code's commands and skills by name, with their descriptions, from the `initialize` answer's `commands`; they describe the skills of the panel's "/" list (`AIAgentSkillList`).
     var commands: [String: String] = [:]
+    var hasGoal = false
 
     static func claude(_ output: String) throws -> Self {
         for line in output.split(separator: "\n") {
@@ -24,6 +25,7 @@ struct AIAgentModelCatalog: Sendable, Equatable {
             }
             for command in body["commands"] as? [[String: Any]] ?? [] {
                 guard let name = command["name"] as? String, !name.isEmpty else { continue }
+                if name == "goal", command["builtin"] as? Bool == true { catalog.hasGoal = true }
                 catalog.commands[name] = command["description"] as? String ?? ""
             }
             return catalog

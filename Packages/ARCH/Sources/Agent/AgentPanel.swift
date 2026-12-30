@@ -759,7 +759,9 @@ public struct AgentSessionPanel: View {
                                   let last = session.transcript.lastUserMessage else { return false }
                             putInField(last)
                             return true
-                        }, skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
+                        }, supportsGoal: boxQuestion == nil && replyCard == nil && !session.isFromOutsideClient
+                            && settings.supportsGoal(session.requestedModel ?? session.model ?? service.agentModels().first),
+                        skills: { AgentSkillChoices.choices(for: session) }, tabIcon: actions.tabIcon, onPasteFiles: { files in
                             session.messageAttachments = AgentAttachment.adding(files, to: session.messageAttachments)
                         })
                         .disabled(session.hasEnded)
@@ -858,6 +860,10 @@ public struct AgentSessionPanel: View {
             return
         }
         guard !session.hasEnded, session.hasDraft else { return }
+        if boxQuestion == nil, replyCard == nil, !session.isFromOutsideClient, !session.messageMentionedTabs.isEmpty {
+            do { try AgentSkillChoices.checkGoal(session.messageDraft, model: session.requestedModel ?? session.model) }
+            catch { problem = error.localizedDescription; return }
+        }
         if !session.messageMentionedTabs.isEmpty, !service.shareMentions(session.messageMentionedTabs, with: session) {
             problem = localized("A mentioned tab changed or is no longer available. Choose it again with @.")
             return

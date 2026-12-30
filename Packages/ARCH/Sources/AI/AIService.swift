@@ -100,19 +100,21 @@ public final class AIService: ObservableObject, AIClient {
     /// Adds CLI-discovered models without replacing the user's choices, limits, or routes.
     public func refreshAgentModels() async {
         let providers = settings.providers.filter { $0.commandLineAgent != nil }
-        await withTaskGroup(of: (AIProviderConfiguration, [String])?.self) { group in
+        await withTaskGroup(of: (AIProviderConfiguration, AIAgentModelCatalog?).self) { group in
             for provider in providers {
                 guard case .commandLine(let tool) = provider.kind else { continue }
                 group.addTask {
-                    guard let catalog = try? await AIAgentModelCatalogStore.shared.result(for: tool, refresh: true) else { return nil }
-                    return (provider, catalog.names)
+                    (provider, try? await AIAgentModelCatalogStore.shared.result(for: tool, refresh: true))
                 }
             }
-            for await result in group {
-                guard !Task.isCancelled, let (original, names) = result,
+            for await (original, catalog) in group {
+                guard !Task.isCancelled,
                       let index = settings.providers.firstIndex(where: { $0.id == original.id && $0.kind == original.kind }) else { continue }
+                let goalKind = catalog?.hasGoal == true ? original.kind : nil
+                if settings.goalProviders[original.id] != goalKind { settings.goalProviders[original.id] = goalKind }
+                guard let catalog else { continue }
                 var provider = settings.providers[index]
-                let added = names.filter { name in !provider.models.contains(where: { $0.name == name }) }
+                let added = catalog.names.filter { name in !provider.models.contains(where: { $0.name == name }) }
                 guard !added.isEmpty else { continue }
                 provider.models += added.map { AIModelConfiguration(name: $0) }
                 settings.save(provider)
