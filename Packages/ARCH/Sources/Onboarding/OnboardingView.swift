@@ -32,6 +32,7 @@ struct OnboardingView: View {
     let window: () -> NSWindow?
     let finish: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.appearsActive) private var appearsActive
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     /// Which way the last step change went, so that the next step slides in from that side.
@@ -134,15 +135,20 @@ struct OnboardingView: View {
         .clipped()
     }
 
-    /// Slide and fade toward the step's direction; Reduce Motion keeps only the fade.
+    /// Keep replay steps in place so outgoing and incoming labels don't slide across one another.
     private var stepTransition: AnyTransition {
         guard !reduceMotion else { return .opacity }
+        if model.isReplay { return AnyTransition(.blurReplace) }
         let distance: CGFloat = 28
         return .asymmetric(insertion: .offset(x: movesForward ? distance : -distance).combined(with: .opacity),
                            removal: .offset(x: movesForward ? -distance : distance).combined(with: .opacity))
     }
 
     private func move(forward: Bool, _ change: () -> Void) {
+        if model.isReplay {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15), change)
+            return
+        }
         movesForward = forward
         withAnimation(reduceMotion ? .easeInOut(duration: 0.15) : .snappy(duration: 0.3), change)
     }
@@ -504,7 +510,7 @@ struct OnboardingView: View {
                 if model.flow.isFinished { finish() }
             } label: {
                 navigationLabel(model.flow.isLastStep ? localized("Done") : localized("Continue"))
-                    .foregroundStyle(scheme == .dark ? Color.black : Color.white)
+                    .foregroundStyle(prominentLabelColor)
             }
             .buttonStyle(.borderedProminent)
             .buttonBorderShape(.capsule)
@@ -512,6 +518,12 @@ struct OnboardingView: View {
             .keyboardShortcut(.defaultAction)
         }
         .controlSize(.large)
+    }
+
+    // macOS replaces the primary tint with a neutral fill when the window is inactive.
+    private var prominentLabelColor: Color {
+        guard appearsActive else { return .primary }
+        return scheme == .dark ? .black : .white
     }
 
     private func navigationLabel(_ title: String) -> some View {
