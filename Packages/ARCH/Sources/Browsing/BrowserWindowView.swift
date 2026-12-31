@@ -94,7 +94,7 @@ public struct BrowserWindowView: View {
                             }
                         }
                     if !windowModel.isPageFullscreen {
-                        if windowModel.agentPanel != nil {
+                        if !windowModel.isPageReaderVisible {
                             AgentPanelColumn(session: session)
                         } else {
                             PageReaderColumn(session: session)

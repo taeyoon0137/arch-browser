@@ -15,25 +15,61 @@ public enum AgentPanelContent: Equatable {
     case client(UUID)
 }
 
+/// Keep the panel at its chosen width and reserve just the part in the window.
+/// The panel and the page then share one edge, including when the spring reverses.
+private struct AgentPanelReveal: Layout {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let panel = subviews.first else { return .zero }
+        let size = panel.sizeThatFits(proposal)
+        return CGSize(width: size.width * min(1, max(0, progress)), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+    }
+}
+
 /// The window's trailing agent panel column: the composer, a session, or an outside client's conversation, each beside the sidebar of conversations.
 struct AgentPanelColumn: View {
     @ObservedObject var session: BrowserSession
     @EnvironmentObject private var windowModel: BrowserWindowModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
+    @State private var lastPanel: AgentPanelContent?
 
     // The panel's buttons are Arch's shared controls, which take a private window's palette from the window (`SpaceThemeModifier`).
-    @ViewBuilder var body: some View {
-        if let content = windowModel.agentPanel, let agents = session.agents {
-            AgentPanelFrame(agents: agents, permissions: session.sitePermissions, content: content, actions: actions, keepTabs: windowModel.panelKeepTabsAction)
-                .environment(\.agentFieldFocusRequest, windowModel.agentFieldFocusRequests)
-                .background(AgentPanelFocusAnchor(windowModel: windowModel))
-                .modifier(TrailingColumnWidth())
-                .modifier(DisplacedDim())
-                .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
-                // The page's own margin separates it from the panel.
-                .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
-                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+    var body: some View {
+        let isOpen = windowModel.agentPanel != nil
+        AgentPanelReveal(progress: isOpen ? 1 : 0) {
+            if let content = windowModel.agentPanel ?? lastPanel, let agents = session.agents {
+                AgentPanelFrame(agents: agents, permissions: session.sitePermissions, content: content, actions: actions, keepTabs: windowModel.panelKeepTabsAction)
+                    .environment(\.agentFieldFocusRequest, windowModel.agentFieldFocusRequests)
+                    .background(AgentPanelFocusAnchor(windowModel: windowModel))
+                    .modifier(TrailingColumnWidth())
+                    .modifier(DisplacedDim())
+                    .modifier(PeekRecede(isCovered: windowModel.isAgentPageExpanded))
+                    .padding(EdgeInsets(top: BrowserWindowView.pageMargin, leading: 0, bottom: BrowserWindowView.pageMargin, trailing: BrowserWindowView.pageMargin))
+                    .transition(.identity)
+                    // Only the column slides. A new draft replaces its predecessor immediately,
+                    // so two editors never compete for the keyboard during a reversal.
+                    .transaction(value: isOpen) { $0.animation = nil }
+            }
+        }
+        // Keep the live content through a close. A reversal can reuse the editor and its selection.
+        .onChange(of: windowModel.agentPanel, initial: true) { _, panel in
+            if let panel { lastPanel = panel }
+        }
+        // A spring can keep settling after the last visible point. Detach the field
+        // when the column leaves the window so it cannot receive hidden keystrokes.
+        .onGeometryChange(for: Bool.self) { geometry in
+            isOpen || geometry.size.width.rounded() > 0
+        } action: { isVisible in
+            if !isVisible, windowModel.agentPanel == nil { lastPanel = nil }
         }
     }
 

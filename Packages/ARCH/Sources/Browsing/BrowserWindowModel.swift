@@ -1652,7 +1652,8 @@ public enum BrowserWindowKind {
 
     /// Shows or hides the page reader. Showing it summarizes the selected tab's page unless its conversation has begun or AI is off for its site; hiding it has the session stop the reader's replies (`BrowserSession.pageReaderDidHide`). The agent panel, which takes the same place, closes.
     public func togglePageReader() {
-        withAnimation(SidebarView.pageSpring) {
+        // Replacing the agent panel keeps the same column. Sliding both headers would overlap their controls.
+        withAnimation(agentPanel == nil ? SidebarView.pageSpring : nil) {
             isPageReaderVisible.toggle()
             if isPageReaderVisible { agentPanel = nil }
         }
@@ -1994,7 +1995,7 @@ public enum BrowserWindowKind {
     }
 
     public func hideAgentPanel() {
-        withAnimation(SidebarView.pageSpring) { agentPanel = nil }
+        withAnimation(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? nil : SidebarView.pageSpring) { agentPanel = nil }
     }
 
     /// Raised to put the keyboard in the agent panel's field again (`agentFieldFocusRequest`).
@@ -2036,11 +2037,15 @@ public enum BrowserWindowKind {
             } else {
                 agentDrafts[context.spaceID] = context
             }
-            // Release the engine's keyboard focus before the new draft field attaches, as Find does.
-            nsWindow?.makeFirstResponder(nil)
+            // A reversal can keep the same editor. Leave its focus and selection intact.
+            // A newly attached field asks for the keyboard on appearance.
+            if agentPanel != nil || agentPanelAnchor?.window == nil {
+                nsWindow?.makeFirstResponder(nil)
+            }
         }
         if isPageReaderVisible { session.pageReaderDidHide(in: self) }
-        withAnimation(SidebarView.pageSpring) {
+        let slide = !isPageReaderVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(slide ? SidebarView.pageSpring : nil) {
             isPageReaderVisible = false
             agentPanel = content
         }
