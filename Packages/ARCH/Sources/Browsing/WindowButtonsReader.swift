@@ -94,7 +94,12 @@ final class WindowButtonsReaderView: NSView {
         guard let buttonFrames else { return }
         let closeFrame = buttonFrames.close
         let zoomFrame = buttonFrames.zoom
-        var trailingEdge = zoomFrame.maxX
+        // AppKit measures from the left even when the window controls lead from the right.
+        let controlsOnRight = closeFrame.midX > zoomFrame.midX
+        func distanceFromLeadingEdge(_ frame: CGRect) -> CGFloat {
+            controlsOnRight ? window.frame.width - frame.minX : frame.maxX
+        }
+        var trailingEdge = distanceFromLeadingEdge(zoomFrame)
         if let titlebarFrame = buttonFrames.titlebar {
             let buttonFrame = closeFrame.union(zoomFrame)
             // System status controls can occupy a child window over the standard buttons.
@@ -102,7 +107,7 @@ final class WindowButtonsReaderView: NSView {
             for child in window.childWindows ?? [] where child.isVisible && child.alphaValue > 0 {
                 let frame = window.convertFromScreen(child.frame)
                 if titlebarFrame.contains(frame), frame.intersects(buttonFrame) {
-                    trailingEdge = max(trailingEdge, frame.maxX)
+                    trailingEdge = max(trailingEdge, distanceFromLeadingEdge(frame))
                 }
             }
         }

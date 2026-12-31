@@ -63,7 +63,6 @@ struct SidebarMediaStackView: View {
                         .scaleEffect(x: 1, y: -1)
                     }
                     .defaultScrollAnchor(.bottom)
-                    .scrollIndicators(.hidden)
                     .scrollDisabled(!expanded || height <= maximumHeight)
                     .scrollClipDisabled(height <= maximumHeight)
                     .contentShape(Rectangle())
